@@ -16,7 +16,7 @@ ENV NODE_ENV=production
 ENV PORT=3000
 
 COPY package*.json ./
-RUN npm install --omit=dev --legacy-peer-deps && npm install --no-save --legacy-peer-deps tsx
+RUN npm install --omit=dev --legacy-peer-deps
 
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/server.ts ./server.ts
@@ -27,4 +27,4 @@ COPY --from=builder /app/tsconfig.json ./tsconfig.json
 USER node
 EXPOSE 3000
 
-CMD ["./node_modules/.bin/tsx", "server.ts"]
+CMD ["node", "server.ts"]
