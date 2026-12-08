@@ -1,0 +1,87 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    color: #18181b;
+    background-color: #f6f6f3;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle editorial prose styling for Sora markdown replies */
+.sora-prose p + p {
+  margin-top: 0.75rem;
+}
+.sora-prose ul,
+.sora-prose ol {
+  margin-top: 0.5rem;
+  margin-bottom: 0.5rem;
+  padding-left: 1.25rem;
+}
+.sora-prose ul {
+  list-style-type: disc;
+}
+.sora-prose ol {
+  list-style-type: decimal;
+}
+.sora-prose li + li {
+  margin-top: 0.25rem;
+}
+.sora-prose strong {
+  font-weight: 600;
+  color: #18181b;
+}
+.sora-prose a {
+  color: #0f766e;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.sora-prose a:hover {
+  color: #115e59;
+}
+.sora-prose code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  background-color: #efefe9;
+  padding: 0.125rem 0.35rem;
+  border-radius: 0.25rem;
+}
+.sora-prose pre {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  background-color: #18181b;
+  color: #f4f4f5;
+  padding: 0.875rem 1rem;
+  border-radius: 0.5rem;
+  overflow-x: auto;
+  margin-top: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.sora-prose pre code {
+  background-color: transparent;
+  padding: 0;
+  color: inherit;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

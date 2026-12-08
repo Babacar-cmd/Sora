@@ -1,0 +1,235 @@
+import { useState } from 'react';
+import { ExternalLink, MessageSquare, Search, ShieldCheck } from 'lucide-react';
+import type { OsintFinding } from '../types/sora';
+
+interface OsintPanelProps {
+  findings: OsintFinding[];
+  onAddFindings: (items: OsintFinding[]) => void;
+  onAskSoraAboutFinding: (finding: OsintFinding) => void;
+}
+
+export function OsintPanel({
+  findings,
+  onAddFindings,
+  onAskSoraAboutFinding,
+}: OsintPanelProps) {
+  const [mode, setMode] = useState<'domain' | 'email'>('domain');
+  const [target, setTarget] = useState('');
+  const [authorized, setAuthorized] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleInspect = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    const clean = target.trim();
+    if (!clean) return;
+    if (mode === 'email' && !authorized) {
+      setError(
+        'Veuillez confirmer qu’il s’agit de votre adresse e-mail ou que vous êtes autorisé à la vérifier.'
+      );
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await fetch('/api/osint/inspect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: mode,
+          target: clean,
+          confirmed: mode === 'email' ? authorized : true,
+        }),
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        finding?: OsintFinding;
+        findings?: OsintFinding[];
+      };
+      if (!res.ok) {
+        setError(data.error || 'La vérification a échoué.');
+        return;
+      }
+      if (data.findings) {
+        onAddFindings(data.findings);
+      } else if (data.finding) {
+        onAddFindings([data.finding]);
+      }
+      setTarget('');
+    } catch {
+      setError('Erreur réseau lors de la vérification.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="max-w-4xl mx-auto py-8 px-6">
+      <div className="pb-5 border-b border-[#E6E5DF]">
+        <h2 className="text-lg font-semibold text-[#18181B]">
+          Vérifications numériques responsables
+        </h2>
+        <p className="mt-1 text-sm text-[#52525B] max-w-2xl">
+          Inspectez la configuration publique d’un domaine (DNS, SPF, DMARC, RDAP, en-têtes HTTPS) ou vérifiez le contexte sécurité d’une adresse e-mail avec votre autorisation explicite.
+        </p>
+      </div>
+
+      <form onSubmit={handleInspect} className="mt-6 space-y-4">
+        <div className="inline-flex p-1 bg-[#EFEFE9] rounded-lg">
+          <button
+            type="button"
+            onClick={() => {
+              setMode('domain');
+              setError(null);
+            }}
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              mode === 'domain'
+                ? 'bg-white text-[#18181B] shadow-xs'
+                : 'text-[#52525B] hover:text-[#18181B]'
+            }`}
+          >
+            Domaine (DNS & RDAP)
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('email');
+              setError(null);
+            }}
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              mode === 'email'
+                ? 'bg-white text-[#18181B] shadow-xs'
+                : 'text-[#52525B] hover:text-[#18181B]'
+            }`}
+          >
+            Adresse e-mail
+          </button>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="text"
+            value={target}
+            onChange={(e) => setTarget(e.target.value)}
+            placeholder={
+              mode === 'domain'
+                ? 'Ex. lemonde.fr ou example.org'
+                : 'Ex. prenom.nom@exemple.fr'
+            }
+            className="flex-1 px-3.5 py-2.5 text-sm bg-white border border-[#DCDCD5] rounded-lg text-[#18181B] placeholder:text-[#71717A] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30"
+          />
+          <button
+            type="submit"
+            disabled={loading}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Search className="w-4 h-4" />
+            <span>{loading ? 'Analyse...' : 'Analyser'}</span>
+          </button>
+        </div>
+
+        {mode === 'email' && (
+          <label className="flex items-start gap-2.5 text-sm text-[#3F3F46] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={authorized}
+              onChange={(e) => setAuthorized(e.target.checked)}
+              className="mt-1 rounded border-[#D4D4CE] text-[#0F766E] focus:ring-[#0F766E]"
+            />
+            <span>
+              Je confirme qu’il s’agit de mon adresse e-mail ou que je suis dûment autorisé à effectuer cette vérification.
+            </span>
+          </label>
+        )}
+
+        {error && (
+          <p className="text-sm text-[#B91C1C]" role="alert">
+            {error}
+          </p>
+        )}
+      </form>
+
+      <div className="mt-8 space-y-6">
+        {findings.length === 0 ? (
+          <div className="py-12 text-center border border-dashed border-[#DCDCD5] rounded-lg text-sm text-[#71717A]">
+            Aucune analyse enregistrée pour le moment. Posez une question d’investigation à Sora ou lancez une vérification ci-dessus.
+          </div>
+        ) : (
+          findings.map((finding) => (
+            <article
+              key={finding.id}
+              className="bg-white border border-[#E6E5DF] rounded-lg p-5"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[#EFEFE9]">
+                <div>
+                  <div className="flex items-center gap-2 text-xs text-[#71717A]">
+                    <ShieldCheck className="w-4 h-4 text-[#0F766E]" />
+                    <span className="font-medium text-[#0F766E] uppercase tracking-wide">
+                      {finding.kind}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums">
+                      {new Intl.DateTimeFormat('fr-FR', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      }).format(new Date(finding.timestamp))}
+                    </span>
+                  </div>
+                  <h3 className="mt-1 text-base font-semibold text-[#18181B]">
+                    {finding.summary}
+                  </h3>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onAskSoraAboutFinding(finding)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#18181B] bg-[#F6F6F3] border border-[#DCDCD5] rounded-md hover:bg-[#EFEFE9] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  <span>Analyser avec Sora</span>
+                </button>
+              </div>
+
+              <dl className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
+                {Object.entries(finding.details).map(([key, value]) => (
+                  <div key={key} className="min-w-0">
+                    <dt className="text-xs text-[#71717A]">
+                      {key.replace(/_/g, ' ')}
+                    </dt>
+                    <dd className="mt-0.5 font-mono text-xs text-[#18181B] break-all tabular-nums">
+                      {typeof value === 'boolean'
+                        ? value
+                          ? 'Présent'
+                          : 'Absent'
+                        : Array.isArray(value)
+                        ? value.join(', ')
+                        : value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+
+              {finding.sources && finding.sources.length > 0 && (
+                <div className="mt-4 pt-3 border-t border-[#EFEFE9] flex flex-wrap gap-3 text-xs">
+                  {finding.sources.map((src) => (
+                    <a
+                      key={src.uri}
+                      href={src.uri}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[#0F766E] hover:underline"
+                    >
+                      <span>{src.title}</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  ))}
+                </div>
+              )}
+            </article>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}

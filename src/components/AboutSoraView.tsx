@@ -1,0 +1,57 @@
+import { SoraAvatar } from './SoraAvatar';
+
+export function AboutSoraView() {
+  return (
+    <div className="max-w-3xl mx-auto py-10 px-6 space-y-10">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6 pb-8 border-b border-[#E6E5DF]">
+        <SoraAvatar size="xl" />
+        <div>
+          <h1 className="text-2xl font-bold text-[#18181B]">
+            Sora, assistante conversationnelle
+          </h1>
+          <p className="mt-2 text-base text-[#52525B] leading-relaxed">
+            Conçue pour des échanges naturels, cultivés et chaleureux — à l’écrit comme à l’oral — tout en sachant passer avec tact d’une discussion ordinaire à une analyse numérique responsable.
+          </p>
+        </div>
+      </div>
+
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-8">
+        <div>
+          <h2 className="text-base font-semibold text-[#18181B]">
+            01. Trois modes en continuité
+          </h2>
+          <p className="mt-2 text-sm text-[#52525B] leading-relaxed">
+            Passez librement du mode écrit au mode vocal bidirectionnel en temps réel, ou combinez les deux en mode mixte. Le fil de votre conversation reste intact d’un mode à l’autre.
+          </p>
+        </div>
+
+        <div>
+          <h2 className="text-base font-semibold text-[#18181B]">
+            02. Français, wolof et anglais
+          </h2>
+          <p className="mt-2 text-sm text-[#52525B] leading-relaxed">
+            Sora s’adapte à votre registre — français courant, professionnel ou familier — tout en comprenant et en utilisant naturellement le wolof et l’anglais.
+          </p>
+        </div>
+
+        <div>
+          <h2 className="text-base font-semibold text-[#18181B]">
+            03. Mémoire transparente et consentie
+          </h2>
+          <p className="mt-2 text-sm text-[#52525B] leading-relaxed">
+            Vous gardez un contrôle total sur ce que Sora retient. Vous pouvez activer ou mettre en pause la mémoire à tout moment, consulter chaque note, la corriger ou la supprimer.
+          </p>
+        </div>
+
+        <div>
+          <h2 className="text-base font-semibold text-[#18181B]">
+            04. Vérifications numériques responsables
+          </h2>
+          <p className="mt-2 text-sm text-[#52525B] leading-relaxed">
+            Pour les vérifications personnelles comme le contrôle d’une adresse e-mail, Sora demande toujours votre autorisation explicite avant d’analyser les données publiques disponibles.
+          </p>
+        </div>
+      </section>
+    </div>
+  );
+}

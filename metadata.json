@@ -1,0 +1,6 @@
+{
+  "name": "Sora",
+  "description": "Assistante conversationnelle bienveillante, discussion vocale bidirectionnelle en temps réel, mémoire maîtrisée et analyses numériques responsables.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
