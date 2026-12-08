@@ -330,8 +330,16 @@ async function executeSoraTool(
         sources,
       };
     } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      if (rawMsg.includes('429') || rawMsg.includes('RESOURCE_EXHAUSTED')) {
+        return {
+          unavailable: true,
+          note:
+            'La recherche Google Search en direct n’est pas disponible sur le palier gratuit de cette clé API. Indique-le honnêtement à l’utilisateur sans rien inventer, et propose plutôt une vérification DNS/RDAP directe si c’est un domaine.',
+        };
+      }
       return {
-        error: err instanceof Error ? err.message : 'Erreur de recherche web.',
+        error: rawMsg || 'Erreur de recherche web.',
       };
     }
   }
@@ -364,14 +372,14 @@ function formatErrorMessage(err: unknown): { status: number; message: string } {
     return {
       status: 403,
       message:
-        'La clé API Gemini semble absente ou invalide. Vérifiez-la dans le panneau Settings > Secrets.',
+        'La clé API Gemini semble absente ou invalide. Vérifiez qu’il s’agit bien d’une clé Google AI Studio (AIza...).',
     };
   }
   if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429')) {
     return {
       status: 429,
       message:
-        'Le quota de requêtes Gemini est temporairement atteint. Réessayez dans un instant.',
+        'Le quota de requêtes Gemini est temporairement atteint. Patientez quelques secondes ou vérifiez votre clé Google AI Studio.',
     };
   }
   return {
@@ -465,10 +473,13 @@ async function startServer() {
 
     try {
       const tools = [
-        { googleSearch: {} },
-        { functionDeclarations: soraFunctionDeclarations },
+        {
+          functionDeclarations: [
+            ...soraFunctionDeclarations,
+            liveWebSearchTool,
+          ],
+        },
       ];
-      const toolConfig = { includeServerSideToolInvocations: true };
 
       const allSources: GroundingSource[] = [];
       let loopContents = [...contents];
@@ -476,15 +487,31 @@ async function startServer() {
 
       while (rounds < 3) {
         rounds += 1;
-        const stream = await ai.models.generateContentStream({
-          model: 'gemini-4-hydrogen',
-          contents: loopContents,
-          config: {
-            systemInstruction,
-            tools,
-            toolConfig,
-          },
-        });
+        let stream;
+        try {
+          stream = await ai.models.generateContentStream({
+            model: 'gemini-4-hydrogen',
+            contents: loopContents,
+            config: {
+              systemInstruction,
+              tools,
+            },
+          });
+        } catch (primaryErr) {
+          const errStr = primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
+          if (errStr.includes('503') || errStr.includes('429') || errStr.includes('RESOURCE_EXHAUSTED') || errStr.includes('UNAVAILABLE')) {
+            stream = await ai.models.generateContentStream({
+              model: 'gemini-3.1-flash-lite',
+              contents: loopContents,
+              config: {
+                systemInstruction,
+                tools,
+              },
+            });
+          } else {
+            throw primaryErr;
+          }
+        }
 
         const turnParts: Part[] = [];
         const pendingFunctionCalls: Array<{
@@ -493,32 +520,70 @@ async function startServer() {
           args: Record<string, unknown>;
         }> = [];
 
-        for await (const chunk of stream) {
-          const textDelta = chunk.text;
-          if (textDelta) {
-            sendEvent({ type: 'delta', text: textDelta });
-          }
+        let streamSucceeded = false;
+        try {
+          for await (const chunk of stream) {
+            const textDelta = chunk.text;
+            if (textDelta) {
+              sendEvent({ type: 'delta', text: textDelta });
+            }
 
-          const candidate = chunk.candidates?.[0];
-          const parts = candidate?.content?.parts ?? [];
-          for (const part of parts) {
-            turnParts.push(part);
-            if (part.functionCall?.name) {
-              pendingFunctionCalls.push({
-                id: part.functionCall.id,
-                name: part.functionCall.name,
-                args: (part.functionCall.args as Record<string, unknown>) ?? {},
-              });
+            const candidate = chunk.candidates?.[0];
+            const parts = candidate?.content?.parts ?? [];
+            for (const part of parts) {
+              turnParts.push(part);
+              if (part.functionCall?.name) {
+                pendingFunctionCalls.push({
+                  id: part.functionCall.id,
+                  name: part.functionCall.name,
+                  args: (part.functionCall.args as Record<string, unknown>) ?? {},
+                });
+              }
+            }
+
+            const chunkSources = extractGroundingSources(
+              candidate?.groundingMetadata?.groundingChunks
+            );
+            for (const src of chunkSources) {
+              if (!allSources.some((s) => s.uri === src.uri)) {
+                allSources.push(src);
+              }
             }
           }
-
-          const chunkSources = extractGroundingSources(
-            candidate?.groundingMetadata?.groundingChunks
-          );
-          for (const src of chunkSources) {
-            if (!allSources.some((s) => s.uri === src.uri)) {
-              allSources.push(src);
+          streamSucceeded = true;
+        } catch (streamErr) {
+          const errStr = streamErr instanceof Error ? streamErr.message : String(streamErr);
+          if (turnParts.length === 0 && (errStr.includes('503') || errStr.includes('429') || errStr.includes('RESOURCE_EXHAUSTED') || errStr.includes('UNAVAILABLE'))) {
+            const fallbackStream = await ai.models.generateContentStream({
+              model: 'gemini-3.1-flash-lite',
+              contents: loopContents,
+              config: {
+                systemInstruction,
+                tools,
+              },
+            });
+            for await (const chunk of fallbackStream) {
+              const textDelta = chunk.text;
+              if (textDelta) {
+                sendEvent({ type: 'delta', text: textDelta });
+              }
+              const candidate = chunk.candidates?.[0];
+              const parts = candidate?.content?.parts ?? [];
+              for (const part of parts) {
+                turnParts.push(part);
+                if (part.functionCall?.name) {
+                  pendingFunctionCalls.push({
+                    id: part.functionCall.id,
+                    name: part.functionCall.name,
+                    args: (part.functionCall.args as Record<string, unknown>) ?? {},
+                  });
+                }
+              }
             }
+            streamSucceeded = true;
+          }
+          if (!streamSucceeded) {
+            throw streamErr;
           }
         }
 
@@ -737,6 +802,15 @@ async function startServer() {
       }
 
       if (parsed.type === 'init') {
+        if (!process.env.GEMINI_API_KEY) {
+          safeSend({
+            type: 'error',
+            message:
+              'La clé GEMINI_API_KEY est absente sur le serveur. Ajoutez-la dans les variables d’environnement.',
+          });
+          return;
+        }
+
         currentMemoryEnabled = Boolean(parsed.memoryEnabled);
         const memories = Array.isArray(parsed.memories) ? parsed.memories : [];
         const mode: CommunicationMode =
@@ -758,6 +832,14 @@ async function startServer() {
             memoryEnabled: currentMemoryEnabled,
             memories,
           }) + historySummary;
+
+        let readySent = false;
+        const markReady = () => {
+          if (!readySent) {
+            readySent = true;
+            safeSend({ type: 'ready' });
+          }
+        };
 
         const connectSession = async (chosenVoice: string) => {
           return liveAi.live.connect({
@@ -783,6 +865,10 @@ async function startServer() {
             },
             callbacks: {
               onmessage: async (message: LiveServerMessage) => {
+                if (message.setupComplete) {
+                  markReady();
+                }
+
                 const content = message.serverContent;
 
                 if (content?.inputTranscription?.text) {
@@ -843,6 +929,7 @@ async function startServer() {
                 }
               },
               onerror: (err) => {
+                console.error('Gemini Live error:', err);
                 safeSend({
                   type: 'error',
                   message:
@@ -851,8 +938,14 @@ async function startServer() {
                       : 'Erreur de session vocale temps réel.',
                 });
               },
-              onclose: () => {
-                safeSend({ type: 'closed' });
+              onclose: (ev) => {
+                console.warn('Gemini Live closed:', ev?.code, ev?.reason);
+                liveSession = null;
+                safeSend({
+                  type: 'closed',
+                  code: ev?.code,
+                  reason: ev?.reason || '',
+                });
               },
             },
           });
@@ -864,8 +957,10 @@ async function startServer() {
           } catch {
             liveSession = await connectSession('Kore');
           }
-          safeSend({ type: 'ready' });
+          // Fallback ready signal if setupComplete arrived before assignment or omitted
+          setTimeout(markReady, 400);
         } catch (err) {
+          console.error('Gemini Live connect failed:', err);
           const formatted = formatErrorMessage(err);
           safeSend({ type: 'error', message: formatted.message });
         }

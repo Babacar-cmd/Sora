@@ -70,6 +70,22 @@ export function VoiceStage({
             {statusLabel}
           </p>
 
+          {isConnected && (
+            <div className="mt-2.5 flex items-center gap-2.5 max-w-xs">
+              <span className="text-[11px] text-[#71717A] whitespace-nowrap">
+                Signal micro
+              </span>
+              <div className="flex-1 h-1.5 bg-[#EFEFE9] rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-[#0F766E] transition-transform duration-75 origin-left"
+                  style={{
+                    transform: `scaleX(${micEnabled ? Math.max(0.04, micLevel) : 0})`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <label htmlFor="voice-select" className="text-xs text-[#71717A]">
               Voix de Sora :

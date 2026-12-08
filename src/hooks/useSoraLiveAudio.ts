@@ -22,6 +22,34 @@ interface UseSoraLiveAudioOptions {
   onOsintFinding: (finding: OsintFinding) => void;
 }
 
+function downsampleBuffer(
+  buffer: Float32Array,
+  sampleRate: number,
+  targetRate: number
+): Float32Array {
+  if (sampleRate === targetRate || sampleRate < targetRate) {
+    return buffer;
+  }
+  const ratio = sampleRate / targetRate;
+  const newLength = Math.round(buffer.length / ratio);
+  const result = new Float32Array(newLength);
+  let offsetResult = 0;
+  let offsetBuffer = 0;
+  while (offsetResult < result.length) {
+    const nextOffsetBuffer = Math.round((offsetResult + 1) * ratio);
+    let accum = 0;
+    let count = 0;
+    for (let i = offsetBuffer; i < nextOffsetBuffer && i < buffer.length; i++) {
+      accum += buffer[i];
+      count++;
+    }
+    result[offsetResult] = count > 0 ? accum / count : 0;
+    offsetResult++;
+    offsetBuffer = nextOffsetBuffer;
+  }
+  return result;
+}
+
 function pcmFloat32ToBase64(float32: Float32Array): string {
   const int16 = new Int16Array(float32.length);
   for (let i = 0; i < float32.length; i++) {
@@ -179,6 +207,18 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
     setConnectionState('connecting');
 
     try {
+      // Create and resume AudioContexts synchronously on user gesture before awaiting getUserMedia
+      const inputCtx = new AudioContext({ sampleRate: 16000 });
+      const outputCtx = new AudioContext({ sampleRate: 24000 });
+      inputCtxRef.current = inputCtx;
+      outputCtxRef.current = outputCtx;
+      if (inputCtx.state === 'suspended') {
+        void inputCtx.resume();
+      }
+      if (outputCtx.state === 'suspended') {
+        void outputCtx.resume();
+      }
+
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
@@ -187,11 +227,6 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
         },
       });
       streamRef.current = stream;
-
-      const inputCtx = new AudioContext({ sampleRate: 16000 });
-      const outputCtx = new AudioContext({ sampleRate: 24000 });
-      inputCtxRef.current = inputCtx;
-      outputCtxRef.current = outputCtx;
 
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       const ws = new WebSocket(`${protocol}//${location.host}/ws/live`);
@@ -211,12 +246,14 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
         );
       };
 
-      ws.onmessage = (event) => {
+      ws.onmessage = async (event) => {
         let msg: {
           type?: string;
           data?: string;
           text?: string;
           message?: string;
+          reason?: string;
+          code?: number;
           event?: MemoryMutationEvent;
           finding?: OsintFinding;
         };
@@ -227,10 +264,18 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
         }
 
         if (msg.type === 'ready') {
+          if (inputCtx.state === 'suspended') {
+            await inputCtx.resume().catch(() => {});
+          }
+          if (outputCtx.state === 'suspended') {
+            await outputCtx.resume().catch(() => {});
+          }
           setConnectionState('connected');
 
           const source = inputCtx.createMediaStreamSource(stream);
           const processor = inputCtx.createScriptProcessor(2048, 1, 1);
+          const silentGain = inputCtx.createGain();
+          silentGain.gain.value = 0;
           processorRef.current = processor;
 
           let lastLevelUpdate = 0;
@@ -247,14 +292,16 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
                 sum += channel[i] * channel[i];
               }
               const rms = Math.sqrt(sum / (channel.length / 4));
-              setMicLevel(Math.min(1, rms * 4.5));
+              setMicLevel(Math.min(1, rms * 5.5));
             }
-            const base64 = pcmFloat32ToBase64(channel);
+            const pcm16k = downsampleBuffer(channel, inputCtx.sampleRate, 16000);
+            const base64 = pcmFloat32ToBase64(pcm16k);
             ws.send(JSON.stringify({ type: 'audio', data: base64 }));
           };
 
           source.connect(processor);
-          processor.connect(inputCtx.destination);
+          processor.connect(silentGain);
+          silentGain.connect(inputCtx.destination);
         } else if (msg.type === 'audio' && msg.data) {
           playPcmChunk(msg.data);
         } else if (msg.type === 'inputTranscript' && msg.text) {
@@ -271,6 +318,12 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           callbacksRef.current.onMemoryMutation(msg.event);
         } else if (msg.type === 'osintFinding' && msg.finding) {
           callbacksRef.current.onOsintFinding(msg.finding);
+        } else if (msg.type === 'closed') {
+          const detail = msg.reason
+            ? `Session vocale interrompue (${msg.reason}).`
+            : 'La session vocale s’est fermée. Vérifiez que GEMINI_API_KEY est bien valide sur le serveur.';
+          setLiveError(detail);
+          setConnectionState('error');
         } else if (msg.type === 'error') {
           setLiveError(msg.message || 'Erreur de connexion vocale.');
           setConnectionState('error');
