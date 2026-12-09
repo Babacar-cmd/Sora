@@ -99,6 +99,9 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
   const micEnabledRef = useRef(options.micEnabled);
   const soraVoiceEnabledRef = useRef(options.soraVoiceEnabled);
   const callbacksRef = useRef(options);
+  const hangupPendingRef = useRef(false);
+  const hangupTimerRef = useRef<number | null>(null);
+  const disconnectRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     micEnabledRef.current = options.micEnabled;
@@ -161,11 +164,24 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
       activeSourcesRef.current.delete(source);
       if (activeSourcesRef.current.size === 0) {
         setIsSoraSpeaking(false);
+        if (hangupPendingRef.current) {
+          if (hangupTimerRef.current !== null) {
+            window.clearTimeout(hangupTimerRef.current);
+          }
+          hangupTimerRef.current = window.setTimeout(() => {
+            disconnectRef.current();
+          }, 280);
+        }
       }
     };
   }, []);
 
   const disconnect = useCallback(() => {
+    hangupPendingRef.current = false;
+    if (hangupTimerRef.current !== null) {
+      window.clearTimeout(hangupTimerRef.current);
+      hangupTimerRef.current = null;
+    }
     stopPlayback();
     if (processorRef.current) {
       try {
@@ -201,11 +217,20 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
     setConnectionState('idle');
   }, [stopPlayback]);
 
+  useEffect(() => {
+    disconnectRef.current = disconnect;
+  }, [disconnect]);
+
   const connect = useCallback(async () => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       return;
     }
 
+    hangupPendingRef.current = false;
+    if (hangupTimerRef.current !== null) {
+      window.clearTimeout(hangupTimerRef.current);
+      hangupTimerRef.current = null;
+    }
     setLiveError(null);
     setConnectionState('connecting');
 
@@ -257,6 +282,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           message?: string;
           reason?: string;
           code?: number;
+          graceful?: boolean;
           event?: MemoryMutationEvent;
           finding?: OsintFinding;
           resource?: SharedResource;
@@ -284,7 +310,11 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
 
           let lastLevelUpdate = 0;
           processor.onaudioprocess = (e) => {
-            if (!micEnabledRef.current || ws.readyState !== WebSocket.OPEN) {
+            if (
+              hangupPendingRef.current ||
+              !micEnabledRef.current ||
+              ws.readyState !== WebSocket.OPEN
+            ) {
               return;
             }
             const channel = e.inputBuffer.getChannelData(0);
@@ -318,6 +348,23 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
         } else if (msg.type === 'turnComplete') {
           callbacksRef.current.onUserTranscript('', true);
           callbacksRef.current.onSoraTranscript('', true);
+          if (hangupPendingRef.current && activeSourcesRef.current.size === 0) {
+            if (hangupTimerRef.current !== null) {
+              window.clearTimeout(hangupTimerRef.current);
+            }
+            hangupTimerRef.current = window.setTimeout(() => {
+              disconnectRef.current();
+            }, 300);
+          }
+        } else if (msg.type === 'hangupRequested') {
+          hangupPendingRef.current = true;
+          setMicLevel(0);
+          if (hangupTimerRef.current !== null) {
+            window.clearTimeout(hangupTimerRef.current);
+          }
+          hangupTimerRef.current = window.setTimeout(() => {
+            disconnectRef.current();
+          }, 5500);
         } else if (msg.type === 'memoryAction' && msg.event) {
           callbacksRef.current.onMemoryMutation(msg.event);
         } else if (msg.type === 'osintFinding' && msg.finding) {
@@ -327,6 +374,13 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
         } else if (msg.type === 'shareUpdated' && msg.resource) {
           callbacksRef.current.onShareUpdated?.(msg.resource);
         } else if (msg.type === 'closed') {
+          if (hangupPendingRef.current || msg.graceful) {
+            hangupPendingRef.current = true;
+            if (activeSourcesRef.current.size === 0) {
+              disconnectRef.current();
+            }
+            return;
+          }
           const detail = msg.reason
             ? `Session vocale interrompue (${msg.reason}).`
             : 'La session vocale s’est fermée. Vérifiez que GEMINI_API_KEY est bien valide sur le serveur.';

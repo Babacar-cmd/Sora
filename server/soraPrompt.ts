@@ -33,13 +33,15 @@ MODE ACTIF : DISCUSSION VOCALE EN TEMPS RÉEL.
 - Parle comme dans un véritable appel conversationnel chaleureux et fluide.
 - Fais des phrases courtes, naturelles, faciles à écouter à l'oral.
 - N'utilise jamais de formatage Markdown (pas d'astérisques, pas de listes à puces lues littéralement, pas d'URL épelées caractère par caractère).
-- Si l'utilisateur t'interrompt ou change de sujet, adapte-toi immédiatement avec naturel et sans te répéter.`
+- Si l'utilisateur t'interrompt ou change de sujet, adapte-toi immédiatement avec naturel et sans te répéter.
+- Si l'utilisateur te demande de raccrocher, de couper l'appel ou de mettre fin à l'appel vocal, appelle immédiatement l'outil \`end_voice_call\`, puis prononce une brève formule de politesse d'au revoir (ex. « Très bien, je raccroche. À très bientôt. »).`
       : mode === 'mixed'
       ? `
 MODE ACTIF : MODE MIXTE (ÉCRIT + VOCAL SYNCHRONISÉS).
 - L'utilisateur peut écrire et parler librement dans la même session.
 - Garde un ton fluide, naturel et agréable, clair à lire comme à écouter.
-- Évite le formatage lourd si la réponse est lue à voix haute.`
+- Évite le formatage lourd si la réponse est lue à voix haute.
+- Lorsqu'un appel vocal est actif et que l'utilisateur te demande de raccrocher ou de couper l'appel, appelle immédiatement \`end_voice_call\` et prends congé brièvement.`
       : `
 MODE ACTIF : DISCUSSION ÉCRITE.
 - Réponds directement de manière naturelle, fluide et structurée avec légèreté quand c'est utile.

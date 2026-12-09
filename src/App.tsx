@@ -997,6 +997,15 @@ export default function App() {
                       soraVoiceEnabled={soraVoiceEnabled}
                       selectedVoice={selectedVoice}
                       voices={voices}
+                      latestMessage={
+                        messages.length > 0
+                          ? {
+                              role: messages[messages.length - 1].role,
+                              text: messages[messages.length - 1].text,
+                            }
+                          : null
+                      }
+                      onSelectMode={handleModeChange}
                       onConnect={() => {
                         setMicEnabled(true);
                         void liveAudio.connect();

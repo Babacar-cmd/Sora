@@ -434,6 +434,21 @@ const liveWebSearchTool: FunctionDeclaration = {
   },
 };
 
+const liveEndCallTool: FunctionDeclaration = {
+  name: 'end_voice_call',
+  description:
+    'Raccroche et met fin immédiatement à l’appel vocal en cours lorsque l’utilisateur demande à Sora de raccrocher, couper l’appel ou terminer la conversation vocale.',
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      reason: {
+        type: Type.STRING,
+        description: 'Motif bref de fin d’appel (optionnel).',
+      },
+    },
+  },
+};
+
 function sanitizeCategory(raw: unknown): MemoryCategory {
   if (typeof raw === 'string' && VALID_MEMORY_CATEGORIES.has(raw as MemoryCategory)) {
     return raw as MemoryCategory;
@@ -1656,10 +1671,27 @@ async function startServer() {
     let liveSession: Awaited<ReturnType<typeof liveAi.live.connect>> | null = null;
     let currentMemoryEnabled = false;
     let closed = false;
+    let hangupRequested = false;
+    let hangupTimer: ReturnType<typeof setTimeout> | null = null;
 
     const safeSend = (payload: Record<string, unknown>) => {
       if (!closed && clientWs.readyState === WebSocket.OPEN) {
         clientWs.send(JSON.stringify(payload));
+      }
+    };
+
+    const finishHangup = () => {
+      if (hangupTimer) {
+        clearTimeout(hangupTimer);
+        hangupTimer = null;
+      }
+      if (liveSession) {
+        try {
+          liveSession.close();
+        } catch {
+          // ignore close errors
+        }
+        liveSession = null;
       }
     };
 
@@ -1738,6 +1770,7 @@ async function startServer() {
                   functionDeclarations: [
                     ...soraFunctionDeclarations,
                     liveWebSearchTool,
+                    liveEndCallTool,
                   ],
                 },
               ],
@@ -1777,6 +1810,10 @@ async function startServer() {
 
                 if (content?.turnComplete) {
                   safeSend({ type: 'turnComplete' });
+                  if (hangupRequested) {
+                    if (hangupTimer) clearTimeout(hangupTimer);
+                    hangupTimer = setTimeout(finishHangup, 400);
+                  }
                 }
 
                 const calls = message.toolCall?.functionCalls ?? [];
@@ -1784,6 +1821,30 @@ async function startServer() {
                   const responses = [];
                   for (const call of calls) {
                     if (!call.name) continue;
+                    if (call.name === 'end_voice_call') {
+                      hangupRequested = true;
+                      const callArgs = (call.args as Record<string, unknown>) ?? {};
+                      const reason =
+                        typeof callArgs.reason === 'string' && callArgs.reason.trim()
+                          ? callArgs.reason.trim()
+                          : 'Demande de l’utilisateur';
+                      safeSend({ type: 'hangupRequested', reason });
+                      if (hangupTimer) clearTimeout(hangupTimer);
+                      hangupTimer = setTimeout(finishHangup, 4500);
+                      responses.push({
+                        id: call.id,
+                        name: call.name,
+                        response: {
+                          result: {
+                            ended: true,
+                            reason,
+                            instruction:
+                              'L’appel va être raccroché. Prononce uniquement un très bref au revoir poli et chaleureux.',
+                          },
+                        },
+                      });
+                      continue;
+                    }
                     const toolResult = await executeSoraTool(
                       call.name,
                       (call.args as Record<string, unknown>) ?? {},
@@ -1805,7 +1866,7 @@ async function startServer() {
                       response: { result: toolResult },
                     });
                   }
-                  if (responses.length > 0) {
+                  if (responses.length > 0 && liveSession) {
                     liveSession.sendToolResponse({
                       functionResponses: responses,
                     });
@@ -1823,12 +1884,17 @@ async function startServer() {
                 });
               },
               onclose: (ev) => {
+                if (hangupTimer) {
+                  clearTimeout(hangupTimer);
+                  hangupTimer = null;
+                }
                 console.warn('Gemini Live closed:', ev?.code, ev?.reason);
                 liveSession = null;
                 safeSend({
                   type: 'closed',
                   code: ev?.code,
                   reason: ev?.reason || '',
+                  graceful: hangupRequested,
                 });
               },
             },
@@ -1879,6 +1945,10 @@ async function startServer() {
 
     clientWs.on('close', () => {
       closed = true;
+      if (hangupTimer) {
+        clearTimeout(hangupTimer);
+        hangupTimer = null;
+      }
       if (liveSession) {
         try {
           liveSession.close();
