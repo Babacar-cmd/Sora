@@ -1,15 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import {
+  ArrowDown,
   ArrowUp,
+  ArrowUpRight,
+  Brain,
+  Check,
+  ChevronDown,
+  Copy,
   ExternalLink,
+  Info,
+  MessageCircle,
   Mic,
   MicOff,
   PanelRight,
+  Plus,
   ShieldCheck,
   Square,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { AboutSoraView } from './components/AboutSoraView';
 import { MemoryPanel } from './components/MemoryPanel';
@@ -36,12 +46,37 @@ import {
 
 type ActiveView = 'conversation' | 'memory' | 'osint' | 'about';
 
-const STARTER_PROMPTS = [
-  'Bonjour Sora, comment vas-tu aujourd’hui ?',
-  'Nanga def Sora ? On peut discuter un peu ?',
-  'J’aimerais vérifier si mon adresse e-mail apparaît dans une fuite de données.',
-  'Peux-tu vérifier la sécurité DNS et RDAP du domaine lemonde.fr ?',
+const STARTER_PROMPTS: Array<{ kicker: string; prompt: string }> = [
+  {
+    kicker: 'Conversation libre',
+    prompt: 'Bonjour Sora, comment vas-tu aujourd’hui ?',
+  },
+  {
+    kicker: 'Multilingue · Wolof',
+    prompt: 'Nanga def Sora ? On peut discuter un peu ?',
+  },
+  {
+    kicker: 'Exposition e-mail',
+    prompt: 'J’aimerais vérifier si mon adresse e-mail apparaît dans une fuite de données.',
+  },
+  {
+    kicker: 'Audit DNS & RDAP',
+    prompt: 'Peux-tu vérifier la sécurité DNS et RDAP du domaine lemonde.fr ?',
+  },
 ];
+
+const MODE_LABELS: Record<CommunicationMode, string> = {
+  text: 'Écrit',
+  voice: 'Vocal',
+  mixed: 'Mixte',
+};
+
+const VIEW_LABELS: Record<ActiveView, string> = {
+  conversation: 'Conversation',
+  memory: 'Mémoire',
+  osint: 'Vérification OSINT',
+  about: 'À propos',
+};
 
 function isSafeHttpUrl(url: string | undefined): boolean {
   if (!url) return false;
@@ -61,11 +96,16 @@ export default function App() {
   const [isSending, setIsSending] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [showSidePanel, setShowSidePanel] = useState(true);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [mobileContextOpen, setMobileContextOpen] = useState(false);
 
   const [micEnabled, setMicEnabled] = useState(true);
   const [soraVoiceEnabled, setSoraVoiceEnabled] = useState(true);
   const [voices, setVoices] = useState<VoiceOption[]>(CURATED_FEMALE_VOICES);
   const [osintFindings, setOsintFindings] = useState<OsintFinding[]>([]);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [quickNote, setQuickNote] = useState('');
+  const [showScrollDown, setShowScrollDown] = useState(false);
 
   const {
     memoryEnabled,
@@ -83,9 +123,23 @@ export default function App() {
   const tts = useSoraTts();
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const scrollAreaRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const liveUserMsgIdRef = useRef<string | null>(null);
   const liveSoraMsgIdRef = useRef<string | null>(null);
   const modeRef = useRef(mode);
+
+  useEffect(() => {
+    if (!mobileNavOpen && !mobileContextOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileNavOpen(false);
+        setMobileContextOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileNavOpen, mobileContextOpen]);
 
   useEffect(() => {
     modeRef.current = mode;
@@ -98,6 +152,13 @@ export default function App() {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, isSending]);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [inputText]);
 
   useEffect(() => {
     let cancelled = false;
@@ -410,26 +471,65 @@ export default function App() {
     }
   };
 
+  const handleCopyMessage = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      window.setTimeout(() => {
+        setCopiedId((prev) => (prev === id ? null : prev));
+      }, 1500);
+    } catch {
+      // Clipboard API unavailable
+    }
+  };
+
+  const handleFeedScroll = () => {
+    const el = scrollAreaRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setShowScrollDown(distanceFromBottom > 180);
+  };
+
+  const handleAddQuickNote = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = quickNote.trim();
+    if (!cleaned) return;
+    if (!memoryEnabled) {
+      setMemoryEnabled(true);
+    }
+    addMemory('notes', cleaned);
+    setQuickNote('');
+  };
+
+  const activeVoiceOption = voices.find((v) => v.id === selectedVoice);
+
+  const selectView = (view: ActiveView) => {
+    setActiveView(view);
+    setMobileNavOpen(false);
+    setMobileContextOpen(false);
+  };
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#F6F6F3] text-[#18181B]">
-      {/* Top Bar Contract: Zone 1 (Wordmark) — Zone 2 (4 single-line links) — Zone 3 (1 primary action) */}
+    <div className="min-h-dvh flex flex-col bg-[#F6F6F3] text-[#18181B]">
+      {/* Top Bar Contract: Zone 1 (Wordmark) — Zone 2 (4 single-line links / mobile sheet trigger) — Zone 3 (1 primary action) */}
       <header className="sticky top-0 z-30 bg-[#F6F6F3]/95 backdrop-blur-xs border-b border-[#E5E4DE]">
-        <div className="max-w-[1440px] mx-auto px-6 h-16 flex items-center justify-between gap-8">
+        <div className="max-w-[1440px] mx-auto px-4 md:px-6 h-14 md:h-16 flex items-center justify-between gap-4 md:gap-8">
           <button
             type="button"
-            onClick={() => setActiveView('conversation')}
-            className="text-xl font-bold tracking-tight text-[#18181B] whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={() => selectView('conversation')}
+            className="min-h-[44px] md:min-h-0 flex items-center text-xl font-bold tracking-tight text-[#18181B] whitespace-nowrap shrink-0 cursor-pointer"
           >
             Sora
           </button>
 
+          {/* Desktop navigation links */}
           <nav
             aria-label="Navigation principale"
-            className="flex items-center gap-6 overflow-x-auto text-sm font-medium"
+            className="hidden md:flex items-center gap-6 text-sm font-medium"
           >
             <button
               type="button"
-              onClick={() => setActiveView('conversation')}
+              onClick={() => selectView('conversation')}
               className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 activeView === 'conversation'
                   ? 'text-[#18181B] underline decoration-[#0F766E] decoration-2 underline-offset-8'
@@ -440,7 +540,7 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveView('memory')}
+              onClick={() => selectView('memory')}
               className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 activeView === 'memory'
                   ? 'text-[#18181B] underline decoration-[#0F766E] decoration-2 underline-offset-8'
@@ -451,7 +551,7 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveView('osint')}
+              onClick={() => selectView('osint')}
               className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 activeView === 'osint'
                   ? 'text-[#18181B] underline decoration-[#0F766E] decoration-2 underline-offset-8'
@@ -462,7 +562,7 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveView('about')}
+              onClick={() => selectView('about')}
               className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 activeView === 'about'
                   ? 'text-[#18181B] underline decoration-[#0F766E] decoration-2 underline-offset-8'
@@ -473,13 +573,28 @@ export default function App() {
             </button>
           </nav>
 
+          {/* Mobile navigation sheet trigger */}
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(true)}
+            aria-expanded={mobileNavOpen}
+            aria-label="Changer de section"
+            className="md:hidden min-h-[44px] px-3 inline-flex items-center gap-1.5 text-sm font-medium text-[#18181B] rounded-lg hover:bg-[#EAEAE3]/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <span className="truncate max-w-[140px]">
+              {VIEW_LABELS[activeView]}
+            </span>
+            <ChevronDown className="w-4 h-4 text-[#52525B] shrink-0" />
+          </button>
+
           <div className="shrink-0">
             <button
               type="button"
               onClick={handleNewSession}
-              className="px-4 py-2 text-xs font-medium text-white bg-[#18181B] rounded-lg hover:bg-[#27272A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[40px] md:min-h-0 px-3 sm:px-4 py-2 text-xs font-medium text-white bg-[#18181B] rounded-lg hover:bg-[#27272A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Nouvelle session
+              <span className="sm:hidden">Nouveau</span>
+              <span className="hidden sm:inline">Nouvelle session</span>
             </button>
           </div>
         </div>
@@ -519,62 +634,77 @@ export default function App() {
       )}
 
       {activeView === 'conversation' && (
-        <main className="flex-1 flex flex-col max-w-[1440px] w-full mx-auto">
-          {/* Workspace Mode & Audio Controls Toolbar */}
-          <div className="px-6 py-3 border-b border-[#E5E4DE] flex flex-wrap items-center justify-between gap-4 bg-[#F6F6F3]">
-            <div className="flex items-center gap-1 p-1 bg-[#EAEAE3] rounded-lg">
-              <button
-                type="button"
-                onClick={() => handleModeChange('text')}
-                className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  mode === 'text'
-                    ? 'bg-white text-[#18181B] shadow-xs'
-                    : 'text-[#52525B] hover:text-[#18181B]'
-                }`}
-              >
-                Écrit
-              </button>
-              <button
-                type="button"
-                onClick={() => handleModeChange('voice')}
-                className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  mode === 'voice'
-                    ? 'bg-white text-[#18181B] shadow-xs'
-                    : 'text-[#52525B] hover:text-[#18181B]'
-                }`}
-              >
-                Vocal
-              </button>
-              <button
-                type="button"
-                onClick={() => handleModeChange('mixed')}
-                className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  mode === 'mixed'
-                    ? 'bg-white text-[#18181B] shadow-xs'
-                    : 'text-[#52525B] hover:text-[#18181B]'
-                }`}
-              >
-                Mixte
-              </button>
+        <main className="flex-1 flex flex-col max-w-[1440px] w-full mx-auto h-[calc(100dvh-3.5rem)] md:h-[calc(100dvh-4rem)] overflow-hidden">
+          {/* Workspace Mode & Audio Controls Toolbar (pinned on desktop, ultra-compact 1-row on mobile) */}
+          <div className="px-3.5 sm:px-6 py-2 sm:py-3 border-b border-[#E5E4DE] flex items-center justify-between gap-2 sm:gap-4 bg-[#F6F6F3] shrink-0">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex items-center gap-0.5 sm:gap-1 p-1 bg-[#EAEAE3] rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => handleModeChange('text')}
+                  className={`min-h-[36px] sm:min-h-0 px-2.5 sm:px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    mode === 'text'
+                      ? 'bg-white text-[#18181B] shadow-xs'
+                      : 'text-[#52525B] hover:text-[#18181B]'
+                  }`}
+                >
+                  Écrit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleModeChange('voice')}
+                  className={`min-h-[36px] sm:min-h-0 px-2.5 sm:px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    mode === 'voice'
+                      ? 'bg-white text-[#18181B] shadow-xs'
+                      : 'text-[#52525B] hover:text-[#18181B]'
+                  }`}
+                >
+                  Vocal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleModeChange('mixed')}
+                  className={`min-h-[36px] sm:min-h-0 px-2.5 sm:px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    mode === 'mixed'
+                      ? 'bg-white text-[#18181B] shadow-xs'
+                      : 'text-[#52525B] hover:text-[#18181B]'
+                  }`}
+                >
+                  Mixte
+                </button>
+              </div>
+
+              {messages.length > 0 && (
+                <span className="hidden md:inline text-xs text-[#71717A] tabular-nums">
+                  {messages.length} {messages.length > 1 ? 'échanges' : 'échange'}
+                </span>
+              )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <button
                 type="button"
                 onClick={handleToggleMic}
                 aria-pressed={micEnabled && mode !== 'text'}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                aria-label={
+                  mode === 'text'
+                    ? 'Activer le micro'
+                    : micEnabled
+                    ? 'Micro actif'
+                    : 'Micro coupé'
+                }
+                className={`min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   mode !== 'text' && micEnabled
                     ? 'bg-white text-[#0F766E] border-[#0F766E]/40'
                     : 'bg-white text-[#3F3F46] border-[#DCDCD5] hover:bg-[#EFEFE9]'
                 }`}
               >
                 {mode !== 'text' && micEnabled ? (
-                  <Mic className="w-3.5 h-3.5" />
+                  <Mic className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
                 ) : (
-                  <MicOff className="w-3.5 h-3.5" />
+                  <MicOff className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
                 )}
-                <span>
+                <span className="hidden sm:inline">
                   {mode === 'text'
                     ? 'Activer le micro'
                     : micEnabled
@@ -587,30 +717,51 @@ export default function App() {
                 type="button"
                 onClick={handleToggleSoraVoice}
                 aria-pressed={soraVoiceEnabled}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                aria-label={
+                  soraVoiceEnabled ? 'Voix de Sora active' : 'Voix de Sora coupée'
+                }
+                className={`min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   soraVoiceEnabled
                     ? 'bg-white text-[#18181B] border-[#DCDCD5] hover:bg-[#EFEFE9]'
                     : 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]'
                 }`}
               >
                 {soraVoiceEnabled ? (
-                  <Volume2 className="w-3.5 h-3.5 text-[#0F766E]" />
+                  <Volume2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[#0F766E] shrink-0" />
                 ) : (
-                  <VolumeX className="w-3.5 h-3.5" />
+                  <VolumeX className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
                 )}
-                <span>
+                <span className="hidden sm:inline">
                   {soraVoiceEnabled ? 'Voix de Sora active' : 'Voix de Sora coupée'}
                 </span>
               </button>
 
+              {/* Desktop side panel toggle */}
               <button
                 type="button"
                 onClick={() => setShowSidePanel((v) => !v)}
+                aria-pressed={showSidePanel}
                 aria-label="Afficher ou masquer le panneau latéral"
-                className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#DCDCD5] bg-white text-[#3F3F46] hover:bg-[#EFEFE9] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className={`hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  showSidePanel
+                    ? 'bg-white text-[#18181B] border-[#DCDCD5] hover:bg-[#EFEFE9]'
+                    : 'bg-transparent text-[#52525B] border-[#DCDCD5] hover:bg-white'
+                }`}
               >
                 <PanelRight className="w-3.5 h-3.5" />
                 <span>Contexte</span>
+              </button>
+
+              {/* Mobile / tablet context bottom-sheet trigger */}
+              <button
+                type="button"
+                onClick={() => setMobileContextOpen(true)}
+                aria-expanded={mobileContextOpen}
+                aria-label="Ouvrir la mémoire et le contexte"
+                className="lg:hidden min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded-lg border border-[#DCDCD5] bg-white text-[#18181B] hover:bg-[#EFEFE9] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <PanelRight className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[#0F766E] shrink-0" />
+                <span>Repères</span>
               </button>
             </div>
           </div>
@@ -618,8 +769,12 @@ export default function App() {
           {/* Two-Column Workspace */}
           <div className="flex-1 flex min-h-0">
             {/* Primary Conversation Column */}
-            <div className="flex-1 flex flex-col min-w-0">
-              <div className="flex-1 overflow-y-auto px-6 py-6">
+            <div className="relative flex-1 flex flex-col min-w-0 min-h-0">
+              <div
+                ref={scrollAreaRef}
+                onScroll={handleFeedScroll}
+                className="flex-1 overflow-y-auto sora-scroll px-4 sm:px-8 py-4 sm:py-8"
+              >
                 <div className="max-w-3xl mx-auto space-y-6">
                   {(mode === 'voice' || mode === 'mixed') && (
                     <VoiceStage
@@ -645,60 +800,85 @@ export default function App() {
                   )}
 
                   {messages.length === 0 ? (
-                    <div className="py-8">
-                      <div className="flex items-start gap-4">
-                        <SoraAvatar size="md" />
-                        <div>
-                          <h1 className="text-xl font-semibold text-[#18181B]">
-                            Coucou ! Je suis Sora.
+                    <div className="py-6 sm:py-10">
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-6 pb-8 border-b border-[#E5E4DE]">
+                        <SoraAvatar size="xl" />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-[#71717A]">
+                            <span className="font-medium text-[#0F766E]">
+                              Assistante conversationnelle
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>Français</span>
+                            <span aria-hidden="true">·</span>
+                            <span>Wolof</span>
+                            <span aria-hidden="true">·</span>
+                            <span>Anglais</span>
+                          </div>
+                          <h1 className="mt-2 text-2xl sm:text-3xl font-semibold tracking-tight text-[#18181B]">
+                            Bonjour, je suis Sora.
                           </h1>
-                          <p className="mt-1.5 text-[15px] text-[#52525B] leading-relaxed max-w-xl">
-                            On peut discuter tranquillement en français, en wolof ou en anglais, passer à la voix quand tu veux, ou mener ensemble une vérification numérique responsable. De quoi as-tu envie de parler aujourd’hui ?
+                          <p className="mt-2 text-[15px] text-[#52525B] leading-relaxed max-w-xl">
+                            Échangez avec moi par écrit ou de vive voix en toute simplicité. Je peux réfléchir avec vous sur vos projets, retenir vos repères utiles avec votre accord ou mener une vérification OSINT responsable.
                           </p>
                         </div>
                       </div>
 
-                      <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3 pl-0 sm:pl-14">
-                        {STARTER_PROMPTS.map((prompt) => (
-                          <button
-                            key={prompt}
-                            type="button"
-                            onClick={() => {
-                              if (mode === 'voice') {
-                                setMode('mixed');
-                              }
-                              void handleSendText(prompt);
-                            }}
-                            className="text-left p-3.5 text-sm text-[#18181B] bg-white border border-[#E6E5DF] rounded-lg hover:border-[#0F766E]/50 hover:bg-[#FAF9F6] transition-colors cursor-pointer"
-                          >
-                            {prompt}
-                          </button>
-                        ))}
+                      <div className="mt-7">
+                        <p className="text-xs font-medium text-[#71717A] mb-3">
+                          Quelques pistes pour commencer
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                          {STARTER_PROMPTS.map((item) => (
+                            <button
+                              key={item.prompt}
+                              type="button"
+                              onClick={() => {
+                                if (mode === 'voice') {
+                                  setMode('mixed');
+                                }
+                                void handleSendText(item.prompt);
+                              }}
+                              className="group text-left p-4 bg-white border border-[#E6E5DF] rounded-xl hover:border-[#0F766E]/60 hover:bg-[#FAF9F6] transition-colors cursor-pointer flex flex-col justify-between gap-3"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-medium text-[#0F766E]">
+                                  {item.kicker}
+                                </span>
+                                <ArrowUpRight className="w-3.5 h-3.5 text-[#A1A1AA] group-hover:text-[#0F766E] transition-colors shrink-0" />
+                              </div>
+                              <p className="text-sm text-[#18181B] leading-relaxed">
+                                {item.prompt}
+                              </p>
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   ) : (
-                    <div className="space-y-6">
+                    <div className="space-y-6 pb-2">
                       {messages.map((msg) => (
-                        <div
+                        <article
                           key={msg.id}
                           className={`flex gap-3.5 ${
-                            msg.role === 'user' ? 'justify-end' : 'justify-start'
+                            msg.role === 'user' ? 'justify-end' : 'justify-start items-start'
                           }`}
                         >
-                          {msg.role === 'sora' && <SoraAvatar size="sm" />}
+                          {msg.role === 'sora' && (
+                            <div className="pt-1 shrink-0">
+                              <SoraAvatar size="sm" />
+                            </div>
+                          )}
 
-                          <div
-                            className={`max-w-[85%] sm:max-w-[78%] ${
-                              msg.role === 'user'
-                                ? 'bg-[#18181B] text-white px-4 py-3 rounded-2xl rounded-tr-sm'
-                                : 'flex-1 min-w-0'
-                            }`}
-                          >
-                            {msg.role === 'sora' && (
-                              <div className="flex items-center gap-2 text-xs text-[#71717A] mb-1">
-                                <span className="font-medium text-[#18181B]">
-                                  Sora
-                                </span>
+                          {msg.role === 'user' ? (
+                            <div className="max-w-[88%] sm:max-w-[74%] flex flex-col items-end">
+                              <div className="bg-[#18181B] text-[#FAF9F6] px-4 py-2.5 sm:py-3 rounded-2xl rounded-tr-xs">
+                                <p className="text-[15px] leading-relaxed whitespace-pre-wrap">
+                                  {msg.text}
+                                </p>
+                              </div>
+                              <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[#71717A] px-1">
+                                <span>Vous</span>
                                 <span aria-hidden="true">·</span>
                                 <span className="tabular-nums">
                                   {new Intl.DateTimeFormat('fr-FR', {
@@ -713,14 +893,31 @@ export default function App() {
                                   </>
                                 )}
                               </div>
-                            )}
+                            </div>
+                          ) : (
+                            <div className="flex-1 min-w-0 max-w-[94%] sm:max-w-[85%] bg-white border border-[#E6E5DF] rounded-2xl rounded-tl-xs px-4 py-3.5 sm:px-5 sm:py-4">
+                              <div className="flex items-center gap-2 text-xs text-[#71717A] mb-2">
+                                <span className="font-semibold text-[#18181B]">
+                                  Sora
+                                </span>
+                                <span aria-hidden="true">·</span>
+                                <span className="tabular-nums">
+                                  {new Intl.DateTimeFormat('fr-FR', {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  }).format(new Date(msg.timestamp))}
+                                </span>
+                                {msg.isTranscript && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="text-[#0F766E] font-medium">
+                                      Vocal
+                                    </span>
+                                  </>
+                                )}
+                              </div>
 
-                            {msg.role === 'user' ? (
-                              <p className="text-[15px] leading-relaxed whitespace-pre-wrap">
-                                {msg.text}
-                              </p>
-                            ) : (
-                              <div className="sora-prose text-[15px] text-[#18181B] leading-relaxed">
+                              <div className="sora-prose text-[15px] text-[#18181B] leading-[1.65]">
                                 {msg.text ? (
                                   <Markdown
                                     components={{
@@ -741,107 +938,144 @@ export default function App() {
                                     {msg.text}
                                   </Markdown>
                                 ) : (
-                                  <span className="text-[#71717A]">
-                                    Sora réfléchit...
-                                  </span>
+                                  <div className="flex items-center gap-2.5 py-1 text-sm text-[#71717A]">
+                                    <span
+                                      className="inline-flex items-end gap-1 h-4"
+                                      aria-hidden="true"
+                                    >
+                                      <span className="w-1 h-3.5 rounded-full bg-[#0F766E] animate-sora-cadence" />
+                                      <span
+                                        className="w-1 h-3.5 rounded-full bg-[#0F766E] animate-sora-cadence"
+                                        style={{ animationDelay: '150ms' }}
+                                      />
+                                      <span
+                                        className="w-1 h-3.5 rounded-full bg-[#0F766E] animate-sora-cadence"
+                                        style={{ animationDelay: '300ms' }}
+                                      />
+                                    </span>
+                                    <span>Sora rédige sa réponse...</span>
+                                  </div>
                                 )}
                               </div>
-                            )}
 
-                            {/* Inline OSINT Findings inside message */}
-                            {msg.osintFindings && msg.osintFindings.length > 0 && (
-                              <div className="mt-3 space-y-2.5">
-                                {msg.osintFindings.map((finding) => (
-                                  <div
-                                    key={finding.id}
-                                    className="p-3.5 bg-white border border-[#E6E5DF] rounded-lg"
-                                  >
-                                    <div className="flex items-center gap-2 text-xs font-medium text-[#0F766E]">
-                                      <ShieldCheck className="w-3.5 h-3.5" />
-                                      <span>{finding.summary}</span>
+                              {/* Inline OSINT Findings inside message */}
+                              {msg.osintFindings && msg.osintFindings.length > 0 && (
+                                <div className="mt-4 pt-3.5 border-t border-[#EFEFE9] space-y-3">
+                                  {msg.osintFindings.map((finding) => (
+                                    <div
+                                      key={finding.id}
+                                      className="p-3.5 bg-[#FAF9F6] rounded-xl"
+                                    >
+                                      <div className="flex items-center gap-2 text-xs font-medium text-[#0F766E]">
+                                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                                        <span>{finding.summary}</span>
+                                      </div>
+                                      <dl className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                                        {Object.entries(finding.details).map(
+                                          ([k, v]) => (
+                                            <div key={k} className="min-w-0">
+                                              <dt className="text-[#71717A]">
+                                                {k.replace(/_/g, ' ')}
+                                              </dt>
+                                              <dd className="font-mono text-[#18181B] break-all">
+                                                {typeof v === 'boolean'
+                                                  ? v
+                                                    ? 'Présent'
+                                                    : 'Absent'
+                                                  : Array.isArray(v)
+                                                  ? v.join(', ')
+                                                  : v}
+                                              </dd>
+                                            </div>
+                                          )
+                                        )}
+                                      </dl>
                                     </div>
-                                    <dl className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
-                                      {Object.entries(finding.details).map(
-                                        ([k, v]) => (
-                                          <div key={k} className="min-w-0">
-                                            <dt className="text-[#71717A]">
-                                              {k.replace(/_/g, ' ')}
-                                            </dt>
-                                            <dd className="font-mono text-[#18181B] break-all">
-                                              {typeof v === 'boolean'
-                                                ? v
-                                                  ? 'Présent'
-                                                  : 'Absent'
-                                                : Array.isArray(v)
-                                                ? v.join(', ')
-                                                : v}
-                                            </dd>
-                                          </div>
-                                        )
-                                      )}
-                                    </dl>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-
-                            {/* Clickable Grounding Sources */}
-                            {msg.sources && msg.sources.length > 0 && (
-                              <div className="mt-3 pt-2.5 border-t border-[#E6E5DF] flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
-                                {msg.sources
-                                  .filter((s) => isSafeHttpUrl(s.uri))
-                                  .map((src) => (
-                                    <a
-                                      key={src.uri}
-                                      href={src.uri}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="inline-flex items-center gap-1 text-[#0F766E] hover:underline"
-                                    >
-                                      <span className="truncate max-w-[220px]">
-                                        {src.title}
-                                      </span>
-                                      <ExternalLink className="w-3 h-3 shrink-0" />
-                                    </a>
                                   ))}
-                              </div>
-                            )}
-
-                            {/* Listen / Stop TTS action on written Sora messages */}
-                            {msg.role === 'sora' &&
-                              !msg.isStreaming &&
-                              !msg.isTranscript &&
-                              msg.text && (
-                                <div className="mt-2">
-                                  {tts.isSpeakingId === msg.id ? (
-                                    <button
-                                      type="button"
-                                      onClick={tts.stop}
-                                      className="inline-flex items-center gap-1 text-xs text-[#0F766E] hover:underline cursor-pointer"
-                                    >
-                                      <Square className="w-3 h-3 fill-current" />
-                                      <span>Arrêter la lecture</span>
-                                    </button>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        void tts.speak(
-                                          msg.id,
-                                          msg.text,
-                                          selectedVoice
-                                        )
-                                      }
-                                      className="inline-flex items-center gap-1 text-xs text-[#71717A] hover:text-[#18181B] transition-colors cursor-pointer"
-                                    >
-                                      <Volume2 className="w-3.5 h-3.5" />
-                                      <span>Écouter</span>
-                                    </button>
-                                  )}
                                 </div>
                               )}
-                          </div>
-                        </div>
+
+                              {/* Clickable Grounding Sources */}
+                              {msg.sources && msg.sources.length > 0 && (
+                                <div className="mt-3.5 pt-3 border-t border-[#EFEFE9] flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
+                                  {msg.sources
+                                    .filter((s) => isSafeHttpUrl(s.uri))
+                                    .map((src) => (
+                                      <a
+                                        key={src.uri}
+                                        href={src.uri}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 text-[#0F766E] hover:underline"
+                                      >
+                                        <span className="truncate max-w-[240px]">
+                                          {src.title}
+                                        </span>
+                                        <ExternalLink className="w-3 h-3 shrink-0" />
+                                      </a>
+                                    ))}
+                                </div>
+                              )}
+
+                              {/* Message Actions (Listen / Copy) */}
+                              {!msg.isStreaming && msg.text && (
+                                <div className="mt-3 pt-2.5 border-t border-[#F4F4F0] flex flex-wrap items-center gap-4">
+                                  {!msg.isTranscript && (
+                                    <>
+                                      {tts.isSpeakingId === msg.id ? (
+                                        <button
+                                          type="button"
+                                          onClick={tts.stop}
+                                          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0F766E] hover:underline cursor-pointer"
+                                        >
+                                          <Square className="w-3 h-3 fill-current" />
+                                          <span>Arrêter la lecture</span>
+                                        </button>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            void tts.speak(
+                                              msg.id,
+                                              msg.text,
+                                              selectedVoice
+                                            )
+                                          }
+                                          className="inline-flex items-center gap-1.5 text-xs text-[#71717A] hover:text-[#18181B] transition-colors cursor-pointer"
+                                        >
+                                          <Volume2 className="w-3.5 h-3.5" />
+                                          <span>Écouter</span>
+                                        </button>
+                                      )}
+                                    </>
+                                  )}
+
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleCopyMessage(msg.id, msg.text)
+                                    }
+                                    className="inline-flex items-center gap-1.5 text-xs text-[#71717A] hover:text-[#18181B] transition-colors cursor-pointer"
+                                  >
+                                    {copiedId === msg.id ? (
+                                      <>
+                                        <Check className="w-3.5 h-3.5 text-[#0F766E]" />
+                                        <span className="text-[#0F766E] font-medium">
+                                          Copié
+                                        </span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy className="w-3.5 h-3.5" />
+                                        <span>Copier</span>
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </article>
                       ))}
                       <div ref={messagesEndRef} />
                     </div>
@@ -849,9 +1083,24 @@ export default function App() {
                 </div>
               </div>
 
+              {showScrollDown && messages.length > 0 && (
+                <div className="pointer-events-none absolute inset-x-0 bottom-24 sm:bottom-28 flex justify-center z-10">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+                    }
+                    className="pointer-events-auto min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-4 py-2 sm:py-1.5 text-xs font-medium bg-white border border-[#DCDCD5] text-[#18181B] rounded-full shadow-sm hover:bg-[#FAF9F6] transition-colors cursor-pointer"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5 text-[#0F766E]" />
+                    <span>Aller aux derniers messages</span>
+                  </button>
+                </div>
+              )}
+
               {/* Composer (Shown in Écrit & Mixte modes) */}
               {mode !== 'voice' && (
-                <div className="px-6 py-4 border-t border-[#E5E4DE] bg-[#F6F6F3]">
+                <div className="px-3.5 sm:px-8 pt-2.5 pb-safe sm:py-4 border-t border-[#E5E4DE] bg-[#F6F6F3] shrink-0">
                   <div className="max-w-3xl mx-auto">
                     {chatError && (
                       <p className="mb-2 text-xs text-[#B91C1C]" role="alert">
@@ -864,9 +1113,10 @@ export default function App() {
                         e.preventDefault();
                         void handleSendText();
                       }}
-                      className="flex items-end gap-2 bg-white border border-[#DCDCD5] rounded-xl p-2 focus-within:border-[#0F766E] transition-colors"
+                      className="flex items-end gap-1.5 sm:gap-2 bg-white border border-[#DCDCD5] rounded-2xl p-1.5 sm:p-2 focus-within:border-[#0F766E] transition-colors"
                     >
                       <textarea
+                        ref={textareaRef}
                         rows={1}
                         value={inputText}
                         onChange={(e) => setInputText(e.target.value)}
@@ -876,18 +1126,41 @@ export default function App() {
                             ? 'Écrivez ou parlez librement à Sora...'
                             : 'Écrivez votre message à Sora...'
                         }
-                        className="flex-1 resize-none px-2.5 py-2 text-[15px] text-[#18181B] placeholder:text-[#71717A] bg-transparent focus:outline-none max-h-36"
+                        className="flex-1 resize-none px-2.5 sm:px-3 py-2 text-base sm:text-[15px] text-[#18181B] placeholder:text-[#71717A] bg-transparent focus:outline-none max-h-36 sm:max-h-40 leading-relaxed"
                       />
+
+                      {mode === 'text' && (
+                        <button
+                          type="button"
+                          onClick={handleToggleMic}
+                          title="Passer en mode Mixte et activer le micro"
+                          aria-label="Activer le micro en mode Mixte"
+                          className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2.5 rounded-xl text-[#52525B] hover:text-[#0F766E] hover:bg-[#F6F6F3] transition-colors shrink-0 cursor-pointer"
+                        >
+                          <Mic className="w-5 h-5 sm:w-4 sm:h-4" />
+                        </button>
+                      )}
 
                       <button
                         type="submit"
                         disabled={isSending || !inputText.trim()}
                         aria-label="Envoyer"
-                        className="p-2.5 rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
+                        className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2.5 rounded-xl bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-35 transition-colors shrink-0 cursor-pointer"
                       >
-                        <ArrowUp className="w-4 h-4" />
+                        <ArrowUp className="w-5 h-5 sm:w-4 sm:h-4" />
                       </button>
                     </form>
+
+                    <div className="mt-1.5 hidden sm:flex items-center justify-between px-1 text-[11px] text-[#71717A]">
+                      <span>
+                        Entrée pour envoyer · Maj + Entrée pour revenir à la ligne
+                      </span>
+                      <span>
+                        {mode === 'mixed'
+                          ? 'Écrit et voix synchronisés'
+                          : 'Mode écrit'}
+                      </span>
+                    </div>
                   </div>
                 </div>
               )}
@@ -895,7 +1168,23 @@ export default function App() {
 
             {/* Contextual Right Panel (Desktop) */}
             {showSidePanel && (
-              <aside className="hidden lg:flex w-80 xl:w-96 border-l border-[#E5E4DE] bg-white flex-col shrink-0">
+              <aside className="hidden lg:flex w-80 xl:w-96 border-l border-[#E5E4DE] bg-white flex-col shrink-0 min-h-0">
+                <div className="px-5 py-4 border-b border-[#EFEFE9] flex items-center justify-between text-xs text-[#52525B]">
+                  <div>
+                    <span className="text-[#71717A]">Session</span>
+                    <span className="mx-1.5" aria-hidden="true">·</span>
+                    <span className="font-medium text-[#18181B]">
+                      {MODE_LABELS[mode]}
+                    </span>
+                  </div>
+                  <div className="truncate max-w-[150px]">
+                    <span className="text-[#71717A]">Voix :</span>{' '}
+                    <span className="font-medium text-[#18181B]">
+                      {activeVoiceOption?.label ?? selectedVoice}
+                    </span>
+                  </div>
+                </div>
+
                 <div className="p-5 border-b border-[#EFEFE9]">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="text-sm font-semibold text-[#18181B]">
@@ -904,7 +1193,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setMemoryEnabled(!memoryEnabled)}
-                      className={`px-2.5 py-1 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      className={`px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         memoryEnabled
                           ? 'bg-[#0F766E] text-white border-[#0F766E]'
                           : 'bg-[#F6F6F3] text-[#3F3F46] border-[#DCDCD5]'
@@ -918,12 +1207,35 @@ export default function App() {
                       ? 'Sora retient vos préférences et projets utiles avec votre accord.'
                       : 'Activez la mémoire pour que Sora garde le fil entre vos sessions.'}
                   </p>
+
+                  <form
+                    onSubmit={handleAddQuickNote}
+                    className="mt-3 flex items-center gap-1.5"
+                  >
+                    <input
+                      type="text"
+                      value={quickNote}
+                      onChange={(e) => setQuickNote(e.target.value)}
+                      placeholder="Ajouter un repère rapide..."
+                      className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-[#F6F6F3] border border-[#DCDCD5] rounded-lg text-[#18181B] placeholder:text-[#71717A] focus:outline-none focus:border-[#0F766E]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!quickNote.trim()}
+                      aria-label="Ajouter un repère en mémoire"
+                      className="p-1.5 rounded-lg bg-[#18181B] text-white hover:bg-[#27272A] disabled:opacity-35 transition-colors shrink-0 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </form>
                 </div>
 
-                <div className="flex-1 overflow-y-auto p-5 space-y-6">
+                <div className="flex-1 overflow-y-auto sora-scroll p-5 space-y-6">
                   <div>
                     <div className="flex items-center justify-between text-xs text-[#71717A] mb-3">
-                      <span>Éléments mémorisés ({memories.length})</span>
+                      <span className="tabular-nums">
+                        Éléments mémorisés ({memories.length})
+                      </span>
                       <button
                         type="button"
                         onClick={() => setActiveView('memory')}
@@ -935,11 +1247,11 @@ export default function App() {
 
                     {memories.length === 0 ? (
                       <p className="text-xs text-[#71717A] leading-relaxed">
-                        Aucun élément enregistré. Vous pouvez ajouter des préférences ou demander à Sora de retenir un projet.
+                        Aucun élément enregistré. Ajoutez un repère ci-dessus ou demandez directement à Sora de retenir une préférence.
                       </p>
                     ) : (
                       <ul className="divide-y divide-[#EFEFE9]">
-                        {memories.slice(0, 6).map((m) => (
+                        {memories.slice(0, 8).map((m) => (
                           <li key={m.id} className="py-2.5">
                             <div className="text-[11px] font-medium text-[#0F766E]">
                               {MEMORY_CATEGORY_LABELS[m.category]}
@@ -965,18 +1277,24 @@ export default function App() {
                           Tout voir
                         </button>
                       </div>
-                      <ul className="space-y-2.5">
-                        {osintFindings.slice(0, 3).map((f) => (
-                          <li
-                            key={f.id}
-                            className="p-2.5 rounded-lg bg-[#F6F6F3] border border-[#E6E5DF]"
-                          >
-                            <div className="text-xs font-medium text-[#18181B] truncate">
-                              {f.target}
-                            </div>
-                            <div className="mt-0.5 text-[11px] text-[#52525B]">
-                              {f.summary}
-                            </div>
+                      <ul className="divide-y divide-[#EFEFE9]">
+                        {osintFindings.slice(0, 4).map((f) => (
+                          <li key={f.id} className="py-2.5">
+                            <button
+                              type="button"
+                              onClick={() => handleAskSoraAboutFinding(f)}
+                              className="w-full text-left group cursor-pointer"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-medium text-[#18181B] group-hover:text-[#0F766E] truncate transition-colors">
+                                  {f.target}
+                                </span>
+                                <ArrowUpRight className="w-3 h-3 text-[#A1A1AA] group-hover:text-[#0F766E] shrink-0" />
+                              </div>
+                              <div className="mt-0.5 text-[11px] text-[#52525B] leading-relaxed">
+                                {f.summary}
+                              </div>
+                            </button>
                           </li>
                         ))}
                       </ul>
@@ -987,6 +1305,262 @@ export default function App() {
             )}
           </div>
         </main>
+      )}
+
+      {/* Mobile Navigation Bottom Sheet */}
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-50 md:hidden flex items-end bg-black/40 backdrop-blur-xs"
+          onClick={() => setMobileNavOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full bg-white rounded-t-3xl border-t border-[#E5E4DE] px-5 pt-3 pb-safe"
+          >
+            <div
+              aria-hidden="true"
+              className="w-10 h-1.5 bg-[#D4D4CE] rounded-full mx-auto mb-3"
+            />
+            <div className="flex items-center justify-between pb-3 border-b border-[#EFEFE9]">
+              <span className="text-sm font-semibold text-[#18181B]">
+                Espaces Sora
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(false)}
+                aria-label="Fermer"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#52525B] rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <nav className="py-2 divide-y divide-[#EFEFE9]">
+              {(
+                [
+                  {
+                    id: 'conversation' as ActiveView,
+                    label: 'Conversation',
+                    desc: 'Échanger par écrit ou à l’oral',
+                    Icon: MessageCircle,
+                  },
+                  {
+                    id: 'memory' as ActiveView,
+                    label: 'Mémoire',
+                    desc: `${memories.length} repère${memories.length > 1 ? 's' : ''} enregistré${memories.length > 1 ? 's' : ''}`,
+                    Icon: Brain,
+                  },
+                  {
+                    id: 'osint' as ActiveView,
+                    label: 'Vérification OSINT',
+                    desc: 'Audit DNS, RDAP et exposition e-mail',
+                    Icon: ShieldCheck,
+                  },
+                  {
+                    id: 'about' as ActiveView,
+                    label: 'À propos',
+                    desc: 'Principes et fonctionnement de Sora',
+                    Icon: Info,
+                  },
+                ] as const
+              ).map(({ id, label, desc, Icon }) => {
+                const active = activeView === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => selectView(id)}
+                    className="w-full min-h-[56px] py-3 flex items-center justify-between gap-3 text-left cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <span
+                        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                          active
+                            ? 'bg-[#0F766E] text-white'
+                            : 'bg-[#F6F6F3] text-[#3F3F46]'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div
+                          className={`text-sm font-medium ${
+                            active ? 'text-[#0F766E]' : 'text-[#18181B]'
+                          }`}
+                        >
+                          {label}
+                        </div>
+                        <div className="text-xs text-[#71717A] truncate">
+                          {desc}
+                        </div>
+                      </div>
+                    </div>
+                    {active && <Check className="w-4 h-4 text-[#0F766E] shrink-0" />}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Context & Memory Bottom Sheet */}
+      {mobileContextOpen && (
+        <div
+          className="fixed inset-0 z-50 lg:hidden flex items-end bg-black/40 backdrop-blur-xs"
+          onClick={() => setMobileContextOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Contexte et mémoire"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-h-[82dvh] bg-white rounded-t-3xl border-t border-[#E5E4DE] flex flex-col"
+          >
+            <div className="px-5 pt-3 pb-4 border-b border-[#EFEFE9] shrink-0">
+              <div
+                aria-hidden="true"
+                className="w-10 h-1.5 bg-[#D4D4CE] rounded-full mx-auto mb-3"
+              />
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-semibold text-[#18181B]">
+                    Repères & Mémoire
+                  </h2>
+                  <p className="text-xs text-[#71717A]">
+                    Mode {MODE_LABELS[mode]} · Voix {activeVoiceOption?.label ?? selectedVoice}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMobileContextOpen(false)}
+                  aria-label="Fermer"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#52525B] rounded-lg cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-5 py-4 pb-safe space-y-6">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-medium text-[#18181B]">
+                    Mémoire conversationnelle
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMemoryEnabled(!memoryEnabled)}
+                    className={`min-h-[40px] px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      memoryEnabled
+                        ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                        : 'bg-[#F6F6F3] text-[#3F3F46] border-[#DCDCD5]'
+                    }`}
+                  >
+                    {memoryEnabled ? 'Active' : 'En pause'}
+                  </button>
+                </div>
+
+                <form
+                  onSubmit={handleAddQuickNote}
+                  className="mt-3 flex items-center gap-2"
+                >
+                  <input
+                    type="text"
+                    value={quickNote}
+                    onChange={(e) => setQuickNote(e.target.value)}
+                    placeholder="Ajouter un repère rapide..."
+                    className="min-h-[44px] flex-1 min-w-0 px-3 py-2 text-base bg-[#F6F6F3] border border-[#DCDCD5] rounded-xl text-[#18181B] placeholder:text-[#71717A] focus:outline-none focus:border-[#0F766E]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!quickNote.trim()}
+                    aria-label="Ajouter un repère"
+                    className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-[#18181B] text-white hover:bg-[#27272A] disabled:opacity-35 transition-colors shrink-0 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </form>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between text-xs text-[#71717A] mb-2">
+                  <span className="tabular-nums">
+                    Éléments mémorisés ({memories.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => selectView('memory')}
+                    className="min-h-[36px] px-2 text-[#0F766E] font-medium cursor-pointer"
+                  >
+                    Gérer
+                  </button>
+                </div>
+
+                {memories.length === 0 ? (
+                  <p className="text-xs text-[#71717A] leading-relaxed">
+                    Aucun élément enregistré. Ajoutez un repère ci-dessus ou demandez directement à Sora de retenir une préférence.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-[#EFEFE9]">
+                    {memories.slice(0, 8).map((m) => (
+                      <li key={m.id} className="py-3">
+                        <div className="text-[11px] font-medium text-[#0F766E]">
+                          {MEMORY_CATEGORY_LABELS[m.category]}
+                        </div>
+                        <p className="mt-0.5 text-sm text-[#18181B] leading-relaxed">
+                          {m.content}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {osintFindings.length > 0 && (
+                <div className="pt-4 border-t border-[#EFEFE9]">
+                  <div className="flex items-center justify-between text-xs text-[#71717A] mb-2">
+                    <span>Vérifications récentes</span>
+                    <button
+                      type="button"
+                      onClick={() => selectView('osint')}
+                      className="min-h-[36px] px-2 text-[#0F766E] font-medium cursor-pointer"
+                    >
+                      Tout voir
+                    </button>
+                  </div>
+                  <ul className="divide-y divide-[#EFEFE9]">
+                    {osintFindings.slice(0, 4).map((f) => (
+                      <li key={f.id} className="py-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMobileContextOpen(false);
+                            handleAskSoraAboutFinding(f);
+                          }}
+                          className="w-full min-h-[44px] text-left flex items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-[#18181B] truncate">
+                              {f.target}
+                            </div>
+                            <div className="text-xs text-[#52525B] truncate">
+                              {f.summary}
+                            </div>
+                          </div>
+                          <ArrowUpRight className="w-4 h-4 text-[#A1A1AA] shrink-0" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

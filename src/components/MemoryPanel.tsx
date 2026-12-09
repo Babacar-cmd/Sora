@@ -80,7 +80,7 @@ export function MemoryPanel({
     }).format(new Date(ts));
 
   return (
-    <div className={compact ? 'flex flex-col h-full' : 'max-w-4xl mx-auto py-8 px-6'}>
+    <div className={compact ? 'flex flex-col h-full' : 'max-w-4xl mx-auto py-6 sm:py-8 px-4 sm:px-6'}>
       <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-[#E6E5DF]">
         <div>
           <h2 className="text-lg font-semibold text-[#18181B]">
@@ -95,7 +95,7 @@ export function MemoryPanel({
           type="button"
           onClick={() => onToggleMemory(!memoryEnabled)}
           aria-pressed={memoryEnabled}
-          className={`px-4 py-2 text-sm font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          className={`min-h-[44px] sm:min-h-0 px-4 py-2 text-sm font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             memoryEnabled
               ? 'bg-[#0F766E] text-white border-[#0F766E] hover:bg-[#115E59]'
               : 'bg-white text-[#18181B] border-[#D4D4CE] hover:bg-[#EFEFE9]'
@@ -117,7 +117,7 @@ export function MemoryPanel({
             aria-label="Catégorie"
             value={newCategory}
             onChange={(e) => setNewCategory(e.target.value as MemoryCategory)}
-            className="px-3 py-2 text-sm bg-white border border-[#DCDCD5] rounded-lg text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30"
+            className="min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-sm bg-white border border-[#DCDCD5] rounded-lg text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30"
           >
             {CATEGORIES.map((cat) => (
               <option key={cat} value={cat}>
@@ -131,12 +131,12 @@ export function MemoryPanel({
             value={newContent}
             onChange={(e) => setNewContent(e.target.value)}
             placeholder="Ajouter une information à retenir..."
-            className="flex-1 px-3 py-2 text-sm bg-white border border-[#DCDCD5] rounded-lg text-[#18181B] placeholder:text-[#71717A] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30"
+            className="min-h-[44px] sm:min-h-0 flex-1 px-3 py-2 text-base sm:text-sm bg-white border border-[#DCDCD5] rounded-lg text-[#18181B] placeholder:text-[#71717A] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30"
           />
 
           <button
             type="submit"
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg bg-[#18181B] text-white hover:bg-[#27272A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg bg-[#18181B] text-white hover:bg-[#27272A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>Ajouter</span>

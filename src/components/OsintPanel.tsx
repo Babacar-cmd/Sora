@@ -65,7 +65,7 @@ export function OsintPanel({
   };
 
   return (
-    <div className="max-w-4xl mx-auto py-8 px-6">
+    <div className="max-w-4xl mx-auto py-6 sm:py-8 px-4 sm:px-6">
       <div className="pb-5 border-b border-[#E6E5DF]">
         <h2 className="text-lg font-semibold text-[#18181B]">
           Vérifications numériques responsables
@@ -83,7 +83,7 @@ export function OsintPanel({
               setMode('domain');
               setError(null);
             }}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               mode === 'domain'
                 ? 'bg-white text-[#18181B] shadow-xs'
                 : 'text-[#52525B] hover:text-[#18181B]'
@@ -97,7 +97,7 @@ export function OsintPanel({
               setMode('email');
               setError(null);
             }}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               mode === 'email'
                 ? 'bg-white text-[#18181B] shadow-xs'
                 : 'text-[#52525B] hover:text-[#18181B]'
@@ -117,12 +117,12 @@ export function OsintPanel({
                 ? 'Ex. lemonde.fr ou example.org'
                 : 'Ex. prenom.nom@exemple.fr'
             }
-            className="flex-1 px-3.5 py-2.5 text-sm bg-white border border-[#DCDCD5] rounded-lg text-[#18181B] placeholder:text-[#71717A] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30"
+            className="min-h-[46px] sm:min-h-0 flex-1 px-3.5 py-2.5 text-base sm:text-sm bg-white border border-[#DCDCD5] rounded-lg text-[#18181B] placeholder:text-[#71717A] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30"
           />
           <button
             type="submit"
             disabled={loading}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[46px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Search className="w-4 h-4" />
             <span>{loading ? 'Analyse...' : 'Analyser'}</span>
