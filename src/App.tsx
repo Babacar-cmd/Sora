@@ -1015,7 +1015,7 @@ export default function App() {
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2 text-xs text-[#71717A]">
                             <span className="font-medium text-[#0F766E]">
-                              Assistante conversationnelle
+                              Conseillère analytique & technique
                             </span>
                             <span aria-hidden="true">·</span>
                             <span>Français</span>
@@ -1028,7 +1028,7 @@ export default function App() {
                             Bonjour, je suis Sora.
                           </h1>
                           <p className="mt-2 text-[15px] text-[#52525B] leading-relaxed max-w-xl">
-                            Échangez avec moi par écrit ou de vive voix en toute simplicité. Je peux réfléchir avec vous sur vos projets, retenir vos repères utiles avec votre accord ou mener une vérification OSINT responsable.
+                            Échangez avec moi par écrit ou de vive voix pour analyser vos projets, comparer des architectures et technologies, produire vos présentations ou conduire des vérifications numériques responsables.
                           </p>
                         </div>
                       </div>

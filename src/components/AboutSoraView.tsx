@@ -7,10 +7,10 @@ export function AboutSoraView() {
         <SoraAvatar size="xl" />
         <div>
           <h1 className="text-2xl font-bold text-[#18181B]">
-            Sora, assistante conversationnelle
+            Sora, conseillère analytique et conversationnelle
           </h1>
           <p className="mt-2 text-base text-[#52525B] leading-relaxed">
-            Conçue pour des échanges naturels, cultivés et chaleureux — à l’écrit comme à l’oral — tout en vous accompagnant sur l’ingénierie logicielle, la sécurité, les données et les vérifications numériques responsables.
+            Conçue pour des échanges posés, structurés et factuels — à l’écrit comme à l’oral — afin d’éclairer vos décisions techniques, institutionnelles et stratégiques autour de l’architecture logicielle, de la cybersécurité, des données et des enjeux de développement.
           </p>
         </div>
       </div>
