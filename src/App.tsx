@@ -1077,6 +1077,9 @@ export default function App() {
                       soraVoiceEnabled={soraVoiceEnabled}
                       selectedVoice={selectedVoice}
                       voices={voices}
+                      audioInputs={liveAudio.audioInputs}
+                      selectedInputId={liveAudio.selectedInputId}
+                      activeInputLabel={liveAudio.activeInputLabel}
                       latestMessage={
                         messages.length > 0
                           ? {
@@ -1086,6 +1089,9 @@ export default function App() {
                           : null
                       }
                       onSelectMode={handleModeChange}
+                      onSelectInputDevice={(deviceId) =>
+                        void liveAudio.selectInputDevice(deviceId)
+                      }
                       onConnect={() => {
                         setMicEnabled(true);
                         void liveAudio.connect();

@@ -10,6 +10,12 @@ import type {
 
 export type LiveConnectionState = 'idle' | 'connecting' | 'connected' | 'error';
 
+export interface AudioInputDevice {
+  deviceId: string;
+  label: string;
+  isHeadset: boolean;
+}
+
 interface UseSoraLiveAudioOptions {
   voiceName: string;
   mode: CommunicationMode;
@@ -27,32 +33,120 @@ interface UseSoraLiveAudioOptions {
   onShareUpdated?: (resource: SharedResource) => void;
 }
 
-function downsampleBuffer(
+const HEADSET_LABEL_RE =
+  /\b(bluetooth|headset|headphone|earphone|earbud|airpods|buds|écouteur|ecouteur|casque|hands-free|handsfree|hfp|hsp|sco|usb|external|filaire|wired|dongle|bose|sony|jabra|sennheiser|beats|anker|soundcore|jbl|xiaomi|redmi|galaxy buds|freebuds|microphone casque)\b/i;
+
+const BUILTIN_LABEL_RE =
+  /\b(built-in|internal|speakerphone|haut-parleur|phone mic|bottom mic)\b/i;
+
+function isLikelyHeadsetLabel(label: string): boolean {
+  if (!label) return false;
+  if (HEADSET_LABEL_RE.test(label)) return true;
+  return false;
+}
+
+function isBuiltInPhoneMic(label: string): boolean {
+  if (!label) return false;
+  return BUILTIN_LABEL_RE.test(label) && !HEADSET_LABEL_RE.test(label);
+}
+
+/**
+ * Bidirectional linear interpolation resampler.
+ * Handles BOTH upsampling (e.g. 8000 Hz Bluetooth HFP / SCO -> 16000 Hz)
+ * and downsampling (e.g. 44100 Hz / 48000 Hz phone audio -> 16000 Hz) cleanly.
+ */
+function resampleToTargetRate(
   buffer: Float32Array,
-  sampleRate: number,
+  sourceRate: number,
   targetRate: number
 ): Float32Array {
-  if (sampleRate === targetRate || sampleRate < targetRate) {
+  if (!Number.isFinite(sourceRate) || sourceRate <= 0 || sourceRate === targetRate) {
     return buffer;
   }
-  const ratio = sampleRate / targetRate;
-  const newLength = Math.round(buffer.length / ratio);
+  const ratio = sourceRate / targetRate;
+  const newLength = Math.max(1, Math.round(buffer.length / ratio));
   const result = new Float32Array(newLength);
-  let offsetResult = 0;
-  let offsetBuffer = 0;
-  while (offsetResult < result.length) {
-    const nextOffsetBuffer = Math.round((offsetResult + 1) * ratio);
-    let accum = 0;
-    let count = 0;
-    for (let i = offsetBuffer; i < nextOffsetBuffer && i < buffer.length; i++) {
-      accum += buffer[i];
-      count++;
+
+  if (sourceRate > targetRate) {
+    // Box-filter averaging for clean anti-aliased downsampling
+    let offsetResult = 0;
+    let offsetBuffer = 0;
+    while (offsetResult < result.length) {
+      const nextOffsetBuffer = Math.round((offsetResult + 1) * ratio);
+      let accum = 0;
+      let count = 0;
+      for (let i = offsetBuffer; i < nextOffsetBuffer && i < buffer.length; i++) {
+        accum += buffer[i];
+        count++;
+      }
+      result[offsetResult] = count > 0 ? accum / count : 0;
+      offsetResult++;
+      offsetBuffer = nextOffsetBuffer;
     }
-    result[offsetResult] = count > 0 ? accum / count : 0;
-    offsetResult++;
-    offsetBuffer = nextOffsetBuffer;
+    return result;
+  }
+
+  // Linear interpolation for clean upsampling (e.g. 8000 Hz / 11025 Hz HFP -> 16000 Hz)
+  for (let i = 0; i < newLength; i++) {
+    const srcPos = i * ratio;
+    const idx0 = Math.floor(srcPos);
+    const idx1 = Math.min(idx0 + 1, buffer.length - 1);
+    const frac = srcPos - idx0;
+    result[i] = buffer[idx0] * (1 - frac) + buffer[idx1] * frac;
   }
   return result;
+}
+
+/**
+ * Removes DC offset (common on inline wired / Bluetooth headset mics)
+ * and applies smooth adaptive gain normalization for quiet lapel mics
+ * without amplifying background hiss or causing digital clipping.
+ */
+function conditionMicBuffer(
+  raw: Float32Array,
+  gainState: { gain: number }
+): { conditioned: Float32Array; rms: number } {
+  const len = raw.length;
+  if (len === 0) return { conditioned: raw, rms: 0 };
+
+  let mean = 0;
+  for (let i = 0; i < len; i++) {
+    mean += raw[i];
+  }
+  mean /= len;
+
+  let sumSq = 0;
+  const centered = new Float32Array(len);
+  for (let i = 0; i < len; i++) {
+    const v = raw[i] - mean;
+    centered[i] = v;
+    sumSq += v * v;
+  }
+
+  const rawRms = Math.sqrt(sumSq / len);
+
+  // Adaptive soft AGC: lift soft speech (0.0045 - 0.12 RMS) toward ~0.16 RMS,
+  // while leaving silent background noise (< 0.0045) unboosted.
+  const targetGain =
+    rawRms > 0.0045 ? Math.min(4.2, Math.max(1.0, 0.16 / rawRms)) : 1.0;
+  // Fast attack down on loud spikes, gentle recovery upward
+  const alpha = targetGain < gainState.gain ? 0.35 : 0.06;
+  gainState.gain = gainState.gain + (targetGain - gainState.gain) * alpha;
+
+  const g = gainState.gain;
+  if (g > 1.02) {
+    let boostedSq = 0;
+    for (let i = 0; i < len; i++) {
+      // Soft-knee saturation prevents harsh clipping
+      const scaled = centered[i] * g;
+      const limited = Math.abs(scaled) > 0.85 ? Math.tanh(scaled) : scaled;
+      centered[i] = limited;
+      boostedSq += limited * limited;
+    }
+    return { conditioned: centered, rms: Math.sqrt(boostedSq / len) };
+  }
+
+  return { conditioned: centered, rms: rawRms };
 }
 
 function pcmFloat32ToBase64(float32: Float32Array): string {
@@ -84,26 +178,104 @@ function base64ToPcmFloat32(base64: string): Float32Array {
   return float32;
 }
 
+async function listAudioInputs(): Promise<AudioInputDevice[]> {
+  if (!navigator.mediaDevices?.enumerateDevices) return [];
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const seen = new Set<string>();
+    const inputs: AudioInputDevice[] = [];
+    for (const d of devices) {
+      if (d.kind !== 'audioinput') continue;
+      if (!d.deviceId || seen.has(d.deviceId)) continue;
+      // Skip Android/Chrome 'communications' alias if we already keep specific inputs
+      if (d.deviceId === 'communications') continue;
+      seen.add(d.deviceId);
+      const label = d.label?.trim() || (d.deviceId === 'default' ? 'Microphone par défaut' : `Micro ${inputs.length + 1}`);
+      inputs.push({
+        deviceId: d.deviceId,
+        label,
+        isHeadset: isLikelyHeadsetLabel(label),
+      });
+    }
+    return inputs;
+  } catch {
+    return [];
+  }
+}
+
+async function openPreferredMicStream(preferredDeviceId?: string): Promise<MediaStream> {
+  const baseConstraints: MediaTrackConstraints = {
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+    channelCount: 1,
+    ...(preferredDeviceId ? { deviceId: { exact: preferredDeviceId } } : {}),
+  };
+  try {
+    return await navigator.mediaDevices.getUserMedia({ audio: baseConstraints });
+  } catch {
+    // Some mobile headsets reject channelCount: 1 or exact deviceId constraint
+    if (preferredDeviceId) {
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          audio: {
+            deviceId: { ideal: preferredDeviceId },
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+      } catch {
+        // Fall through to generic constraint
+      }
+    }
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+    } catch {
+      return await navigator.mediaDevices.getUserMedia({ audio: true });
+    }
+  }
+}
+
 export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
   const [connectionState, setConnectionState] = useState<LiveConnectionState>('idle');
   const [liveError, setLiveError] = useState<string | null>(null);
   const [isSoraSpeaking, setIsSoraSpeaking] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
+  const [audioInputs, setAudioInputs] = useState<AudioInputDevice[]>([]);
+  const [selectedInputId, setSelectedInputId] = useState<string>('');
+  const [activeInputLabel, setActiveInputLabel] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
-  const inputCtxRef = useRef<AudioContext | null>(null);
-  const outputCtxRef = useRef<AudioContext | null>(null);
+  // Unified AudioContext prevents mobile Bluetooth HFP/SCO vs A2DP audio session conflicts
+  const audioCtxRef = useRef<AudioContext | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
+  const silentGainRef = useRef<GainNode | null>(null);
   const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
   const nextStartTimeRef = useRef<number>(0);
+  const agcGainRef = useRef<{ gain: number }>({ gain: 1.0 });
 
   const micEnabledRef = useRef(options.micEnabled);
   const soraVoiceEnabledRef = useRef(options.soraVoiceEnabled);
   const callbacksRef = useRef(options);
+  const selectedInputIdRef = useRef(selectedInputId);
   const hangupPendingRef = useRef(false);
   const hangupTimerRef = useRef<number | null>(null);
+  const deviceSwapTimerRef = useRef<number | null>(null);
+  const isSwappingMicRef = useRef(false);
   const disconnectRef = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    selectedInputIdRef.current = selectedInputId;
+  }, [selectedInputId]);
 
   useEffect(() => {
     micEnabledRef.current = options.micEnabled;
@@ -137,17 +309,191 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
     callbacksRef.current = options;
   }, [options]);
 
+  const tearDownInputGraph = useCallback(() => {
+    if (sourceNodeRef.current) {
+      try {
+        sourceNodeRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      sourceNodeRef.current = null;
+    }
+    if (processorRef.current) {
+      try {
+        processorRef.current.onaudioprocess = null;
+        processorRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      processorRef.current = null;
+    }
+    if (silentGainRef.current) {
+      try {
+        silentGainRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      silentGainRef.current = null;
+    }
+  }, []);
+
+  const bindStreamToAudioCtx = useCallback(
+    (ctx: AudioContext, stream: MediaStream, ws: WebSocket) => {
+      tearDownInputGraph();
+
+      const track = stream.getAudioTracks()[0];
+      setActiveInputLabel(track?.label?.trim() || null);
+      agcGainRef.current.gain = 1.0;
+
+      const source = ctx.createMediaStreamSource(stream);
+      const bufferSize =
+        ctx.sampleRate >= 32000 ? 2048 : ctx.sampleRate >= 14000 ? 1024 : 512;
+      const processor = ctx.createScriptProcessor(bufferSize, 1, 1);
+      const silentGain = ctx.createGain();
+      silentGain.gain.value = 0;
+
+      sourceNodeRef.current = source;
+      processorRef.current = processor;
+      silentGainRef.current = silentGain;
+
+      let lastLevelUpdate = 0;
+      processor.onaudioprocess = (e) => {
+        if (
+          hangupPendingRef.current ||
+          !micEnabledRef.current ||
+          ws.readyState !== WebSocket.OPEN
+        ) {
+          return;
+        }
+        const channel = e.inputBuffer.getChannelData(0);
+        const { conditioned, rms } = conditionMicBuffer(channel, agcGainRef.current);
+
+        const now = performance.now();
+        if (now - lastLevelUpdate > 65) {
+          lastLevelUpdate = now;
+          setMicLevel(Math.min(1, rms * 5.2));
+        }
+
+        const pcm16k = resampleToTargetRate(conditioned, ctx.sampleRate, 16000);
+        const base64 = pcmFloat32ToBase64(pcm16k);
+        ws.send(JSON.stringify({ type: 'audio', data: base64 }));
+      };
+
+      source.connect(processor);
+      processor.connect(silentGain);
+      silentGain.connect(ctx.destination);
+    },
+    [tearDownInputGraph]
+  );
+
+  const rebindBestMicrophone = useCallback(
+    async (explicitDeviceId?: string) => {
+      const ctx = audioCtxRef.current;
+      const ws = wsRef.current;
+      if (!ctx || !ws || ws.readyState !== WebSocket.OPEN || isSwappingMicRef.current) {
+        return;
+      }
+      isSwappingMicRef.current = true;
+      try {
+        if (ctx.state === 'suspended' || (ctx.state as string) === 'interrupted') {
+          await ctx.resume().catch(() => {});
+        }
+
+        const inputs = await listAudioInputs();
+        setAudioInputs(inputs);
+
+        const targetId =
+          explicitDeviceId !== undefined
+            ? explicitDeviceId
+            : selectedInputIdRef.current;
+
+        let chosenId = targetId;
+        if (!chosenId) {
+          const headset = inputs.find((d) => d.isHeadset);
+          if (headset) {
+            chosenId = headset.deviceId;
+          }
+        }
+
+        const currentTrack = streamRef.current?.getAudioTracks()[0];
+        const currentDeviceId = currentTrack?.getSettings?.().deviceId;
+        const currentIsEnded = !currentTrack || currentTrack.readyState === 'ended';
+
+        // Avoid needless re-open if already capturing the desired active track
+        if (
+          !currentIsEnded &&
+          explicitDeviceId === undefined &&
+          chosenId &&
+          currentDeviceId === chosenId
+        ) {
+          return;
+        }
+        if (
+          !currentIsEnded &&
+          explicitDeviceId === undefined &&
+          !chosenId &&
+          inputs.length <= 1
+        ) {
+          return;
+        }
+
+        const nextStream = await openPreferredMicStream(chosenId || undefined);
+        const oldStream = streamRef.current;
+        streamRef.current = nextStream;
+
+        const nextTrack = nextStream.getAudioTracks()[0];
+        if (nextTrack) {
+          nextTrack.onended = () => {
+            if (wsRef.current?.readyState === WebSocket.OPEN && !hangupPendingRef.current) {
+              if (deviceSwapTimerRef.current !== null) {
+                window.clearTimeout(deviceSwapTimerRef.current);
+              }
+              deviceSwapTimerRef.current = window.setTimeout(() => {
+                void rebindBestMicrophone();
+              }, 260);
+            }
+          };
+        }
+
+        bindStreamToAudioCtx(ctx, nextStream, ws);
+
+        if (oldStream && oldStream !== nextStream) {
+          for (const t of oldStream.getTracks()) {
+            t.stop();
+          }
+        }
+      } catch {
+        // Keep existing mic stream if rebind fails
+      } finally {
+        isSwappingMicRef.current = false;
+      }
+    },
+    [bindStreamToAudioCtx]
+  );
+
+  const selectInputDevice = useCallback(
+    async (deviceId: string) => {
+      setSelectedInputId(deviceId);
+      selectedInputIdRef.current = deviceId;
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        await rebindBestMicrophone(deviceId);
+      }
+    },
+    [rebindBestMicrophone]
+  );
+
   const playPcmChunk = useCallback((base64Audio: string) => {
     if (!soraVoiceEnabledRef.current) return;
-    const ctx = outputCtxRef.current;
+    const ctx = audioCtxRef.current;
     if (!ctx) return;
-    if (ctx.state === 'suspended') {
-      void ctx.resume();
+    if (ctx.state === 'suspended' || (ctx.state as string) === 'interrupted') {
+      void ctx.resume().catch(() => {});
     }
 
     const float32 = base64ToPcmFloat32(base64Audio);
     if (float32.length === 0) return;
 
+    // Web Audio automatically resamples 24kHz AudioBuffer to hardware ctx.sampleRate
     const audioBuffer = ctx.createBuffer(1, float32.length, 24000);
     audioBuffer.getChannelData(0).set(float32);
 
@@ -184,28 +530,24 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
       window.clearTimeout(hangupTimerRef.current);
       hangupTimerRef.current = null;
     }
-    stopPlayback();
-    if (processorRef.current) {
-      try {
-        processorRef.current.disconnect();
-      } catch {
-        // ignore
-      }
-      processorRef.current = null;
+    if (deviceSwapTimerRef.current !== null) {
+      window.clearTimeout(deviceSwapTimerRef.current);
+      deviceSwapTimerRef.current = null;
     }
+    stopPlayback();
+    tearDownInputGraph();
+
     if (streamRef.current) {
       for (const track of streamRef.current.getTracks()) {
+        track.onended = null;
         track.stop();
       }
       streamRef.current = null;
     }
-    if (inputCtxRef.current) {
-      void inputCtxRef.current.close().catch(() => {});
-      inputCtxRef.current = null;
-    }
-    if (outputCtxRef.current) {
-      void outputCtxRef.current.close().catch(() => {});
-      outputCtxRef.current = null;
+    if (audioCtxRef.current) {
+      audioCtxRef.current.onstatechange = null;
+      void audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
     }
     if (wsRef.current) {
       try {
@@ -215,13 +557,37 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
       }
       wsRef.current = null;
     }
+    setActiveInputLabel(null);
     setMicLevel(0);
     setConnectionState('idle');
-  }, [stopPlayback]);
+  }, [stopPlayback, tearDownInputGraph]);
 
   useEffect(() => {
     disconnectRef.current = disconnect;
   }, [disconnect]);
+
+  // Watch for earphone plug/unplug or Bluetooth headset pairing mid-session
+  useEffect(() => {
+    const md = navigator.mediaDevices;
+    if (!md?.addEventListener) return;
+
+    const handleDeviceChange = () => {
+      void listAudioInputs().then(setAudioInputs);
+      if (wsRef.current?.readyState === WebSocket.OPEN && !hangupPendingRef.current) {
+        if (deviceSwapTimerRef.current !== null) {
+          window.clearTimeout(deviceSwapTimerRef.current);
+        }
+        deviceSwapTimerRef.current = window.setTimeout(() => {
+          void rebindBestMicrophone();
+        }, 380);
+      }
+    };
+
+    md.addEventListener('devicechange', handleDeviceChange);
+    return () => {
+      md.removeEventListener('devicechange', handleDeviceChange);
+    };
+  }, [rebindBestMicrophone]);
 
   const connect = useCallback(async () => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -237,26 +603,66 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
     setConnectionState('connecting');
 
     try {
-      // Create and resume AudioContexts synchronously on user gesture before awaiting getUserMedia
-      const inputCtx = new AudioContext({ sampleRate: 16000 });
-      const outputCtx = new AudioContext({ sampleRate: 24000 });
-      inputCtxRef.current = inputCtx;
-      outputCtxRef.current = outputCtx;
-      if (inputCtx.state === 'suspended') {
-        void inputCtx.resume();
+      // Single unified AudioContext at native OS/headset sample rate avoids mobile
+      // Bluetooth HFP/SCO routing conflicts when earphones are connected.
+      const audioCtx = new AudioContext();
+      audioCtxRef.current = audioCtx;
+      if (audioCtx.state === 'suspended') {
+        void audioCtx.resume();
       }
-      if (outputCtx.state === 'suspended') {
-        void outputCtx.resume();
+      audioCtx.onstatechange = () => {
+        if (
+          wsRef.current?.readyState === WebSocket.OPEN &&
+          (audioCtx.state === 'suspended' || (audioCtx.state as string) === 'interrupted')
+        ) {
+          void audioCtx.resume().catch(() => {});
+        }
+      };
+
+      let stream = await openPreferredMicStream(selectedInputIdRef.current || undefined);
+
+      // Once permission is granted, labels become visible: prefer connected headset/earphone mic
+      const inputs = await listAudioInputs();
+      setAudioInputs(inputs);
+
+      if (!selectedInputIdRef.current) {
+        const headset = inputs.find((d) => d.isHeadset);
+        const currentTrack = stream.getAudioTracks()[0];
+        const currentLabel = currentTrack?.label || '';
+        const currentDeviceId = currentTrack?.getSettings?.().deviceId;
+
+        if (
+          headset &&
+          currentDeviceId !== headset.deviceId &&
+          (isBuiltInPhoneMic(currentLabel) || !isLikelyHeadsetLabel(currentLabel))
+        ) {
+          try {
+            const headsetStream = await openPreferredMicStream(headset.deviceId);
+            for (const t of stream.getTracks()) {
+              t.stop();
+            }
+            stream = headsetStream;
+          } catch {
+            // Keep initial stream if switching to headset deviceId is rejected by OS
+          }
+        }
       }
 
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      });
       streamRef.current = stream;
+      const initialTrack = stream.getAudioTracks()[0];
+      setActiveInputLabel(initialTrack?.label?.trim() || null);
+      if (initialTrack) {
+        initialTrack.onended = () => {
+          if (wsRef.current?.readyState === WebSocket.OPEN && !hangupPendingRef.current) {
+            if (deviceSwapTimerRef.current !== null) {
+              window.clearTimeout(deviceSwapTimerRef.current);
+            }
+            deviceSwapTimerRef.current = window.setTimeout(() => {
+              void rebindBestMicrophone();
+            }, 260);
+          }
+        };
+      }
 
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       const ws = new WebSocket(`${protocol}//${location.host}/ws/live`);
@@ -297,48 +703,13 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
         }
 
         if (msg.type === 'ready') {
-          if (inputCtx.state === 'suspended') {
-            await inputCtx.resume().catch(() => {});
-          }
-          if (outputCtx.state === 'suspended') {
-            await outputCtx.resume().catch(() => {});
+          if (audioCtx.state === 'suspended' || (audioCtx.state as string) === 'interrupted') {
+            await audioCtx.resume().catch(() => {});
           }
           setConnectionState('connected');
-
-          const source = inputCtx.createMediaStreamSource(stream);
-          const processor = inputCtx.createScriptProcessor(2048, 1, 1);
-          const silentGain = inputCtx.createGain();
-          silentGain.gain.value = 0;
-          processorRef.current = processor;
-
-          let lastLevelUpdate = 0;
-          processor.onaudioprocess = (e) => {
-            if (
-              hangupPendingRef.current ||
-              !micEnabledRef.current ||
-              ws.readyState !== WebSocket.OPEN
-            ) {
-              return;
-            }
-            const channel = e.inputBuffer.getChannelData(0);
-            const now = performance.now();
-            if (now - lastLevelUpdate > 65) {
-              lastLevelUpdate = now;
-              let sum = 0;
-              for (let i = 0; i < channel.length; i += 4) {
-                sum += channel[i] * channel[i];
-              }
-              const rms = Math.sqrt(sum / (channel.length / 4));
-              setMicLevel(Math.min(1, rms * 5.5));
-            }
-            const pcm16k = downsampleBuffer(channel, inputCtx.sampleRate, 16000);
-            const base64 = pcmFloat32ToBase64(pcm16k);
-            ws.send(JSON.stringify({ type: 'audio', data: base64 }));
-          };
-
-          source.connect(processor);
-          processor.connect(silentGain);
-          silentGain.connect(inputCtx.destination);
+          if (streamRef.current) {
+            bindStreamToAudioCtx(audioCtx, streamRef.current, ws);
+          }
         } else if (msg.type === 'audio' && msg.data) {
           playPcmChunk(msg.data);
         } else if (msg.type === 'inputTranscript' && msg.text) {
@@ -416,7 +787,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
       setConnectionState('error');
       disconnect();
     }
-  }, [disconnect, playPcmChunk, stopPlayback]);
+  }, [bindStreamToAudioCtx, disconnect, playPcmChunk, rebindBestMicrophone, stopPlayback]);
 
   const sendLiveText = useCallback((text: string) => {
     const ws = wsRef.current;
@@ -452,6 +823,10 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
     liveError,
     isSoraSpeaking,
     micLevel,
+    audioInputs,
+    selectedInputId,
+    activeInputLabel,
+    selectInputDevice,
     connect,
     disconnect,
     sendLiveText,

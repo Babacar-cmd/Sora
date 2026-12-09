@@ -8,8 +8,10 @@ import { fileURLToPath } from 'node:url';
 import multer from 'multer';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
+  EndSensitivity,
   GoogleGenAI,
   Modality,
+  StartSensitivity,
   Type,
   type Content,
   type FunctionDeclaration,
@@ -2069,6 +2071,14 @@ async function startServer() {
               speechConfig: {
                 voiceConfig: {
                   prebuiltVoiceConfig: { voiceName: chosenVoice },
+                },
+              },
+              realtimeInputConfig: {
+                automaticActivityDetection: {
+                  startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
+                  endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
+                  prefixPaddingMs: 240,
+                  silenceDurationMs: 650,
                 },
               },
               inputAudioTranscription: {},

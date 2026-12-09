@@ -9,7 +9,10 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { SoraAvatar } from './SoraAvatar';
-import type { LiveConnectionState } from '../hooks/useSoraLiveAudio';
+import type {
+  AudioInputDevice,
+  LiveConnectionState,
+} from '../hooks/useSoraLiveAudio';
 import type { CommunicationMode, VoiceOption } from '../types/sora';
 
 interface VoiceStageProps {
@@ -22,8 +25,12 @@ interface VoiceStageProps {
   soraVoiceEnabled: boolean;
   selectedVoice: string;
   voices: VoiceOption[];
+  audioInputs?: AudioInputDevice[];
+  selectedInputId?: string;
+  activeInputLabel?: string | null;
   latestMessage?: { role: 'user' | 'sora'; text: string } | null;
   onSelectMode?: (nextMode: CommunicationMode) => void;
+  onSelectInputDevice?: (deviceId: string) => void;
   onConnect: () => void;
   onDisconnect: () => void;
   onToggleMic: () => void;
@@ -50,8 +57,12 @@ export function VoiceStage({
   soraVoiceEnabled,
   selectedVoice,
   voices,
+  audioInputs = [],
+  selectedInputId = '',
+  activeInputLabel,
   latestMessage,
   onSelectMode,
+  onSelectInputDevice,
   onConnect,
   onDisconnect,
   onToggleMic,
@@ -270,6 +281,35 @@ export function VoiceStage({
               </div>
             )}
 
+            {isConnected && (audioInputs.length > 1 || activeInputLabel) && (
+              <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
+                <label htmlFor="mic-select-fullscreen" className="text-[#71717A]">
+                  Micro :
+                </label>
+                {audioInputs.length > 1 && onSelectInputDevice ? (
+                  <select
+                    id="mic-select-fullscreen"
+                    value={selectedInputId}
+                    onChange={(e) => onSelectInputDevice(e.target.value)}
+                    className="min-h-[38px] sm:min-h-0 text-sm sm:text-xs px-2.5 py-1 bg-white/90 border border-[#DCDCD5] rounded-lg text-[#18181B] focus:outline-none focus:border-[#0F766E] max-w-[260px] truncate"
+                  >
+                    <option value="">
+                      Auto ({activeInputLabel || 'écouteurs prioritaires'})
+                    </option>
+                    {audioInputs.map((inp) => (
+                      <option key={inp.deviceId} value={inp.deviceId}>
+                        {inp.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="text-[#52525B] truncate max-w-[240px]">
+                    {activeInputLabel}
+                  </span>
+                )}
+              </div>
+            )}
+
             {liveError && (
               <p className="text-xs text-[#B91C1C] text-center" role="alert">
                 {liveError}
@@ -432,23 +472,54 @@ export function VoiceStage({
               </div>
             )}
 
-            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-              <label htmlFor="voice-select" className="text-[#71717A]">
-                Voix :
-              </label>
-              <select
-                id="voice-select"
-                value={selectedVoice}
-                disabled={isConnected || isConnecting}
-                onChange={(e) => onSelectVoice(e.target.value)}
-                className="min-h-[40px] sm:min-h-0 text-base sm:text-xs px-2.5 py-1.5 bg-[#F6F6F3] border border-[#DCDCD5] rounded-lg text-[#18181B] disabled:opacity-60 focus:outline-none focus:border-[#0F766E] max-w-full"
-              >
-                {voices.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.label} — {v.description}
-                  </option>
-                ))}
-              </select>
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+              <div className="flex items-center gap-2">
+                <label htmlFor="voice-select" className="text-[#71717A]">
+                  Voix :
+                </label>
+                <select
+                  id="voice-select"
+                  value={selectedVoice}
+                  disabled={isConnected || isConnecting}
+                  onChange={(e) => onSelectVoice(e.target.value)}
+                  className="min-h-[40px] sm:min-h-0 text-base sm:text-xs px-2.5 py-1.5 bg-[#F6F6F3] border border-[#DCDCD5] rounded-lg text-[#18181B] disabled:opacity-60 focus:outline-none focus:border-[#0F766E] max-w-full"
+                >
+                  {voices.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label} — {v.description}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {isConnected && (audioInputs.length > 1 || activeInputLabel) && (
+                <div className="flex items-center gap-2 min-w-0">
+                  <label htmlFor="mic-select-mixed" className="text-[#71717A] shrink-0">
+                    Micro :
+                  </label>
+                  {audioInputs.length > 1 && onSelectInputDevice ? (
+                    <select
+                      id="mic-select-mixed"
+                      value={selectedInputId}
+                      onChange={(e) => onSelectInputDevice(e.target.value)}
+                      className="min-h-[40px] sm:min-h-0 text-sm sm:text-xs px-2.5 py-1.5 bg-[#F6F6F3] border border-[#DCDCD5] rounded-lg text-[#18181B] focus:outline-none focus:border-[#0F766E] max-w-[230px] truncate"
+                    >
+                      <option value="">
+                        Auto ({activeInputLabel || 'écouteurs prioritaires'})
+                      </option>
+                      {audioInputs.map((inp) => (
+                        <option key={inp.deviceId} value={inp.deviceId}>
+                          {inp.label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="text-[#52525B] truncate max-w-[220px]">
+                      {activeInputLabel}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
 
             {liveError && (
