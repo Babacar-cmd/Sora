@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type {
   PresentationFormat,
@@ -13,19 +14,39 @@ import {
   normalizePresentationSpec,
 } from './presentationTools.ts';
 
-const SHARES_DIR = path.resolve(process.cwd(), 'data', 'shares');
-const INDEX_PATH = path.resolve(SHARES_DIR, 'index.json');
+function resolveWritableSharesDir(): string | null {
+  const candidates = [
+    process.env.SORA_SHARES_DIR
+      ? path.resolve(process.env.SORA_SHARES_DIR)
+      : path.resolve(process.cwd(), 'data', 'shares'),
+    path.join(os.tmpdir(), 'sora-shares'),
+  ];
+
+  for (const dir of candidates) {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.accessSync(dir, fs.constants.W_OK);
+      return dir;
+    } catch {
+      // Try next writable location
+    }
+  }
+  return null;
+}
+
+const SHARES_DIR = resolveWritableSharesDir();
+const INDEX_PATH = SHARES_DIR ? path.resolve(SHARES_DIR, 'index.json') : null;
+const memoryFiles = new Map<string, Buffer>();
 
 interface StoredShareRecord extends SharedResource {
   files: Record<string, string>; // key: 'default' | 'pdf' | 'docx' | 'pptx', value: relative filename inside SHARES_DIR
   slides?: PresentationSlide[];
 }
 
-fs.mkdirSync(SHARES_DIR, { recursive: true });
-
 const records = new Map<string, StoredShareRecord>();
 
 function loadIndexFromDisk() {
+  if (!INDEX_PATH) return;
   try {
     if (!fs.existsSync(INDEX_PATH)) return;
     const raw = fs.readFileSync(INDEX_PATH, 'utf8');
@@ -43,6 +64,7 @@ function loadIndexFromDisk() {
 }
 
 function persistIndexToDisk() {
+  if (!INDEX_PATH) return;
   try {
     const arr = Array.from(records.values()).sort(
       (a, b) => b.updatedAt - a.updatedAt
@@ -56,12 +78,49 @@ function persistIndexToDisk() {
 loadIndexFromDisk();
 
 function safeResolveShareFile(filename: string): string | null {
+  if (!SHARES_DIR) return null;
   const base = path.basename(filename);
   const resolved = path.resolve(SHARES_DIR, base);
   if (!resolved.startsWith(SHARES_DIR + path.sep)) {
     return null;
   }
   return resolved;
+}
+
+function writeShareBinary(filename: string, buffer: Buffer) {
+  const base = path.basename(filename);
+  const fullPath = safeResolveShareFile(base);
+  if (fullPath) {
+    try {
+      fs.writeFileSync(fullPath, buffer);
+      return;
+    } catch {
+      // Fall back to in-memory buffer if disk write fails
+    }
+  }
+  memoryFiles.set(base, buffer);
+}
+
+function readShareBinary(filename: string): Buffer | null {
+  const base = path.basename(filename);
+  const fullPath = safeResolveShareFile(base);
+  if (fullPath && fs.existsSync(fullPath)) {
+    return fs.readFileSync(fullPath);
+  }
+  return memoryFiles.get(base) ?? null;
+}
+
+function removeShareBinary(filename: string) {
+  const base = path.basename(filename);
+  memoryFiles.delete(base);
+  const fullPath = safeResolveShareFile(base);
+  if (fullPath && fs.existsSync(fullPath)) {
+    try {
+      fs.unlinkSync(fullPath);
+    } catch {
+      // ignore unlink errors
+    }
+  }
 }
 
 export function normalizeSlug(raw: string): string {
@@ -153,11 +212,7 @@ export function createUploadShare(options: {
     : 'image';
   const ext = mimeToExt(options.mimeType);
   const filename = `${id}.${ext}`;
-  const fullPath = safeResolveShareFile(filename);
-  if (!fullPath) {
-    throw new Error('Chemin de fichier invalide.');
-  }
-  fs.writeFileSync(fullPath, options.buffer);
+  writeShareBinary(filename, options.buffer);
 
   const cleanTitle =
     options.title?.trim() ||
@@ -196,11 +251,7 @@ export function createSvgIllustrationShare(options: {
   const sanitized = sanitizeSvgMarkup(options.svgCode);
   const buf = Buffer.from(sanitized, 'utf8');
   const filename = `${id}.svg`;
-  const fullPath = safeResolveShareFile(filename);
-  if (!fullPath) {
-    throw new Error('Chemin de fichier invalide.');
-  }
-  fs.writeFileSync(fullPath, buf);
+  writeShareBinary(filename, buf);
 
   const cleanTitle = options.title.trim().slice(0, 140) || 'Illustration Sora';
   const slug = makeUniqueSlug(options.customSlug || cleanTitle);
@@ -250,16 +301,9 @@ export async function createPresentationShare(options: {
   const docxFile = `${id}.docx`;
   const pptxFile = `${id}.pptx`;
 
-  const pPdf = safeResolveShareFile(pdfFile);
-  const pDocx = safeResolveShareFile(docxFile);
-  const pPptx = safeResolveShareFile(pptxFile);
-  if (!pPdf || !pDocx || !pPptx) {
-    throw new Error('Chemin de présentation invalide.');
-  }
-
-  fs.writeFileSync(pPdf, pdfBuf);
-  fs.writeFileSync(pDocx, docxBuf);
-  fs.writeFileSync(pPptx, pptxBuf);
+  writeShareBinary(pdfFile, pdfBuf);
+  writeShareBinary(docxFile, docxBuf);
+  writeShareBinary(pptxFile, pptxBuf);
 
   const slug = makeUniqueSlug(options.customSlug || spec.title);
   const now = Date.now();
@@ -334,10 +378,8 @@ export function readShareFileBuffer(
   const rel = rec.files[key];
   if (!rel) return null;
 
-  const fullPath = safeResolveShareFile(rel);
-  if (!fullPath || !fs.existsSync(fullPath)) return null;
-
-  const buffer = fs.readFileSync(fullPath);
+  const buffer = readShareBinary(rel);
+  if (!buffer) return null;
   let mimeType = rec.mimeType;
   let ext = path.extname(rel).slice(1) || 'bin';
 
@@ -413,14 +455,7 @@ export function deleteShare(id: string): boolean {
   const rec = records.get(id);
   if (!rec) return false;
   for (const rel of Object.values(rec.files)) {
-    const fullPath = safeResolveShareFile(rel);
-    if (fullPath && fs.existsSync(fullPath)) {
-      try {
-        fs.unlinkSync(fullPath);
-      } catch {
-        // ignore unlink errors
-      }
-    }
+    removeShareBinary(rel);
   }
   records.delete(id);
   persistIndexToDisk();

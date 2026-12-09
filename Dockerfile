@@ -24,6 +24,8 @@ COPY --from=builder /app/server ./server
 COPY --from=builder /app/src/types ./src/types
 COPY --from=builder /app/tsconfig.json ./tsconfig.json
 
+RUN mkdir -p /app/data/shares && chown -R node:node /app/data
+
 USER node
 EXPOSE 3000
 
