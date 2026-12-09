@@ -69,9 +69,9 @@ const STARTER_PROMPTS: Array<{ kicker: string; prompt: string }> = [
       'Compare les différents systèmes, architectures et technologies pour concevoir et déployer une plateforme web ou mobile solide.',
   },
   {
-    kicker: 'Cybersécurité · Data · OSINT',
+    kicker: 'Droit sénégalais · Sécurité · Data',
     prompt:
-      'Aide-moi à analyser des données, sécuriser une API ou vérifier un domaine en OSINT.',
+      'Analyse un point de droit sénégalais (Code du travail, COCC, OHADA, CDP), sécurise une API ou explore des données chiffrées.',
   },
 ];
 

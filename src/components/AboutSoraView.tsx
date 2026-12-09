@@ -87,6 +87,15 @@ export function AboutSoraView() {
             Benchmark structuré des systèmes, architectures, bases de données, stacks applicatives et plateformes de déploiement avec matrice décisionnelle pondérée pour guider vos choix techniques.
           </p>
         </div>
+
+        <div className="md:col-span-2">
+          <h2 className="text-base font-semibold text-[#18181B]">
+            09. Maîtrise du droit sénégalais & cadre OHADA
+          </h2>
+          <p className="mt-2 text-sm text-[#52525B] leading-relaxed">
+            Connaissance structurée des grands codes et textes du Sénégal (Constitution, COCC, Code de la famille, Code du travail, Code pénal, foncier, CGI, marchés publics, protection des données CDP) ainsi que des Actes uniformes OHADA et directives UEMOA/CEDEAO.
+          </p>
+        </div>
       </section>
     </div>
   );

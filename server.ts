@@ -21,6 +21,7 @@ import {
   analyzeNumericDataset,
   evaluateSystemOptions,
 } from './server/engineeringTools.ts';
+import { searchSenegalLawReference } from './server/senegalLawReference.ts';
 import {
   createPresentationShare,
   createSvgIllustrationShare,
@@ -286,6 +287,22 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'lookup_senegal_law',
+    description:
+      'Consulte les textes, codes, références officielles et institutions compétentes du droit positif sénégalais (Constitution, COCC, Code de la famille, Code du travail, Code pénal, Foncier, Données personnelles CDP, CGI, Marchés publics, Actes uniformes OHADA).',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        query: {
+          type: Type.STRING,
+          description:
+            'Domaine ou mots-clés juridiques (ex. licenciement Code du travail, données personnelles CDP, bail commercial OHADA, domaine national, marché public).',
+        },
+      },
+      required: ['query'],
+    },
+  },
+  {
     name: 'create_presentation',
     description:
       'Génère une présentation complète exportée simultanément en PDF, Word (.docx) et PowerPoint (.pptx), accompagnée d’un lien public partageable et modifiable.',
@@ -531,6 +548,10 @@ async function executeSoraTool(
       return { error: evaluated.error };
     }
     return { ...evaluated.result };
+  }
+
+  if (name === 'lookup_senegal_law') {
+    return searchSenegalLawReference(args.query);
   }
 
   if (name === 'create_presentation') {
