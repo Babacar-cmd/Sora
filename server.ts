@@ -1586,15 +1586,19 @@ async function startServer() {
         gender: ['female'],
         page_size: 40,
       });
-      const curatedIds = new Set(CURATED_FEMALE_VOICES.map((v) => v.id));
+      const curatedById = new Map(CURATED_FEMALE_VOICES.map((v) => [v.id, v]));
       const matched = voices
-        .filter((v) => v.id && (curatedIds.has(v.id) || v.language_code?.startsWith('fr')))
+        .filter((v) => v.id && (curatedById.has(v.id) || v.language_code?.startsWith('fr')))
         .slice(0, 8)
-        .map((v) => ({
-          id: v.id as string,
-          label: v.display_name || (v.id as string),
-          description: v.description || 'Voix féminine naturelle',
-        }));
+        .map((v) => {
+          const curated = v.id ? curatedById.get(v.id) : undefined;
+          return {
+            id: v.id as string,
+            label: curated?.label || v.display_name || (v.id as string),
+            description:
+              curated?.description || v.description || 'Voix féminine posée et naturelle',
+          };
+        });
 
       res.json({
         voices: matched.length > 0 ? matched : CURATED_FEMALE_VOICES,
@@ -1865,7 +1869,7 @@ async function startServer() {
                 text: cleanSpeechText,
                 speechMetadata: {
                   style:
-                    'Voix féminine chaleureuse, naturelle, cultivée, française fluide et bienveillante',
+                    'Voix d’une dame sénégalaise distinguée, posée, cultivée et bienveillante : timbre féminin chaleureux et digne, diction française très claire et soignée, cadence calme et mesurée, pleine de sérénité et de respect.',
                 },
               },
             ],

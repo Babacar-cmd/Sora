@@ -123,21 +123,21 @@ export const CURATED_FEMALE_VOICES: VoiceOption[] = [
   {
     id: 'Aoede',
     label: 'Aoede',
-    description: 'Chaleureuse, posée et expressive',
-  },
-  {
-    id: 'Kore',
-    label: 'Kore',
-    description: 'Claire, douce et naturelle',
-  },
-  {
-    id: 'Zephyr',
-    label: 'Zephyr',
-    description: 'Fluide, lumineuse et spontanée',
+    description: 'Posée, chaleureuse, digne et expressive',
   },
   {
     id: 'Leda',
     label: 'Leda',
-    description: 'Posée, cultivée et attentive',
+    description: 'Calme, distinguée, cultivée et sereine',
+  },
+  {
+    id: 'Kore',
+    label: 'Kore',
+    description: 'Claire, douce, mesurée et naturelle',
+  },
+  {
+    id: 'Zephyr',
+    label: 'Zephyr',
+    description: 'Fluide, lumineuse et bienveillante',
   },
 ];
