@@ -418,10 +418,33 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
   },
 ];
 
+const searchWebTool: FunctionDeclaration = {
+  name: 'search_web',
+  description:
+    'Effectue une recherche web fiable et actualisée sur n’importe quel sujet (sciences, économie, culture, histoire, sport, santé, technologie, actualité, droit, vie pratique, URLs spécifiques) avec sources vérifiées.',
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      query: {
+        type: Type.STRING,
+        description:
+          'Question précise ou mots-clés complets à rechercher sur le web (dans n’importe quel domaine).',
+      },
+      urls: {
+        type: Type.ARRAY,
+        items: { type: Type.STRING },
+        description:
+          'URLs publiques optionnelles fournies par l’utilisateur à consulter et recouper.',
+      },
+    },
+    required: ['query'],
+  },
+};
+
 const liveWebSearchTool: FunctionDeclaration = {
   name: 'web_search_osint',
   description:
-    'Effectue une recherche web actualisée via Google Search pour vérifier des faits, l’actualité ou des incidents publics connus.',
+    'Effectue une recherche web actualisée via Google Search pour vérifier des faits, l’actualité ou des incidents publics connus (journalisée dans le panneau OSINT).',
   parameters: {
     type: Type.OBJECT,
     properties: {
@@ -463,6 +486,7 @@ async function executeSoraTool(
     memoryEnabled: boolean;
     onMemoryMutation: (ev: MemoryMutationEvent) => void;
     onOsintFinding: (finding: OsintFinding) => void;
+    onSourcesFound?: (sources: GroundingSource[]) => void;
     onShareCreated?: (resource: SharedResource) => void;
     onShareUpdated?: (resource: SharedResource) => void;
   }
@@ -722,17 +746,44 @@ async function executeSoraTool(
     };
   }
 
-  if (name === 'web_search_osint') {
+  if (name === 'search_web' || name === 'web_search_osint') {
     const query = typeof args.query === 'string' ? args.query.trim() : '';
     if (!query) return { error: 'Requête vide.' };
+
+    const rawUrls = Array.isArray(args.urls)
+      ? args.urls.filter(
+          (u): u is string =>
+            typeof u === 'string' && /^https?:\/\//i.test(u.trim())
+        )
+      : [];
+    const inlineUrls = query.match(/https?:\/\/[^\s)]+/gi) ?? [];
+    const hasUrls = rawUrls.length > 0 || inlineUrls.length > 0;
+    const searchPrompt =
+      rawUrls.length > 0
+        ? `${query}\n\nURLs à consulter en priorité : ${rawUrls.slice(0, 5).join(', ')}`
+        : query;
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const searchSystemInstruction = `Tu es le module de recherche documentaire factuelle de Sora. Date du jour : ${todayIso}.
+Effectue une recherche rigoureuse sur le sujet demandé (quel que soit le domaine) en croisant des sources fiables (institutions, publications académiques, documentation officielle, presse reconnue).
+Règles :
+- Donne des faits vérifiés, datés et chiffrés avec précision.
+- Signale explicitement toute divergence entre sources ou information non confirmée.
+- N'invente aucune donnée, date, URL ni citation.`;
+
+    const searchTools: Array<Record<string, unknown>> = hasUrls
+      ? [{ googleSearch: {} }, { urlContext: {} }]
+      : [{ googleSearch: {} }];
+
     try {
       let searchRes;
       try {
         searchRes = await ai.models.generateContent({
           model: 'gemini-4-hydrogen',
-          contents: query,
+          contents: searchPrompt,
           config: {
-            tools: [{ googleSearch: {} }],
+            systemInstruction: searchSystemInstruction,
+            tools: searchTools,
           },
         });
       } catch (firstSearchErr) {
@@ -740,44 +791,66 @@ async function executeSoraTool(
         await waitMs(600);
         searchRes = await ai.models.generateContent({
           model: 'gemini-3.1-flash-lite',
-          contents: query,
+          contents: searchPrompt,
           config: {
-            tools: [{ googleSearch: {} }],
+            systemInstruction: searchSystemInstruction,
+            tools: searchTools,
           },
         });
       }
-      const sources: GroundingSource[] = [];
-      const chunks = searchRes.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
-      for (const chunk of chunks) {
-        if (chunk.web?.uri) {
-          sources.push({
-            title: chunk.web.title ?? chunk.web.uri,
-            uri: chunk.web.uri,
+
+      const groundingMeta = searchRes.candidates?.[0]?.groundingMetadata;
+      const sources = extractGroundingSources(groundingMeta?.groundingChunks);
+      const searchQueries = Array.isArray(groundingMeta?.webSearchQueries)
+        ? groundingMeta.webSearchQueries
+        : [];
+
+      if (sources.length > 0) {
+        context.onSourcesFound?.(sources);
+        if (name === 'web_search_osint') {
+          context.onOsintFinding({
+            id: `osint-${Date.now()}`,
+            target: query,
+            kind: 'web',
+            summary: `Recherche web vérifiée : ${query}`,
+            details: { Sources_trouvees: String(sources.length) },
+            timestamp: Date.now(),
+            sources,
           });
         }
       }
-      if (sources.length > 0) {
-        context.onOsintFinding({
-          id: `osint-${Date.now()}`,
-          target: query,
-          kind: 'web',
-          summary: `Recherche web vérifiée : ${query}`,
-          details: { Sources_trouvees: String(sources.length) },
-          timestamp: Date.now(),
-          sources,
-        });
-      }
+
       return {
+        query,
+        answeredAt: todayIso,
         answer: searchRes.text ?? 'Aucun résultat exploitable.',
+        sourceCount: sources.length,
         sources,
+        searchQueries,
       };
     } catch (err) {
+      // Fallback réel sur l'API publique Wikipédia (FR puis EN) si Google Search est limité sur le palier gratuit ou indisponible
+      const wikiFallback = await fetchWikipediaFallback(query);
+      if (wikiFallback.sources.length > 0) {
+        context.onSourcesFound?.(wikiFallback.sources);
+        return {
+          query,
+          answeredAt: todayIso,
+          fallbackSource: 'Wikipedia',
+          answer: wikiFallback.summary,
+          sourceCount: wikiFallback.sources.length,
+          sources: wikiFallback.sources,
+          note:
+            'Google Search en direct étant momentanément indisponible, cette synthèse provient de sources encyclopédiques publiques vérifiées.',
+        };
+      }
+
       const rawMsg = err instanceof Error ? err.message : String(err);
       if (rawMsg.includes('429') || rawMsg.includes('RESOURCE_EXHAUSTED')) {
         return {
           unavailable: true,
           note:
-            'La recherche Google Search en direct n’est pas disponible sur le palier gratuit de cette clé API. Indique-le honnêtement à l’utilisateur sans rien inventer, et propose plutôt une vérification DNS/RDAP directe si c’est un domaine.',
+            'La recherche Google Search en direct n’est pas disponible sur le palier gratuit de cette clé API et aucune notice publique correspondante n’a été trouvée. Indique-le honnêtement sans rien inventer.',
         };
       }
       if (isTransientOverloadError(err)) {
@@ -813,6 +886,71 @@ function extractGroundingSources(
     }
   }
   return sources;
+}
+
+async function fetchWikipediaFallback(query: string): Promise<{
+  summary: string;
+  sources: GroundingSource[];
+}> {
+  const langs = ['fr', 'en'];
+  const collectedSources: GroundingSource[] = [];
+  const snippets: string[] = [];
+
+  for (const lang of langs) {
+    try {
+      const searchUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+        query
+      )}&srlimit=3&format=json&utf8=1`;
+      const searchRes = await fetch(searchUrl, {
+        headers: { 'User-Agent': 'SoraResearchBot/1.0' },
+        signal: AbortSignal.timeout(4500),
+      });
+      if (!searchRes.ok) continue;
+      const searchData = (await searchRes.json()) as {
+        query?: {
+          search?: Array<{ title?: string; snippet?: string }>;
+        };
+      };
+      const hits = searchData?.query?.search ?? [];
+      for (const hit of hits.slice(0, 2)) {
+        if (!hit.title) continue;
+        const pageUrl = `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(
+          hit.title.replace(/ /g, '_')
+        )}`;
+        if (!collectedSources.some((s) => s.uri === pageUrl)) {
+          collectedSources.push({
+            title: `${hit.title} (Wikipedia ${lang.toUpperCase()})`,
+            uri: pageUrl,
+          });
+        }
+        try {
+          const sumUrl = `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(
+            hit.title.replace(/ /g, '_')
+          )}`;
+          const sumRes = await fetch(sumUrl, {
+            headers: { 'User-Agent': 'SoraResearchBot/1.0' },
+            signal: AbortSignal.timeout(3500),
+          });
+          if (sumRes.ok) {
+            const sumData = (await sumRes.json()) as { extract?: string };
+            if (sumData.extract) {
+              snippets.push(`### ${hit.title}\n${sumData.extract}`);
+            }
+          }
+        } catch {
+          // ignore per-article summary timeout
+        }
+      }
+      if (snippets.length > 0) break;
+    } catch {
+      // ignore network error and try next language
+    }
+  }
+
+  return {
+    summary: snippets.join('\n\n'),
+    sources: collectedSources,
+  };
 }
 
 function waitMs(ms: number): Promise<void> {
@@ -1390,6 +1528,7 @@ async function startServer() {
         {
           functionDeclarations: [
             ...soraFunctionDeclarations,
+            searchWebTool,
             liveWebSearchTool,
           ],
         },
@@ -1490,6 +1629,13 @@ async function startServer() {
             memoryEnabled,
             onMemoryMutation: (ev) => sendEvent({ type: 'memory', event: ev }),
             onOsintFinding: (finding) => sendEvent({ type: 'osint', finding }),
+            onSourcesFound: (foundSources) => {
+              for (const src of foundSources) {
+                if (!allSources.some((s) => s.uri === src.uri)) {
+                  allSources.push(src);
+                }
+              }
+            },
             onShareCreated: (resource) => sendEvent({ type: 'share', resource }),
             onShareUpdated: (resource) => sendEvent({ type: 'shareUpdate', resource }),
           });
@@ -1769,6 +1915,7 @@ async function startServer() {
                 {
                   functionDeclarations: [
                     ...soraFunctionDeclarations,
+                    searchWebTool,
                     liveWebSearchTool,
                     liveEndCallTool,
                   ],
@@ -1854,6 +2001,8 @@ async function startServer() {
                           safeSend({ type: 'memoryAction', event: ev }),
                         onOsintFinding: (finding) =>
                           safeSend({ type: 'osintFinding', finding }),
+                        onSourcesFound: (sources) =>
+                          safeSend({ type: 'sources', sources }),
                         onShareCreated: (resource) =>
                           safeSend({ type: 'shareCreated', resource }),
                         onShareUpdated: (resource) =>

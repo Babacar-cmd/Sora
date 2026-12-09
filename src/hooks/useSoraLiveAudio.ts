@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   CommunicationMode,
+  GroundingSource,
   MemoryItem,
   MemoryMutationEvent,
   OsintFinding,
@@ -21,6 +22,7 @@ interface UseSoraLiveAudioOptions {
   onSoraTranscript: (text: string, isFinal: boolean) => void;
   onMemoryMutation: (ev: MemoryMutationEvent) => void;
   onOsintFinding: (finding: OsintFinding) => void;
+  onSources?: (sources: GroundingSource[]) => void;
   onShareCreated?: (resource: SharedResource) => void;
   onShareUpdated?: (resource: SharedResource) => void;
 }
@@ -285,6 +287,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           graceful?: boolean;
           event?: MemoryMutationEvent;
           finding?: OsintFinding;
+          sources?: GroundingSource[];
           resource?: SharedResource;
         };
         try {
@@ -369,6 +372,8 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           callbacksRef.current.onMemoryMutation(msg.event);
         } else if (msg.type === 'osintFinding' && msg.finding) {
           callbacksRef.current.onOsintFinding(msg.finding);
+        } else if (msg.type === 'sources' && Array.isArray(msg.sources)) {
+          callbacksRef.current.onSources?.(msg.sources);
         } else if (msg.type === 'shareCreated' && msg.resource) {
           callbacksRef.current.onShareCreated?.(msg.resource);
         } else if (msg.type === 'shareUpdated' && msg.resource) {

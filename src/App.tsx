@@ -143,6 +143,7 @@ export default function App() {
   const chatFileInputRef = useRef<HTMLInputElement | null>(null);
   const liveUserMsgIdRef = useRef<string | null>(null);
   const liveSoraMsgIdRef = useRef<string | null>(null);
+  const pendingLiveSourcesRef = useRef<GroundingSource[]>([]);
   const modeRef = useRef(mode);
 
   useEffect(() => {
@@ -243,6 +244,11 @@ export default function App() {
           }
           const newId = `msg-s-${Date.now()}`;
           liveSoraMsgIdRef.current = newId;
+          const pendingSources =
+            pendingLiveSourcesRef.current.length > 0
+              ? [...pendingLiveSourcesRef.current]
+              : undefined;
+          pendingLiveSourcesRef.current = [];
           return [
             ...prev,
             {
@@ -252,6 +258,7 @@ export default function App() {
               timestamp: Date.now(),
               mode: modeRef.current,
               isTranscript: true,
+              sources: pendingSources,
             },
           ];
         });
@@ -262,6 +269,31 @@ export default function App() {
     },
     []
   );
+
+  const handleLiveSources = useCallback((incomingSources: GroundingSource[]) => {
+    if (!incomingSources.length) return;
+    const currentId = liveSoraMsgIdRef.current;
+    if (currentId) {
+      setMessages((prev) =>
+        prev.map((m) => {
+          if (m.id !== currentId) return m;
+          const merged = [...(m.sources ?? [])];
+          for (const src of incomingSources) {
+            if (!merged.some((existing) => existing.uri === src.uri)) {
+              merged.push(src);
+            }
+          }
+          return { ...m, sources: merged };
+        })
+      );
+      return;
+    }
+    for (const src of incomingSources) {
+      if (!pendingLiveSourcesRef.current.some((s) => s.uri === src.uri)) {
+        pendingLiveSourcesRef.current.push(src);
+      }
+    }
+  }, []);
 
   const handleOsintFinding = useCallback((finding: OsintFinding) => {
     setOsintFindings((prev) => [finding, ...prev]);
@@ -326,6 +358,7 @@ export default function App() {
     onSoraTranscript: handleLiveSoraTranscript,
     onMemoryMutation: (ev: MemoryMutationEvent) => applyMemoryMutation(ev),
     onOsintFinding: handleOsintFinding,
+    onSources: handleLiveSources,
     onShareCreated: upsertShare,
     onShareUpdated: upsertShare,
   });
@@ -622,6 +655,7 @@ export default function App() {
     tts.stop();
     liveUserMsgIdRef.current = null;
     liveSoraMsgIdRef.current = null;
+    pendingLiveSourcesRef.current = [];
     setMessages([]);
     setPendingAttachments([]);
     setChatError(null);
@@ -1270,23 +1304,28 @@ export default function App() {
 
                               {/* Clickable Grounding Sources */}
                               {msg.sources && msg.sources.length > 0 && (
-                                <div className="mt-3.5 pt-3 border-t border-[#EFEFE9] flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
-                                  {msg.sources
-                                    .filter((s) => isSafeHttpUrl(s.uri))
-                                    .map((src) => (
-                                      <a
-                                        key={src.uri}
-                                        href={src.uri}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="inline-flex items-center gap-1 text-[#0F766E] hover:underline"
-                                      >
-                                        <span className="truncate max-w-[240px]">
-                                          {src.title}
-                                        </span>
-                                        <ExternalLink className="w-3 h-3 shrink-0" />
-                                      </a>
-                                    ))}
+                                <div className="mt-3.5 pt-3 border-t border-[#EFEFE9] space-y-1.5 text-xs">
+                                  <p className="text-[11px] font-medium text-[#71717A]">
+                                    Sources vérifiées :
+                                  </p>
+                                  <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                                    {msg.sources
+                                      .filter((s) => isSafeHttpUrl(s.uri))
+                                      .map((src) => (
+                                        <a
+                                          key={src.uri}
+                                          href={src.uri}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-1 text-[#0F766E] hover:underline"
+                                        >
+                                          <span className="truncate max-w-[240px]">
+                                            {src.title}
+                                          </span>
+                                          <ExternalLink className="w-3 h-3 shrink-0" />
+                                        </a>
+                                      ))}
+                                  </div>
                                 </div>
                               )}
 
