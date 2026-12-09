@@ -699,9 +699,10 @@ export default function App() {
           <button
             type="button"
             onClick={() => selectView('conversation')}
-            className="min-h-[44px] md:min-h-0 flex items-center text-xl font-bold tracking-tight text-[#18181B] whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[44px] md:min-h-0 flex items-center gap-2.5 text-xl font-bold tracking-tight text-[#18181B] whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Sora
+            <SoraAvatar size="sm" />
+            <span>Sora</span>
           </button>
 
           {/* Desktop navigation links */}

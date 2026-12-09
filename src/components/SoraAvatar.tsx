@@ -54,11 +54,11 @@ export function SoraAvatar({
 
       {!imgError ? (
         <img
-          src="/src/assets/images/sora_portrait_1796738806806.jpg"
-          alt="Portrait de Sora"
+          src="/sora-avatar.png"
+          alt="Photo de profil officielle de Sora"
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
-          className="relative z-10 w-full h-full rounded-full object-cover ring-1 ring-[#E5E4DE] bg-[#EAE8E1]"
+          className="relative z-10 w-full h-full rounded-full object-cover object-top bg-transparent ring-1 ring-[#E5E4DE]/70"
         />
       ) : (
         <div
