@@ -70,12 +70,21 @@ export function AboutSoraView() {
           </p>
         </div>
 
-        <div className="md:col-span-2">
+        <div>
           <h2 className="text-base font-semibold text-[#18181B]">
             07. Partage multimédia, présentations et liens publics
           </h2>
           <p className="mt-2 text-sm text-[#52525B] leading-relaxed">
             Partagez des images et des vidéos directement dans la discussion ou demandez à Sora de préparer une présentation exportée en PDF, Word et PowerPoint avec un lien public personnalisable à tout moment.
+          </p>
+        </div>
+
+        <div>
+          <h2 className="text-base font-semibold text-[#18181B]">
+            08. Comparatif de systèmes & choix technologiques
+          </h2>
+          <p className="mt-2 text-sm text-[#52525B] leading-relaxed">
+            Benchmark structuré des systèmes, architectures, bases de données, stacks applicatives et plateformes de déploiement avec matrice décisionnelle pondérée pour guider vos choix techniques.
           </p>
         </div>
       </section>

@@ -17,7 +17,10 @@ import {
   type Part,
 } from '@google/genai';
 import { buildSoraSystemPrompt } from './server/soraPrompt.ts';
-import { analyzeNumericDataset } from './server/engineeringTools.ts';
+import {
+  analyzeNumericDataset,
+  evaluateSystemOptions,
+} from './server/engineeringTools.ts';
 import {
   createPresentationShare,
   createSvgIllustrationShare,
@@ -218,6 +221,68 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
         },
       },
       required: ['values'],
+    },
+  },
+  {
+    name: 'evaluate_system_options',
+    description:
+      'Calcule un comparatif pondéré objectif entre plusieurs systèmes, architectures, stacks technologiques ou plateformes de déploiement selon des critères notés sur 10.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        context: {
+          type: Type.STRING,
+          description:
+            'Contexte du choix (ex. Conception et déploiement plateforme SaaS B2B).',
+        },
+        criteria: {
+          type: Type.ARRAY,
+          description: 'Critères d’évaluation avec leur poids relatif.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              name: { type: Type.STRING, description: 'Nom du critère (ex. Coût, Scalabilité, Sécurité).' },
+              weight: { type: Type.NUMBER, description: 'Poids du critère (ex. 1 à 5).' },
+            },
+            required: ['name', 'weight'],
+          },
+        },
+        options: {
+          type: Type.ARRAY,
+          description: 'Liste des systèmes, architectures ou stacks à comparer.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              name: { type: Type.STRING, description: 'Nom du système ou de la stack.' },
+              category: { type: Type.STRING, description: 'Catégorie optionnelle (Architecture, Stack, Cloud).' },
+              scores: {
+                type: Type.ARRAY,
+                description: 'Notes sur 10 pour chaque critère.',
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    criterion: { type: Type.STRING, description: 'Nom exact du critère.' },
+                    score: { type: Type.NUMBER, description: 'Note de 0 à 10.' },
+                  },
+                  required: ['criterion', 'score'],
+                },
+              },
+              strengths: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: 'Points forts principaux.',
+              },
+              tradeoffs: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: 'Limites ou compromis majeurs.',
+              },
+            },
+            required: ['name', 'scores'],
+          },
+        },
+      },
+      required: ['criteria', 'options'],
     },
   },
   {
@@ -454,6 +519,18 @@ async function executeSoraTool(
       return { error: analysis.error };
     }
     return { ...analysis.result };
+  }
+
+  if (name === 'evaluate_system_options') {
+    const evaluated = evaluateSystemOptions({
+      context: args.context,
+      criteria: args.criteria,
+      options: args.options,
+    });
+    if (!evaluated.ok) {
+      return { error: evaluated.error };
+    }
+    return { ...evaluated.result };
   }
 
   if (name === 'create_presentation') {

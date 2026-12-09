@@ -64,14 +64,14 @@ const STARTER_PROMPTS: Array<{ kicker: string; prompt: string }> = [
       'Prépare-moi une présentation claire sur notre architecture cloud et envoie-la avec un lien public PDF, Word et PowerPoint.',
   },
   {
-    kicker: 'Cybersécurité & OSINT',
+    kicker: 'Comparatif systèmes & Stack',
     prompt:
-      'Quelles bonnes pratiques de cybersécurité appliquer sur une API, ou peux-tu auditer un domaine ?',
+      'Compare les différents systèmes, architectures et technologies pour concevoir et déployer une plateforme web ou mobile solide.',
   },
   {
-    kicker: 'Data & API intelligentes',
+    kicker: 'Cybersécurité · Data · OSINT',
     prompt:
-      'Aide-moi à analyser une série de données ou à intégrer une API intelligente fiable.',
+      'Aide-moi à analyser des données, sécuriser une API ou vérifier un domaine en OSINT.',
   },
 ];
 
