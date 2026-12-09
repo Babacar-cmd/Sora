@@ -14,6 +14,7 @@ import {
   type Part,
 } from '@google/genai';
 import { buildSoraSystemPrompt } from './server/soraPrompt.ts';
+import { analyzeNumericDataset } from './server/engineeringTools.ts';
 import {
   checkDomainSecurity,
   inspectEmailDomainContext,
@@ -182,6 +183,26 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
       required: ['email', 'userConfirmedAuthorization'],
     },
   },
+  {
+    name: 'analyze_numeric_dataset',
+    description:
+      'Calcule des statistiques exactes (moyenne, médiane, min, max, écart-type, percentiles P90/P95, IQR, valeurs aberrantes et tendance) sur une série de valeurs numériques fournie par l’utilisateur.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        label: {
+          type: Type.STRING,
+          description: 'Nom court ou unité de la série analysée (ex. Latence API en ms).',
+        },
+        values: {
+          type: Type.ARRAY,
+          items: { type: Type.NUMBER },
+          description: 'Liste des nombres à analyser.',
+        },
+      },
+      required: ['values'],
+    },
+  },
 ];
 
 const liveWebSearchTool: FunctionDeclaration = {
@@ -291,6 +312,15 @@ async function executeSoraTool(
       context.onOsintFinding(finding);
     }
     return rawResult;
+  }
+
+  if (name === 'analyze_numeric_dataset') {
+    const label = typeof args.label === 'string' ? args.label : 'Série numérique';
+    const analysis = analyzeNumericDataset(args.values, label);
+    if (!analysis.ok) {
+      return { error: analysis.error };
+    }
+    return { ...analysis.result };
   }
 
   if (name === 'web_search_osint') {

@@ -48,20 +48,20 @@ type ActiveView = 'conversation' | 'memory' | 'osint' | 'about';
 
 const STARTER_PROMPTS: Array<{ kicker: string; prompt: string }> = [
   {
-    kicker: 'Conversation libre',
-    prompt: 'Bonjour Sora, comment vas-tu aujourd’hui ?',
-  },
-  {
-    kicker: 'Multilingue · Wolof',
+    kicker: 'Conversation · Wolof',
     prompt: 'Nanga def Sora ? On peut discuter un peu ?',
   },
   {
-    kicker: 'Exposition e-mail',
-    prompt: 'J’aimerais vérifier si mon adresse e-mail apparaît dans une fuite de données.',
+    kicker: 'Architecture · Cloud · Tests',
+    prompt: 'Aide-moi à concevoir une architecture logicielle solide avec déploiement cloud et tests automatisés.',
   },
   {
-    kicker: 'Audit DNS & RDAP',
-    prompt: 'Peux-tu vérifier la sécurité DNS et RDAP du domaine lemonde.fr ?',
+    kicker: 'Cybersécurité & OSINT',
+    prompt: 'Quelles bonnes pratiques de cybersécurité appliquer sur une API, ou peux-tu auditer un domaine ?',
+  },
+  {
+    kicker: 'Data & API intelligentes',
+    prompt: 'Aide-moi à analyser une série de données ou à intégrer une API intelligente fiable.',
   },
 ];
 

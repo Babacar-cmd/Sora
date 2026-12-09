@@ -2,7 +2,7 @@ import { SoraAvatar } from './SoraAvatar';
 
 export function AboutSoraView() {
   return (
-    <div className="max-w-3xl mx-auto py-10 px-6 space-y-10">
+    <div className="max-w-3xl mx-auto py-8 sm:py-10 px-4 sm:px-6 space-y-10">
       <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6 pb-8 border-b border-[#E6E5DF]">
         <SoraAvatar size="xl" />
         <div>
@@ -10,7 +10,7 @@ export function AboutSoraView() {
             Sora, assistante conversationnelle
           </h1>
           <p className="mt-2 text-base text-[#52525B] leading-relaxed">
-            Conçue pour des échanges naturels, cultivés et chaleureux — à l’écrit comme à l’oral — tout en sachant passer avec tact d’une discussion ordinaire à une analyse numérique responsable.
+            Conçue pour des échanges naturels, cultivés et chaleureux — à l’écrit comme à l’oral — tout en vous accompagnant sur l’ingénierie logicielle, la sécurité, les données et les vérifications numériques responsables.
           </p>
         </div>
       </div>
@@ -49,6 +49,24 @@ export function AboutSoraView() {
           </h2>
           <p className="mt-2 text-sm text-[#52525B] leading-relaxed">
             Pour les vérifications personnelles comme le contrôle d’une adresse e-mail, Sora demande toujours votre autorisation explicite avant d’analyser les données publiques disponibles.
+          </p>
+        </div>
+
+        <div>
+          <h2 className="text-base font-semibold text-[#18181B]">
+            05. Architecture, cybersécurité, cloud et tests
+          </h2>
+          <p className="mt-2 text-sm text-[#52525B] leading-relaxed">
+            Conception d’architectures logicielles claires, bonnes pratiques de cybersécurité défensive (OWASP, moindre privilège), déploiement cloud conteneurisé et stratégies de tests automatisés.
+          </p>
+        </div>
+
+        <div>
+          <h2 className="text-base font-semibold text-[#18181B]">
+            06. Analyse de données et API intelligentes
+          </h2>
+          <p className="mt-2 text-sm text-[#52525B] leading-relaxed">
+            Exploration statistique exacte, détection de tendances ou d’anomalies, structuration SQL et conception d’intégrations d’API intelligentes fiables avec streaming, outils et gestion des quotas.
           </p>
         </div>
       </section>
