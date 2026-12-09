@@ -30,6 +30,46 @@ export interface OsintFinding {
   sources?: GroundingSource[];
 }
 
+export type SharedItemKind = 'image' | 'video' | 'presentation' | 'illustration';
+
+export type PresentationFormat = 'pdf' | 'docx' | 'pptx';
+
+export interface PresentationSlide {
+  title: string;
+  bullets: string[];
+  highlight?: string;
+  speakerNotes?: string;
+}
+
+export interface SharedResource {
+  id: string;
+  slug: string;
+  kind: SharedItemKind;
+  title: string;
+  subtitle?: string;
+  mimeType: string;
+  sizeBytes: number;
+  publicUrl: string;
+  rawUrl: string;
+  formats?: PresentationFormat[];
+  slideCount?: number;
+  isPublic: boolean;
+  createdBy: 'user' | 'sora';
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ChatAttachment {
+  id: string;
+  shareId: string;
+  slug: string;
+  kind: 'image' | 'video';
+  title: string;
+  mimeType: string;
+  publicUrl: string;
+  rawUrl: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'sora';
@@ -38,6 +78,8 @@ export interface ChatMessage {
   mode: CommunicationMode;
   sources?: GroundingSource[];
   osintFindings?: OsintFinding[];
+  attachments?: ChatAttachment[];
+  sharedResources?: SharedResource[];
   isStreaming?: boolean;
   isTranscript?: boolean;
 }

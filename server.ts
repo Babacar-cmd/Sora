@@ -1,8 +1,11 @@
 import 'dotenv/config';
 import express from 'express';
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import multer from 'multer';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
   GoogleGenAI,
@@ -16,12 +19,23 @@ import {
 import { buildSoraSystemPrompt } from './server/soraPrompt.ts';
 import { analyzeNumericDataset } from './server/engineeringTools.ts';
 import {
+  createPresentationShare,
+  createSvgIllustrationShare,
+  createUploadShare,
+  deleteShare,
+  findShareByIdOrSlug,
+  listShares,
+  readShareFileBuffer,
+  updateSharePublicLink,
+} from './server/shareStore.ts';
+import {
   checkDomainSecurity,
   inspectEmailDomainContext,
   lookupRdap,
 } from './server/osintTools.ts';
 import {
   CURATED_FEMALE_VOICES,
+  type ChatAttachment,
   type ChatMessage,
   type CommunicationMode,
   type GroundingSource,
@@ -29,6 +43,9 @@ import {
   type MemoryItem,
   type MemoryMutationEvent,
   type OsintFinding,
+  type PresentationFormat,
+  type PresentationSlide,
+  type SharedResource,
 } from './src/types/sora.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -203,6 +220,120 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
       required: ['values'],
     },
   },
+  {
+    name: 'create_presentation',
+    description:
+      'Génère une présentation complète exportée simultanément en PDF, Word (.docx) et PowerPoint (.pptx), accompagnée d’un lien public partageable et modifiable.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        title: {
+          type: Type.STRING,
+          description: 'Titre principal de la présentation.',
+        },
+        subtitle: {
+          type: Type.STRING,
+          description: 'Sous-titre synthétique optionnel.',
+        },
+        customSlug: {
+          type: Type.STRING,
+          description:
+            'Slug souhaité pour le lien public (optionnel, ex. bilan-securite-q2).',
+        },
+        slides: {
+          type: Type.ARRAY,
+          description: 'Liste ordonnée des diapositives / sections.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING, description: 'Titre de la diapositive.' },
+              highlight: {
+                type: Type.STRING,
+                description: 'Message ou chiffre clé mis en avant (optionnel).',
+              },
+              bullets: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: 'Points clés concis et actionnables.',
+              },
+              speakerNotes: {
+                type: Type.STRING,
+                description: 'Notes d’orateur optionnelles.',
+              },
+            },
+            required: ['title', 'bullets'],
+          },
+        },
+      },
+      required: ['title', 'slides'],
+    },
+  },
+  {
+    name: 'create_visual_illustration',
+    description:
+      'Crée un schéma, diagramme ou visuel vectoriel SVG sobre et lisible, partagé via un lien public.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        title: {
+          type: Type.STRING,
+          description: 'Titre du visuel.',
+        },
+        subtitle: {
+          type: Type.STRING,
+          description: 'Légende ou contexte optionnel.',
+        },
+        customSlug: {
+          type: Type.STRING,
+          description: 'Slug souhaité pour le lien public (optionnel).',
+        },
+        svgCode: {
+          type: Type.STRING,
+          description:
+            'Code SVG complet et valide avec xmlns="http://www.w3.org/2000/svg" et viewBox="0 0 960 540", fond #F6F6F3, texte #18181B et accent #0F766E, sans aucun script.',
+        },
+      },
+      required: ['title', 'svgCode'],
+    },
+  },
+  {
+    name: 'list_shared_items',
+    description:
+      'Liste les images, vidéos, visuels et présentations actuellement enregistrés dans l’espace de partage avec leur id, slug et lien public.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {},
+    },
+  },
+  {
+    name: 'update_public_link',
+    description:
+      'Modifie le lien public d’une ressource partagée (nouveau slug, activation/désactivation de l’accès public ou renommage du titre) dès que l’utilisateur le demande.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        target: {
+          type: Type.STRING,
+          description:
+            'Identifiant (id), slug actuel, titre partiel, ou "latest" pour cibler le dernier élément partagé.',
+        },
+        newSlug: {
+          type: Type.STRING,
+          description: 'Nouveau slug personnalisé pour /share/<slug> (optionnel).',
+        },
+        isPublic: {
+          type: Type.BOOLEAN,
+          description:
+            'True pour rendre le lien public accessible, false pour le désactiver (optionnel).',
+        },
+        newTitle: {
+          type: Type.STRING,
+          description: 'Nouveau titre de la ressource (optionnel).',
+        },
+      },
+      required: ['target'],
+    },
+  },
 ];
 
 const liveWebSearchTool: FunctionDeclaration = {
@@ -235,6 +366,8 @@ async function executeSoraTool(
     memoryEnabled: boolean;
     onMemoryMutation: (ev: MemoryMutationEvent) => void;
     onOsintFinding: (finding: OsintFinding) => void;
+    onShareCreated?: (resource: SharedResource) => void;
+    onShareUpdated?: (resource: SharedResource) => void;
   }
 ): Promise<Record<string, unknown>> {
   if (name === 'save_memory') {
@@ -321,6 +454,159 @@ async function executeSoraTool(
       return { error: analysis.error };
     }
     return { ...analysis.result };
+  }
+
+  if (name === 'create_presentation') {
+    const title =
+      typeof args.title === 'string' && args.title.trim()
+        ? args.title.trim()
+        : 'Présentation Sora';
+    const subtitle =
+      typeof args.subtitle === 'string' ? args.subtitle.trim() : undefined;
+    const customSlug =
+      typeof args.customSlug === 'string' ? args.customSlug.trim() : undefined;
+    const slides = Array.isArray(args.slides)
+      ? (args.slides as PresentationSlide[])
+      : [];
+
+    try {
+      const { resource } = await createPresentationShare({
+        title,
+        subtitle,
+        customSlug,
+        slides,
+      });
+      context.onShareCreated?.(resource);
+      return {
+        created: true,
+        id: resource.id,
+        slug: resource.slug,
+        title: resource.title,
+        publicUrl: resource.publicUrl,
+        slideCount: resource.slideCount,
+        downloads: {
+          pdf: `${resource.rawUrl}?format=pdf`,
+          word: `${resource.rawUrl}?format=docx`,
+          powerpoint: `${resource.rawUrl}?format=pptx`,
+        },
+      };
+    } catch (err) {
+      return {
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Erreur lors de la création de la présentation.',
+      };
+    }
+  }
+
+  if (name === 'create_visual_illustration') {
+    const title =
+      typeof args.title === 'string' && args.title.trim()
+        ? args.title.trim()
+        : 'Illustration Sora';
+    const subtitle =
+      typeof args.subtitle === 'string' ? args.subtitle.trim() : undefined;
+    const customSlug =
+      typeof args.customSlug === 'string' ? args.customSlug.trim() : undefined;
+    const svgCode = typeof args.svgCode === 'string' ? args.svgCode.trim() : '';
+
+    if (!svgCode || svgCode.length > 150000) {
+      return { error: 'Code SVG manquant ou trop volumineux.' };
+    }
+
+    try {
+      const resource = createSvgIllustrationShare({
+        title,
+        subtitle,
+        customSlug,
+        svgCode,
+      });
+      context.onShareCreated?.(resource);
+      return {
+        created: true,
+        id: resource.id,
+        slug: resource.slug,
+        title: resource.title,
+        publicUrl: resource.publicUrl,
+        rawUrl: resource.rawUrl,
+      };
+    } catch (err) {
+      return {
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Erreur lors de la création du visuel.',
+      };
+    }
+  }
+
+  if (name === 'list_shared_items') {
+    const items = listShares().slice(0, 30);
+    return {
+      count: items.length,
+      items: items.map((item) => ({
+        id: item.id,
+        slug: item.slug,
+        kind: item.kind,
+        title: item.title,
+        publicUrl: item.publicUrl,
+        isPublic: item.isPublic,
+        formats: item.formats,
+      })),
+    };
+  }
+
+  if (name === 'update_public_link') {
+    const rawTarget = typeof args.target === 'string' ? args.target.trim() : '';
+    const allShares = listShares();
+    let resolvedIdOrSlug = rawTarget;
+
+    if (
+      !rawTarget ||
+      rawTarget.toLowerCase() === 'latest' ||
+      rawTarget.toLowerCase() === 'dernier'
+    ) {
+      if (allShares.length > 0) {
+        resolvedIdOrSlug = allShares[0].id;
+      }
+    } else if (!findShareByIdOrSlug(rawTarget)) {
+      const needle = rawTarget.toLowerCase().replace(/^\/?share\//, '');
+      const byNormalized = findShareByIdOrSlug(needle);
+      if (byNormalized) {
+        resolvedIdOrSlug = byNormalized.resource.id;
+      } else {
+        const fuzzy = allShares.find(
+          (s) =>
+            s.slug.toLowerCase().includes(needle) ||
+            s.title.toLowerCase().includes(needle)
+        );
+        if (fuzzy) {
+          resolvedIdOrSlug = fuzzy.id;
+        }
+      }
+    }
+
+    const updated = updateSharePublicLink({
+      idOrSlug: resolvedIdOrSlug,
+      newSlug: typeof args.newSlug === 'string' ? args.newSlug : undefined,
+      isPublic: typeof args.isPublic === 'boolean' ? args.isPublic : undefined,
+      newTitle: typeof args.newTitle === 'string' ? args.newTitle : undefined,
+    });
+
+    if (!updated.ok) {
+      return { updated: false, error: updated.error };
+    }
+    context.onShareUpdated?.(updated.resource);
+    return {
+      updated: true,
+      previousSlug: updated.previousSlug,
+      id: updated.resource.id,
+      slug: updated.resource.slug,
+      publicUrl: updated.resource.publicUrl,
+      isPublic: updated.resource.isPublic,
+      title: updated.resource.title,
+    };
   }
 
   if (name === 'web_search_osint') {
@@ -418,12 +704,385 @@ function formatErrorMessage(err: unknown): { status: number; message: string } {
   };
 }
 
+const ALLOWED_UPLOAD_MIMES = new Set<string>([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+]);
+
+const uploadMiddleware = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 25 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    if (!ALLOWED_UPLOAD_MIMES.has(file.mimetype)) {
+      cb(
+        new Error(
+          'Format non pris en charge. Utilisez PNG, JPEG, WebP, GIF, MP4, WebM ou MOV.'
+        )
+      );
+      return;
+    }
+    cb(null, true);
+  },
+});
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function renderPublicShareHtml(
+  resource: SharedResource,
+  slides?: PresentationSlide[]
+): string {
+  const safeTitle = escapeHtml(resource.title);
+  const safeSubtitle = resource.subtitle ? escapeHtml(resource.subtitle) : '';
+  const safeSlug = escapeHtml(resource.slug);
+  const safeRawUrl = escapeHtml(resource.rawUrl);
+
+  const kindLabel =
+    resource.kind === 'presentation'
+      ? 'Présentation multi-formats'
+      : resource.kind === 'video'
+      ? 'Vidéo partagée'
+      : resource.kind === 'illustration'
+      ? 'Illustration vectorielle'
+      : 'Image partagée';
+
+  let mediaBlock = '';
+  if (resource.kind === 'video') {
+    mediaBlock = `
+      <div class="media-frame">
+        <video controls playsinline preload="metadata" src="${safeRawUrl}"></video>
+      </div>
+      <div class="actions">
+        <a class="btn primary" href="${safeRawUrl}?download=1">Télécharger la vidéo</a>
+      </div>`;
+  } else if (resource.kind === 'image' || resource.kind === 'illustration') {
+    mediaBlock = `
+      <div class="media-frame">
+        <img src="${safeRawUrl}" alt="${safeTitle}" />
+      </div>
+      <div class="actions">
+        <a class="btn primary" href="${safeRawUrl}?download=1">Télécharger l’image</a>
+      </div>`;
+  } else if (resource.kind === 'presentation') {
+    const slideCards = (slides ?? [])
+      .map(
+        (slide, idx) => `
+        <article class="slide-card">
+          <div class="slide-num">Diapositive ${String(idx + 1).padStart(2, '0')}</div>
+          <h2>${escapeHtml(slide.title)}</h2>
+          ${
+            slide.highlight
+              ? `<p class="slide-highlight">${escapeHtml(slide.highlight)}</p>`
+              : ''
+          }
+          <ul>
+            ${slide.bullets.map((b) => `<li>${escapeHtml(b)}</li>`).join('')}
+          </ul>
+        </article>`
+      )
+      .join('');
+
+    mediaBlock = `
+      <div class="actions">
+        <a class="btn primary" href="${safeRawUrl}?format=pdf">Télécharger en PDF</a>
+        <a class="btn secondary" href="${safeRawUrl}?format=docx">Télécharger en Word (.docx)</a>
+        <a class="btn secondary" href="${safeRawUrl}?format=pptx">Télécharger en PowerPoint (.pptx)</a>
+      </div>
+      <section class="slides-grid">
+        ${slideCards}
+      </section>`;
+  }
+
+  return `<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>${safeTitle} · Sora</title>
+    <style>
+      :root { color-scheme: light; }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #F6F6F3;
+        color: #18181B;
+        line-height: 1.55;
+      }
+      .shell { max-width: 960px; margin: 0 auto; padding: 28px 20px 64px; }
+      .topbar {
+        display: flex; align-items: center; justify-content: space-between;
+        padding-bottom: 18px; border-bottom: 1px solid #E5E4DE; margin-bottom: 28px;
+        gap: 12px; flex-wrap: wrap;
+      }
+      .brand { font-weight: 700; font-size: 18px; color: #18181B; text-decoration: none; }
+      .slug { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #52525B; }
+      .kicker { font-size: 12px; font-weight: 600; color: #0F766E; text-transform: uppercase; letter-spacing: 0.06em; }
+      h1 { margin: 8px 0 0; font-size: clamp(24px, 4vw, 34px); line-height: 1.2; }
+      .subtitle { margin: 10px 0 0; font-size: 16px; color: #52525B; max-width: 680px; }
+      .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+      .btn {
+        display: inline-flex; align-items: center; justify-content: center;
+        min-height: 44px; padding: 10px 18px; border-radius: 10px;
+        font-size: 14px; font-weight: 600; text-decoration: none;
+      }
+      .btn.primary { background: #0F766E; color: #FFFFFF; }
+      .btn.secondary { background: #FFFFFF; color: #18181B; border: 1px solid #DCDCD5; }
+      .media-frame {
+        margin-top: 24px; background: #FFFFFF; border: 1px solid #E5E4DE;
+        border-radius: 16px; padding: 14px; overflow: hidden;
+      }
+      .media-frame img, .media-frame video {
+        display: block; width: 100%; max-height: 70vh; object-fit: contain; border-radius: 10px;
+      }
+      .slides-grid {
+        margin-top: 28px; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: 16px;
+      }
+      .slide-card {
+        background: #FFFFFF; border: 1px solid #E5E4DE; border-radius: 16px; padding: 20px;
+      }
+      .slide-num { font-size: 11px; font-weight: 700; color: #0F766E; text-transform: uppercase; letter-spacing: 0.05em; }
+      .slide-card h2 { margin: 8px 0 12px; font-size: 17px; }
+      .slide-highlight {
+        margin: 0 0 12px; padding: 10px 12px; border-left: 3px solid #0F766E;
+        background: #FAF9F6; font-size: 13px; font-weight: 600; color: #0F766E;
+      }
+      .slide-card ul { margin: 0; padding-left: 18px; color: #3F3F46; font-size: 14px; }
+      .slide-card li + li { margin-top: 6px; }
+    </style>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <a class="brand" href="/">Sora · Espace partagé</a>
+        <span class="slug">/share/${safeSlug}</span>
+      </header>
+      <div class="kicker">${escapeHtml(kindLabel)}</div>
+      <h1>${safeTitle}</h1>
+      ${safeSubtitle ? `<p class="subtitle">${safeSubtitle}</p>` : ''}
+      ${mediaBlock}
+    </main>
+  </body>
+</html>`;
+}
+
+async function buildGeminiAttachmentParts(
+  attachments: ChatAttachment[]
+): Promise<Part[]> {
+  const parts: Part[] = [];
+  for (const att of attachments.slice(0, 4)) {
+    const fileData = readShareFileBuffer(att.shareId);
+    if (!fileData) continue;
+
+    parts.push({
+      text: `[Média partagé par l’utilisateur — id: ${fileData.resource.id}, titre: "${fileData.resource.title}", slug: "${fileData.resource.slug}", lien public: ${fileData.resource.publicUrl}]`,
+    });
+
+    if (fileData.buffer.length <= 15 * 1024 * 1024) {
+      parts.push({
+        inlineData: {
+          mimeType: fileData.mimeType,
+          data: fileData.buffer.toString('base64'),
+        },
+      });
+    } else {
+      const ext = path.extname(fileData.filename) || '.bin';
+      const tmpPath = path.join(
+        os.tmpdir(),
+        `sora-upload-${Date.now()}-${Math.random().toString(36).slice(2, 7)}${ext}`
+      );
+      try {
+        fs.writeFileSync(tmpPath, fileData.buffer);
+        const uploaded = await ai.files.upload({
+          file: tmpPath,
+          config: { mimeType: fileData.mimeType },
+        });
+        let fileInfo = uploaded;
+        for (let attempt = 0; attempt < 15 && fileInfo.state === 'PROCESSING'; attempt++) {
+          await new Promise((r) => setTimeout(r, 1500));
+          if (fileInfo.name) {
+            fileInfo = await ai.files.get({ name: fileInfo.name });
+          }
+        }
+        if (fileInfo.uri) {
+          parts.push({
+            fileData: {
+              fileUri: fileInfo.uri,
+              mimeType: fileData.mimeType,
+            },
+          });
+        }
+      } catch {
+        parts.push({
+          text: `(Note : la vidéo "${fileData.resource.title}" est bien partagée sur ${fileData.resource.publicUrl} mais dépasse la limite de transfert direct vers le modèle.)`,
+        });
+      } finally {
+        try {
+          if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+        } catch {
+          // ignore cleanup errors
+        }
+      }
+    }
+  }
+  return parts;
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '2mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
+  });
+
+  app.post('/api/upload', (req, res) => {
+    uploadMiddleware.single('file')(req, res, (err) => {
+      if (err) {
+        if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+          res
+            .status(413)
+            .json({ error: 'Le fichier dépasse la taille maximale autorisée (25 Mo).' });
+          return;
+        }
+        res.status(400).json({
+          error:
+            err instanceof Error ? err.message : 'Impossible de téléverser ce fichier.',
+        });
+        return;
+      }
+
+      if (!req.file) {
+        res.status(400).json({ error: 'Aucun fichier reçu.' });
+        return;
+      }
+
+      try {
+        const share = createUploadShare({
+          buffer: req.file.buffer,
+          originalName: req.file.originalname || 'media',
+          mimeType: req.file.mimetype,
+          title:
+            typeof req.body?.title === 'string' && req.body.title.trim()
+              ? req.body.title.trim()
+              : undefined,
+          createdBy: 'user',
+        });
+
+        const attachment: ChatAttachment = {
+          id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          shareId: share.id,
+          slug: share.slug,
+          kind: share.kind === 'video' ? 'video' : 'image',
+          title: share.title,
+          mimeType: share.mimeType,
+          publicUrl: share.publicUrl,
+          rawUrl: share.rawUrl,
+        };
+
+        res.status(201).json({ attachment, share });
+      } catch (saveErr) {
+        res.status(500).json({
+          error:
+            saveErr instanceof Error
+              ? saveErr.message
+              : 'Erreur lors de l’enregistrement du média.',
+        });
+      }
+    });
+  });
+
+  app.get('/api/shares', (_req, res) => {
+    res.json({ shares: listShares() });
+  });
+
+  app.patch('/api/shares/:id', (req, res) => {
+    const body = req.body as {
+      slug?: string;
+      isPublic?: boolean;
+      title?: string;
+    };
+    const result = updateSharePublicLink({
+      idOrSlug: req.params.id,
+      newSlug: typeof body?.slug === 'string' ? body.slug : undefined,
+      isPublic: typeof body?.isPublic === 'boolean' ? body.isPublic : undefined,
+      newTitle: typeof body?.title === 'string' ? body.title : undefined,
+    });
+    if (!result.ok) {
+      res.status(404).json({ error: result.error });
+      return;
+    }
+    res.json({ share: result.resource });
+  });
+
+  app.delete('/api/shares/:id', (req, res) => {
+    const deleted = deleteShare(req.params.id);
+    if (!deleted) {
+      res.status(404).json({ error: 'Ressource introuvable.' });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  app.get('/api/shares/:id/file', (req, res) => {
+    const rawFormat = typeof req.query.format === 'string' ? req.query.format : '';
+    const format: PresentationFormat | undefined =
+      rawFormat === 'pdf' || rawFormat === 'docx' || rawFormat === 'pptx'
+        ? rawFormat
+        : undefined;
+
+    const fileData = readShareFileBuffer(req.params.id, format);
+    if (!fileData || !fileData.resource.isPublic) {
+      res.status(404).json({ error: 'Ressource introuvable ou lien public désactivé.' });
+      return;
+    }
+
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', fileData.mimeType);
+
+    if (fileData.mimeType === 'image/svg+xml') {
+      res.setHeader('Content-Security-Policy', 'sandbox');
+    }
+
+    const forceDownload =
+      Boolean(format) || req.query.download === '1';
+    const disposition = forceDownload ? 'attachment' : 'inline';
+    const safeFilename = fileData.filename.replace(/[^a-zA-Z0-9._-]/g, '_');
+    res.setHeader(
+      'Content-Disposition',
+      `${disposition}; filename="${safeFilename}"`
+    );
+    res.send(fileData.buffer);
+  });
+
+  app.get('/share/:slug', (req, res) => {
+    const found = findShareByIdOrSlug(req.params.slug);
+    res.setHeader('Cache-Control', 'no-store');
+    if (!found || !found.resource.isPublic) {
+      res
+        .status(404)
+        .type('html')
+        .send(`<!doctype html><html lang="fr"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Lien indisponible · Sora</title><style>body{font-family:Inter,sans-serif;background:#F6F6F3;color:#18181B;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px;}main{max-width:440px;background:#fff;border:1px solid #E5E4DE;border-radius:16px;padding:28px;text-align:center;}a{color:#0F766E;font-weight:600;text-decoration:none;}</style></head><body><main><h1>Lien public indisponible</h1><p>Ce lien de partage a été désactivé, renommé ou supprimé.</p><p><a href="/">Retourner à Sora</a></p></main></body></html>`);
+      return;
+    }
+
+    res
+      .status(200)
+      .type('html')
+      .send(renderPublicShareHtml(found.resource, found.slides));
   });
 
   app.get('/api/voices', async (_req, res) => {
@@ -478,13 +1137,44 @@ async function startServer() {
       memories,
     });
 
-    const contents: Content[] = rawMessages
-      .slice(-24)
-      .filter((m) => typeof m.text === 'string' && m.text.trim().length > 0)
-      .map((m) => ({
-        role: m.role === 'user' ? 'user' : 'model',
-        parts: [{ text: m.text.trim() }],
-      }));
+    const recentRaw = rawMessages.slice(-24);
+    const contents: Content[] = [];
+    for (let idx = 0; idx < recentRaw.length; idx++) {
+      const m = recentRaw[idx];
+      const text = typeof m.text === 'string' ? m.text.trim() : '';
+      const attachments = Array.isArray(m.attachments) ? m.attachments : [];
+      const shouldAttachMedia =
+        m.role === 'user' &&
+        attachments.length > 0 &&
+        idx >= recentRaw.length - 3;
+
+      const parts: Part[] = [];
+      if (text.length > 0) {
+        parts.push({ text });
+      }
+      if (shouldAttachMedia) {
+        const mediaParts = await buildGeminiAttachmentParts(attachments);
+        parts.push(...mediaParts);
+        if (text.length === 0 && mediaParts.length > 0) {
+          parts.unshift({
+            text: 'Analyse ce média partagé et indique les points essentiels.',
+          });
+        }
+      } else if (attachments.length > 0) {
+        parts.push({
+          text: attachments
+            .map((a) => `[Média joint précédemment : ${a.title} (${a.publicUrl})]`)
+            .join('\n'),
+        });
+      }
+
+      if (parts.length > 0) {
+        contents.push({
+          role: m.role === 'user' ? 'user' : 'model',
+          parts,
+        });
+      }
+    }
 
     if (contents.length === 0) {
       res.status(400).json({ error: 'Le message est vide.' });
@@ -627,6 +1317,8 @@ async function startServer() {
             memoryEnabled,
             onMemoryMutation: (ev) => sendEvent({ type: 'memory', event: ev }),
             onOsintFinding: (finding) => sendEvent({ type: 'osint', finding }),
+            onShareCreated: (resource) => sendEvent({ type: 'share', resource }),
+            onShareUpdated: (resource) => sendEvent({ type: 'shareUpdate', resource }),
           });
           functionResponseParts.push({
             functionResponse: {
@@ -943,6 +1635,10 @@ async function startServer() {
                           safeSend({ type: 'memoryAction', event: ev }),
                         onOsintFinding: (finding) =>
                           safeSend({ type: 'osintFinding', finding }),
+                        onShareCreated: (resource) =>
+                          safeSend({ type: 'shareCreated', resource }),
+                        onShareUpdated: (resource) =>
+                          safeSend({ type: 'shareUpdated', resource }),
                       }
                     );
                     responses.push({

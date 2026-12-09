@@ -9,11 +9,15 @@ import {
   ChevronDown,
   Copy,
   ExternalLink,
+  Film,
+  FolderOpen,
+  Image as ImageIcon,
   Info,
   MessageCircle,
   Mic,
   MicOff,
   PanelRight,
+  Paperclip,
   Plus,
   ShieldCheck,
   Square,
@@ -24,6 +28,7 @@ import {
 import { AboutSoraView } from './components/AboutSoraView';
 import { MemoryPanel } from './components/MemoryPanel';
 import { OsintPanel } from './components/OsintPanel';
+import { SharedResourceCard, SharesPanel } from './components/SharesPanel';
 import { SoraAvatar } from './components/SoraAvatar';
 import { VoiceStage } from './components/VoiceStage';
 import { useSoraLiveAudio } from './hooks/useSoraLiveAudio';
@@ -36,15 +41,17 @@ import { useSoraTts } from './hooks/useSoraTts';
 import {
   CURATED_FEMALE_VOICES,
   MEMORY_CATEGORY_LABELS,
+  type ChatAttachment,
   type ChatMessage,
   type CommunicationMode,
   type GroundingSource,
   type MemoryMutationEvent,
   type OsintFinding,
+  type SharedResource,
   type VoiceOption,
 } from './types/sora';
 
-type ActiveView = 'conversation' | 'memory' | 'osint' | 'about';
+type ActiveView = 'conversation' | 'shares' | 'memory' | 'osint' | 'about';
 
 const STARTER_PROMPTS: Array<{ kicker: string; prompt: string }> = [
   {
@@ -52,16 +59,19 @@ const STARTER_PROMPTS: Array<{ kicker: string; prompt: string }> = [
     prompt: 'Nanga def Sora ? On peut discuter un peu ?',
   },
   {
-    kicker: 'Architecture · Cloud · Tests',
-    prompt: 'Aide-moi à concevoir une architecture logicielle solide avec déploiement cloud et tests automatisés.',
+    kicker: 'Présentations · PDF / Word / PPT',
+    prompt:
+      'Prépare-moi une présentation claire sur notre architecture cloud et envoie-la avec un lien public PDF, Word et PowerPoint.',
   },
   {
     kicker: 'Cybersécurité & OSINT',
-    prompt: 'Quelles bonnes pratiques de cybersécurité appliquer sur une API, ou peux-tu auditer un domaine ?',
+    prompt:
+      'Quelles bonnes pratiques de cybersécurité appliquer sur une API, ou peux-tu auditer un domaine ?',
   },
   {
     kicker: 'Data & API intelligentes',
-    prompt: 'Aide-moi à analyser une série de données ou à intégrer une API intelligente fiable.',
+    prompt:
+      'Aide-moi à analyser une série de données ou à intégrer une API intelligente fiable.',
   },
 ];
 
@@ -73,6 +83,7 @@ const MODE_LABELS: Record<CommunicationMode, string> = {
 
 const VIEW_LABELS: Record<ActiveView, string> = {
   conversation: 'Conversation',
+  shares: 'Partages',
   memory: 'Mémoire',
   osint: 'Vérification OSINT',
   about: 'À propos',
@@ -103,6 +114,10 @@ export default function App() {
   const [soraVoiceEnabled, setSoraVoiceEnabled] = useState(true);
   const [voices, setVoices] = useState<VoiceOption[]>(CURATED_FEMALE_VOICES);
   const [osintFindings, setOsintFindings] = useState<OsintFinding[]>([]);
+  const [shares, setShares] = useState<SharedResource[]>([]);
+  const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
+  const [isUploadingMedia, setIsUploadingMedia] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [quickNote, setQuickNote] = useState('');
   const [showScrollDown, setShowScrollDown] = useState(false);
@@ -125,6 +140,7 @@ export default function App() {
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const scrollAreaRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const chatFileInputRef = useRef<HTMLInputElement | null>(null);
   const liveUserMsgIdRef = useRef<string | null>(null);
   const liveSoraMsgIdRef = useRef<string | null>(null);
   const modeRef = useRef(mode);
@@ -167,6 +183,14 @@ export default function App() {
       .then((data: { voices?: VoiceOption[] } | null) => {
         if (!cancelled && data?.voices && data.voices.length > 0) {
           setVoices(data.voices);
+        }
+      })
+      .catch(() => {});
+    fetch('/api/shares')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { shares?: SharedResource[] } | null) => {
+        if (!cancelled && Array.isArray(data?.shares)) {
+          setShares(data.shares);
         }
       })
       .catch(() => {});
@@ -243,6 +267,44 @@ export default function App() {
     setOsintFindings((prev) => [finding, ...prev]);
   }, []);
 
+  const upsertShare = useCallback((resource: SharedResource) => {
+    setShares((prev) => {
+      const idx = prev.findIndex((s) => s.id === resource.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = resource;
+        return next;
+      }
+      return [resource, ...prev];
+    });
+    setMessages((prev) =>
+      prev.map((m) => {
+        const hasShared = m.sharedResources?.some((s) => s.id === resource.id);
+        const hasAttachment = m.attachments?.some((a) => a.shareId === resource.id);
+        if (!hasShared && !hasAttachment) return m;
+        return {
+          ...m,
+          sharedResources: hasShared
+            ? m.sharedResources?.map((s) => (s.id === resource.id ? resource : s))
+            : m.sharedResources,
+          attachments: hasAttachment
+            ? m.attachments?.map((a) =>
+                a.shareId === resource.id
+                  ? {
+                      ...a,
+                      slug: resource.slug,
+                      title: resource.title,
+                      publicUrl: resource.publicUrl,
+                      rawUrl: resource.rawUrl,
+                    }
+                  : a
+              )
+            : m.attachments,
+        };
+      })
+    );
+  }, []);
+
   const recentHistory = useMemo(
     () =>
       messages
@@ -264,6 +326,8 @@ export default function App() {
     onSoraTranscript: handleLiveSoraTranscript,
     onMemoryMutation: (ev: MemoryMutationEvent) => applyMemoryMutation(ev),
     onOsintFinding: handleOsintFinding,
+    onShareCreated: upsertShare,
+    onShareUpdated: upsertShare,
   });
 
   useEffect(() => {
@@ -306,13 +370,99 @@ export default function App() {
     }
   };
 
+  const uploadFilesToShares = async (
+    files: FileList | File[]
+  ): Promise<ChatAttachment[]> => {
+    const fileArray = Array.from(files).slice(0, 4);
+    if (fileArray.length === 0) return [];
+    setIsUploadingMedia(true);
+    setUploadError(null);
+    const created: ChatAttachment[] = [];
+    try {
+      for (const file of fileArray) {
+        const form = new FormData();
+        form.append('file', file);
+        const res = await fetch('/api/upload', {
+          method: 'POST',
+          body: form,
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          attachment?: ChatAttachment;
+          share?: SharedResource;
+          error?: string;
+        };
+        if (!res.ok || !data.attachment || !data.share) {
+          throw new Error(
+            data.error || `Impossible d’envoyer ${file.name}.`
+          );
+        }
+        upsertShare(data.share);
+        created.push(data.attachment);
+      }
+      return created;
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Erreur lors de l’envoi du média.';
+      setUploadError(msg);
+      setChatError(msg);
+      return created;
+    } finally {
+      setIsUploadingMedia(false);
+    }
+  };
+
+  const handlePickChatMedia = async (files: FileList | File[]) => {
+    const uploaded = await uploadFilesToShares(files);
+    if (uploaded.length > 0) {
+      setPendingAttachments((prev) => [...prev, ...uploaded].slice(0, 4));
+    }
+  };
+
+  const handleUpdateShareLink = async (
+    id: string,
+    patch: { slug?: string; isPublic?: boolean; title?: string }
+  ): Promise<SharedResource | null> => {
+    try {
+      const res = await fetch(`/api/shares/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        share?: SharedResource;
+      };
+      if (!res.ok || !data.share) return null;
+      upsertShare(data.share);
+      return data.share;
+    } catch {
+      return null;
+    }
+  };
+
+  const handleDeleteShare = async (id: string) => {
+    try {
+      const res = await fetch(`/api/shares/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        setShares((prev) => prev.filter((s) => s.id !== id));
+      }
+    } catch {
+      // ignore delete errors
+    }
+  };
+
   const handleSendText = async (overrideText?: string) => {
     const text = (overrideText ?? inputText).trim();
-    if (!text || isSending) return;
+    const attachmentsToSend = overrideText ? [] : pendingAttachments;
+    if ((!text && attachmentsToSend.length === 0) || isSending || isUploadingMedia) {
+      return;
+    }
 
     setChatError(null);
     if (!overrideText) {
       setInputText('');
+      setPendingAttachments([]);
     }
     tts.stop();
 
@@ -322,10 +472,15 @@ export default function App() {
       text,
       timestamp: Date.now(),
       mode,
+      attachments: attachmentsToSend.length > 0 ? attachmentsToSend : undefined,
     };
 
-    // If Live WebSocket is active (e.g., Mode Mixte with active call), route into Live session for seamless audio+text
-    if (mode === 'mixed' && liveAudio.connectionState === 'connected') {
+    // If Live WebSocket is active with text-only prompt, route into Live session for seamless audio+text
+    if (
+      mode === 'mixed' &&
+      liveAudio.connectionState === 'connected' &&
+      attachmentsToSend.length === 0
+    ) {
       setMessages((prev) => [...prev, userMsg]);
       liveAudio.sendLiveText(text);
       return;
@@ -347,6 +502,7 @@ export default function App() {
 
     let fullReply = '';
     const turnFindings: OsintFinding[] = [];
+    const turnSharedResources: SharedResource[] = [];
     let turnSources: GroundingSource[] = [];
 
     try {
@@ -391,6 +547,7 @@ export default function App() {
             sources?: GroundingSource[];
             finding?: OsintFinding;
             event?: MemoryMutationEvent;
+            resource?: SharedResource;
           };
           try {
             evt = JSON.parse(jsonStr);
@@ -412,6 +569,19 @@ export default function App() {
             setOsintFindings((prev) => [evt.finding!, ...prev]);
           } else if (evt.type === 'memory' && evt.event) {
             applyMemoryMutation(evt.event);
+          } else if (
+            (evt.type === 'share' || evt.type === 'shareUpdate') &&
+            evt.resource
+          ) {
+            upsertShare(evt.resource);
+            const existingIdx = turnSharedResources.findIndex(
+              (r) => r.id === evt.resource!.id
+            );
+            if (existingIdx >= 0) {
+              turnSharedResources[existingIdx] = evt.resource;
+            } else {
+              turnSharedResources.push(evt.resource);
+            }
           } else if (evt.type === 'error') {
             throw new Error(evt.message || 'Erreur lors de la génération.');
           }
@@ -426,6 +596,8 @@ export default function App() {
                 text: fullReply || 'Je suis là. Tu voulais ajouter quelque chose ?',
                 sources: turnSources.length > 0 ? turnSources : undefined,
                 osintFindings: turnFindings.length > 0 ? turnFindings : undefined,
+                sharedResources:
+                  turnSharedResources.length > 0 ? turnSharedResources : undefined,
                 isStreaming: false,
               }
             : m
@@ -451,6 +623,7 @@ export default function App() {
     liveUserMsgIdRef.current = null;
     liveSoraMsgIdRef.current = null;
     setMessages([]);
+    setPendingAttachments([]);
     setChatError(null);
     setActiveView('conversation');
   };
@@ -461,6 +634,15 @@ export default function App() {
       setMode('mixed');
     }
     const prompt = `Sora, peux-tu m’expliquer clairement ce que révèle cette analyse pour « ${finding.target} » (${finding.summary}) et quelles précautions éventuelles tu recommandes ?`;
+    void handleSendText(prompt);
+  };
+
+  const handleDiscussShareWithSora = (resource: SharedResource) => {
+    setActiveView('conversation');
+    if (mode === 'voice') {
+      setMode('mixed');
+    }
+    const prompt = `Sora, regardons ensemble « ${resource.title} » (lien actuel : ${resource.publicUrl}). Peux-tu m’aider à l’améliorer ou à ajuster son lien public si besoin ?`;
     void handleSendText(prompt);
   };
 
@@ -540,6 +722,17 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => selectView('shares')}
+              className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                activeView === 'shares'
+                  ? 'text-[#18181B] underline decoration-[#0F766E] decoration-2 underline-offset-8'
+                  : 'text-[#52525B] hover:text-[#18181B]'
+              }`}
+            >
+              Partages{shares.length > 0 ? ` (${shares.length})` : ''}
+            </button>
+            <button
+              type="button"
               onClick={() => selectView('memory')}
               className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 activeView === 'memory'
@@ -601,6 +794,22 @@ export default function App() {
       </header>
 
       {/* Main Views */}
+      {activeView === 'shares' && (
+        <main className="flex-1">
+          <SharesPanel
+            shares={shares}
+            onUploadFiles={async (files) => {
+              await uploadFilesToShares(files);
+            }}
+            isUploading={isUploadingMedia}
+            uploadError={uploadError}
+            onUpdateLink={handleUpdateShareLink}
+            onDeleteShare={handleDeleteShare}
+            onDiscussWithSora={handleDiscussShareWithSora}
+          />
+        </main>
+      )}
+
       {activeView === 'memory' && (
         <main className="flex-1">
           <MemoryPanel
@@ -872,11 +1081,52 @@ export default function App() {
 
                           {msg.role === 'user' ? (
                             <div className="max-w-[88%] sm:max-w-[74%] flex flex-col items-end">
-                              <div className="bg-[#18181B] text-[#FAF9F6] px-4 py-2.5 sm:py-3 rounded-2xl rounded-tr-xs">
-                                <p className="text-[15px] leading-relaxed whitespace-pre-wrap">
-                                  {msg.text}
-                                </p>
-                              </div>
+                              {msg.attachments && msg.attachments.length > 0 && (
+                                <div className="mb-2 flex flex-col gap-2 items-end w-full">
+                                  {msg.attachments.map((att) => (
+                                    <div
+                                      key={att.id}
+                                      className="bg-white border border-[#E6E5DF] rounded-2xl p-2 max-w-sm w-full"
+                                    >
+                                      {att.kind === 'video' ? (
+                                        <video
+                                          controls
+                                          playsInline
+                                          preload="metadata"
+                                          src={att.rawUrl}
+                                          className="w-full max-h-60 rounded-xl bg-[#18181B]"
+                                        />
+                                      ) : (
+                                        <img
+                                          src={att.rawUrl}
+                                          alt={att.title}
+                                          className="w-full max-h-60 object-contain rounded-xl bg-[#FAF9F6]"
+                                        />
+                                      )}
+                                      <div className="mt-1.5 px-1 flex items-center justify-between gap-2 text-[11px] text-[#52525B]">
+                                        <span className="truncate font-medium text-[#18181B]">
+                                          {att.title}
+                                        </span>
+                                        <a
+                                          href={att.publicUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="text-[#0F766E] hover:underline shrink-0 font-mono"
+                                        >
+                                          {att.publicUrl}
+                                        </a>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                              {msg.text && (
+                                <div className="bg-[#18181B] text-[#FAF9F6] px-4 py-2.5 sm:py-3 rounded-2xl rounded-tr-xs">
+                                  <p className="text-[15px] leading-relaxed whitespace-pre-wrap">
+                                    {msg.text}
+                                  </p>
+                                </div>
+                              )}
                               <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[#71717A] px-1">
                                 <span>Vous</span>
                                 <span aria-hidden="true">·</span>
@@ -995,6 +1245,19 @@ export default function App() {
                                 </div>
                               )}
 
+                              {/* Generated Presentations, Visuals & Shared Links inside message */}
+                              {msg.sharedResources && msg.sharedResources.length > 0 && (
+                                <div className="mt-4 pt-3.5 border-t border-[#EFEFE9] space-y-3">
+                                  {msg.sharedResources.map((resItem) => (
+                                    <SharedResourceCard
+                                      key={resItem.id}
+                                      resource={resItem}
+                                      onUpdateLink={handleUpdateShareLink}
+                                    />
+                                  ))}
+                                </div>
+                              )}
+
                               {/* Clickable Grounding Sources */}
                               {msg.sources && msg.sources.length > 0 && (
                                 <div className="mt-3.5 pt-3 border-t border-[#EFEFE9] flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
@@ -1108,13 +1371,75 @@ export default function App() {
                       </p>
                     )}
 
+                    {pendingAttachments.length > 0 && (
+                      <div className="mb-2.5 flex flex-wrap gap-2">
+                        {pendingAttachments.map((att) => (
+                          <div
+                            key={att.id}
+                            className="inline-flex items-center gap-2 bg-white border border-[#DCDCD5] rounded-xl pl-2 pr-1.5 py-1.5 text-xs text-[#18181B] max-w-[240px]"
+                          >
+                            {att.kind === 'video' ? (
+                              <Film className="w-4 h-4 text-[#0F766E] shrink-0" />
+                            ) : (
+                              <ImageIcon className="w-4 h-4 text-[#0F766E] shrink-0" />
+                            )}
+                            <span className="truncate font-medium">{att.title}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPendingAttachments((prev) =>
+                                  prev.filter((p) => p.id !== att.id)
+                                )
+                              }
+                              aria-label="Retirer cette pièce jointe"
+                              className="p-1 text-[#71717A] hover:text-[#B91C1C] rounded-md cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <input
+                      ref={chatFileInputRef}
+                      type="file"
+                      multiple
+                      accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
+                      className="hidden"
+                      onChange={(e) => {
+                        if (e.target.files && e.target.files.length > 0) {
+                          void handlePickChatMedia(e.target.files);
+                          e.target.value = '';
+                        }
+                      }}
+                    />
+
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
                         void handleSendText();
                       }}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                          void handlePickChatMedia(e.dataTransfer.files);
+                        }
+                      }}
                       className="flex items-end gap-1.5 sm:gap-2 bg-white border border-[#DCDCD5] rounded-2xl p-1.5 sm:p-2 focus-within:border-[#0F766E] transition-colors"
                     >
+                      <button
+                        type="button"
+                        disabled={isUploadingMedia || isSending}
+                        onClick={() => chatFileInputRef.current?.click()}
+                        title="Joindre une image ou une vidéo"
+                        aria-label="Joindre une image ou une vidéo"
+                        className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2.5 rounded-xl text-[#52525B] hover:text-[#0F766E] hover:bg-[#F6F6F3] disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
+                      >
+                        <Paperclip className="w-5 h-5 sm:w-4 sm:h-4" />
+                      </button>
+
                       <textarea
                         ref={textareaRef}
                         rows={1}
@@ -1122,11 +1447,13 @@ export default function App() {
                         onChange={(e) => setInputText(e.target.value)}
                         onKeyDown={handleKeyDown}
                         placeholder={
-                          mode === 'mixed'
-                            ? 'Écrivez ou parlez librement à Sora...'
-                            : 'Écrivez votre message à Sora...'
+                          isUploadingMedia
+                            ? 'Envoi du média en cours...'
+                            : mode === 'mixed'
+                            ? 'Écrivez, joignez un média ou parlez à Sora...'
+                            : 'Écrivez, joignez une image/vidéo ou demandez une présentation...'
                         }
-                        className="flex-1 resize-none px-2.5 sm:px-3 py-2 text-base sm:text-[15px] text-[#18181B] placeholder:text-[#71717A] bg-transparent focus:outline-none max-h-36 sm:max-h-40 leading-relaxed"
+                        className="flex-1 resize-none px-1.5 sm:px-2 py-2 text-base sm:text-[15px] text-[#18181B] placeholder:text-[#71717A] bg-transparent focus:outline-none max-h-36 sm:max-h-40 leading-relaxed"
                       />
 
                       {mode === 'text' && (
@@ -1143,7 +1470,11 @@ export default function App() {
 
                       <button
                         type="submit"
-                        disabled={isSending || !inputText.trim()}
+                        disabled={
+                          isSending ||
+                          isUploadingMedia ||
+                          (!inputText.trim() && pendingAttachments.length === 0)
+                        }
                         aria-label="Envoyer"
                         className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2.5 rounded-xl bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-35 transition-colors shrink-0 cursor-pointer"
                       >
@@ -1153,7 +1484,7 @@ export default function App() {
 
                     <div className="mt-1.5 hidden sm:flex items-center justify-between px-1 text-[11px] text-[#71717A]">
                       <span>
-                        Entrée pour envoyer · Maj + Entrée pour revenir à la ligne
+                        Entrée pour envoyer · Glissez une image ou vidéo pour la partager
                       </span>
                       <span>
                         {mode === 'mixed'
@@ -1265,6 +1596,44 @@ export default function App() {
                     )}
                   </div>
 
+                  {shares.length > 0 && (
+                    <div className="pt-5 border-t border-[#EFEFE9]">
+                      <div className="flex items-center justify-between text-xs text-[#71717A] mb-3">
+                        <span className="tabular-nums">
+                          Partages & liens ({shares.length})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setActiveView('shares')}
+                          className="text-[#0F766E] hover:underline font-medium cursor-pointer"
+                        >
+                          Tout voir
+                        </button>
+                      </div>
+                      <ul className="divide-y divide-[#EFEFE9]">
+                        {shares.slice(0, 4).map((s) => (
+                          <li key={s.id} className="py-2.5">
+                            <button
+                              type="button"
+                              onClick={() => setActiveView('shares')}
+                              className="w-full text-left group cursor-pointer"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-medium text-[#18181B] group-hover:text-[#0F766E] truncate transition-colors">
+                                  {s.title}
+                                </span>
+                                <ArrowUpRight className="w-3 h-3 text-[#A1A1AA] group-hover:text-[#0F766E] shrink-0" />
+                              </div>
+                              <div className="mt-0.5 font-mono text-[11px] text-[#52525B] truncate">
+                                {s.publicUrl}
+                              </div>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
                   {osintFindings.length > 0 && (
                     <div className="pt-5 border-t border-[#EFEFE9]">
                       <div className="flex items-center justify-between text-xs text-[#71717A] mb-3">
@@ -1346,6 +1715,12 @@ export default function App() {
                     label: 'Conversation',
                     desc: 'Échanger par écrit ou à l’oral',
                     Icon: MessageCircle,
+                  },
+                  {
+                    id: 'shares' as ActiveView,
+                    label: 'Partages',
+                    desc: `${shares.length} média${shares.length > 1 ? 's' : ''} & présentations`,
+                    Icon: FolderOpen,
                   },
                   {
                     id: 'memory' as ActiveView,
@@ -1519,6 +1894,44 @@ export default function App() {
                   </ul>
                 )}
               </div>
+
+              {shares.length > 0 && (
+                <div className="pt-4 border-t border-[#EFEFE9]">
+                  <div className="flex items-center justify-between text-xs text-[#71717A] mb-2">
+                    <span className="tabular-nums">
+                      Partages & liens ({shares.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => selectView('shares')}
+                      className="min-h-[36px] px-2 text-[#0F766E] font-medium cursor-pointer"
+                    >
+                      Tout voir
+                    </button>
+                  </div>
+                  <ul className="divide-y divide-[#EFEFE9]">
+                    {shares.slice(0, 4).map((s) => (
+                      <li key={s.id} className="py-2.5">
+                        <button
+                          type="button"
+                          onClick={() => selectView('shares')}
+                          className="w-full min-h-[44px] text-left flex items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-[#18181B] truncate">
+                              {s.title}
+                            </div>
+                            <div className="font-mono text-xs text-[#52525B] truncate">
+                              {s.publicUrl}
+                            </div>
+                          </div>
+                          <ArrowUpRight className="w-4 h-4 text-[#A1A1AA] shrink-0" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               {osintFindings.length > 0 && (
                 <div className="pt-4 border-t border-[#EFEFE9]">

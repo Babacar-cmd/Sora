@@ -4,6 +4,7 @@ import type {
   MemoryItem,
   MemoryMutationEvent,
   OsintFinding,
+  SharedResource,
 } from '../types/sora';
 
 export type LiveConnectionState = 'idle' | 'connecting' | 'connected' | 'error';
@@ -20,6 +21,8 @@ interface UseSoraLiveAudioOptions {
   onSoraTranscript: (text: string, isFinal: boolean) => void;
   onMemoryMutation: (ev: MemoryMutationEvent) => void;
   onOsintFinding: (finding: OsintFinding) => void;
+  onShareCreated?: (resource: SharedResource) => void;
+  onShareUpdated?: (resource: SharedResource) => void;
 }
 
 function downsampleBuffer(
@@ -256,6 +259,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           code?: number;
           event?: MemoryMutationEvent;
           finding?: OsintFinding;
+          resource?: SharedResource;
         };
         try {
           msg = JSON.parse(event.data);
@@ -318,6 +322,10 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           callbacksRef.current.onMemoryMutation(msg.event);
         } else if (msg.type === 'osintFinding' && msg.finding) {
           callbacksRef.current.onOsintFinding(msg.finding);
+        } else if (msg.type === 'shareCreated' && msg.resource) {
+          callbacksRef.current.onShareCreated?.(msg.resource);
+        } else if (msg.type === 'shareUpdated' && msg.resource) {
+          callbacksRef.current.onShareUpdated?.(msg.resource);
         } else if (msg.type === 'closed') {
           const detail = msg.reason
             ? `Session vocale interrompue (${msg.reason}).`
