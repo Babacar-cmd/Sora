@@ -711,13 +711,26 @@ async function executeSoraTool(
     const query = typeof args.query === 'string' ? args.query.trim() : '';
     if (!query) return { error: 'Requête vide.' };
     try {
-      const searchRes = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: query,
-        config: {
-          tools: [{ googleSearch: {} }],
-        },
-      });
+      let searchRes;
+      try {
+        searchRes = await ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: query,
+          config: {
+            tools: [{ googleSearch: {} }],
+          },
+        });
+      } catch (firstSearchErr) {
+        if (!isTransientOverloadError(firstSearchErr)) throw firstSearchErr;
+        await waitMs(600);
+        searchRes = await ai.models.generateContent({
+          model: 'gemini-3.1-flash-lite',
+          contents: query,
+          config: {
+            tools: [{ googleSearch: {} }],
+          },
+        });
+      }
       const sources: GroundingSource[] = [];
       const chunks = searchRes.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
       for (const chunk of chunks) {
@@ -752,6 +765,13 @@ async function executeSoraTool(
             'La recherche Google Search en direct n’est pas disponible sur le palier gratuit de cette clé API. Indique-le honnêtement à l’utilisateur sans rien inventer, et propose plutôt une vérification DNS/RDAP directe si c’est un domaine.',
         };
       }
+      if (isTransientOverloadError(err)) {
+        return {
+          unavailable: true,
+          note:
+            'Le service de recherche web est momentanément saturé (erreur 503). Indique-le honnêtement sans inventer de résultat, ou réponds uniquement à partir des références vérifiées déjà disponibles.',
+        };
+      }
       return {
         error: rawMsg || 'Erreur de recherche web.',
       };
@@ -780,16 +800,77 @@ function extractGroundingSources(
   return sources;
 }
 
-function formatErrorMessage(err: unknown): { status: number; message: string } {
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isTransientOverloadError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
-  if (msg.includes('API_KEY_INVALID') || msg.includes('PERMISSION_DENIED') || msg.includes('403')) {
+  return (
+    msg.includes('503') ||
+    msg.includes('UNAVAILABLE') ||
+    msg.includes('Service Unavailable') ||
+    msg.includes('high demand') ||
+    msg.includes('overloaded') ||
+    msg.includes('429') ||
+    msg.includes('RESOURCE_EXHAUSTED')
+  );
+}
+
+function extractReadableErrorText(raw: string): string {
+  let current = raw.trim();
+  for (let i = 0; i < 3; i++) {
+    if (!current.startsWith('{')) break;
+    try {
+      const parsed = JSON.parse(current) as {
+        message?: unknown;
+        error?: { message?: unknown } | string;
+      };
+      if (typeof parsed.error === 'object' && parsed.error && typeof parsed.error.message === 'string') {
+        current = parsed.error.message.trim();
+        continue;
+      }
+      if (typeof parsed.message === 'string') {
+        current = parsed.message.trim();
+        continue;
+      }
+      break;
+    } catch {
+      break;
+    }
+  }
+  return current;
+}
+
+function formatErrorMessage(err: unknown): { status: number; message: string } {
+  const raw = err instanceof Error ? err.message : String(err);
+  const readable = extractReadableErrorText(raw);
+
+  if (
+    raw.includes('API_KEY_INVALID') ||
+    raw.includes('PERMISSION_DENIED') ||
+    raw.includes('403')
+  ) {
     return {
       status: 403,
       message:
         'La clé API Gemini semble absente ou invalide. Vérifiez qu’il s’agit bien d’une clé Google AI Studio (AIza...).',
     };
   }
-  if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429')) {
+  if (
+    raw.includes('503') ||
+    raw.includes('UNAVAILABLE') ||
+    raw.includes('Service Unavailable') ||
+    raw.includes('high demand') ||
+    raw.includes('overloaded')
+  ) {
+    return {
+      status: 503,
+      message:
+        'Les serveurs du modèle connaissent actuellement un pic de charge temporaire (erreur 503). Merci de patienter quelques secondes puis de renvoyer votre message.',
+    };
+  }
+  if (raw.includes('RESOURCE_EXHAUSTED') || raw.includes('429')) {
     return {
       status: 429,
       message:
@@ -798,7 +879,7 @@ function formatErrorMessage(err: unknown): { status: number; message: string } {
   }
   return {
     status: 500,
-    message: msg || 'Une erreur inattendue est survenue côté serveur.',
+    message: readable || 'Une erreur inattendue est survenue côté serveur.',
   };
 }
 
@@ -1305,32 +1386,6 @@ async function startServer() {
 
       while (rounds < 3) {
         rounds += 1;
-        let stream;
-        try {
-          stream = await ai.models.generateContentStream({
-            model: 'gemini-4-hydrogen',
-            contents: loopContents,
-            config: {
-              systemInstruction,
-              tools,
-            },
-          });
-        } catch (primaryErr) {
-          const errStr = primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
-          if (errStr.includes('503') || errStr.includes('429') || errStr.includes('RESOURCE_EXHAUSTED') || errStr.includes('UNAVAILABLE')) {
-            stream = await ai.models.generateContentStream({
-              model: 'gemini-3.1-flash-lite',
-              contents: loopContents,
-              config: {
-                systemInstruction,
-                tools,
-              },
-            });
-          } else {
-            throw primaryErr;
-          }
-        }
-
         const turnParts: Part[] = [];
         const pendingFunctionCalls: Array<{
           id?: string;
@@ -1338,53 +1393,40 @@ async function startServer() {
           args: Record<string, unknown>;
         }> = [];
 
+        const modelAttempts = [
+          { model: 'gemini-4-hydrogen', delayMs: 0 },
+          { model: 'gemini-3.1-flash-lite', delayMs: 500 },
+          { model: 'gemini-4-hydrogen', delayMs: 1100 },
+          { model: 'gemini-3.1-flash-lite', delayMs: 1600 },
+        ];
+
         let streamSucceeded = false;
-        try {
-          for await (const chunk of stream) {
-            const textDelta = chunk.text;
-            if (textDelta) {
-              sendEvent({ type: 'delta', text: textDelta });
-            }
+        let lastErr: unknown = null;
 
-            const candidate = chunk.candidates?.[0];
-            const parts = candidate?.content?.parts ?? [];
-            for (const part of parts) {
-              turnParts.push(part);
-              if (part.functionCall?.name) {
-                pendingFunctionCalls.push({
-                  id: part.functionCall.id,
-                  name: part.functionCall.name,
-                  args: (part.functionCall.args as Record<string, unknown>) ?? {},
-                });
-              }
-            }
-
-            const chunkSources = extractGroundingSources(
-              candidate?.groundingMetadata?.groundingChunks
-            );
-            for (const src of chunkSources) {
-              if (!allSources.some((s) => s.uri === src.uri)) {
-                allSources.push(src);
-              }
-            }
+        for (const attempt of modelAttempts) {
+          if (attempt.delayMs > 0) {
+            await waitMs(attempt.delayMs);
           }
-          streamSucceeded = true;
-        } catch (streamErr) {
-          const errStr = streamErr instanceof Error ? streamErr.message : String(streamErr);
-          if (turnParts.length === 0 && (errStr.includes('503') || errStr.includes('429') || errStr.includes('RESOURCE_EXHAUSTED') || errStr.includes('UNAVAILABLE'))) {
-            const fallbackStream = await ai.models.generateContentStream({
-              model: 'gemini-3.1-flash-lite',
+
+          turnParts.length = 0;
+          pendingFunctionCalls.length = 0;
+
+          try {
+            const stream = await ai.models.generateContentStream({
+              model: attempt.model,
               contents: loopContents,
               config: {
                 systemInstruction,
                 tools,
               },
             });
-            for await (const chunk of fallbackStream) {
+
+            for await (const chunk of stream) {
               const textDelta = chunk.text;
               if (textDelta) {
                 sendEvent({ type: 'delta', text: textDelta });
               }
+
               const candidate = chunk.candidates?.[0];
               const parts = candidate?.content?.parts ?? [];
               for (const part of parts) {
@@ -1397,12 +1439,30 @@ async function startServer() {
                   });
                 }
               }
+
+              const chunkSources = extractGroundingSources(
+                candidate?.groundingMetadata?.groundingChunks
+              );
+              for (const src of chunkSources) {
+                if (!allSources.some((s) => s.uri === src.uri)) {
+                  allSources.push(src);
+                }
+              }
             }
+
             streamSucceeded = true;
+            break;
+          } catch (err) {
+            lastErr = err;
+            if (turnParts.length === 0 && isTransientOverloadError(err)) {
+              continue;
+            }
+            throw err;
           }
-          if (!streamSucceeded) {
-            throw streamErr;
-          }
+        }
+
+        if (!streamSucceeded) {
+          throw lastErr;
         }
 
         if (pendingFunctionCalls.length === 0) {
