@@ -112,13 +112,11 @@ export function VoiceStage({
             </span>
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52525B]">
               <span
-                className={`w-2 h-2 rounded-full ${
+                className={`w-1.5 h-1.5 rounded-full ${
                   isConnected
-                    ? isSoraSpeaking
-                      ? 'bg-[#0F766E] animate-pulse'
-                      : 'bg-[#0F766E]'
+                    ? 'bg-[#0F766E]'
                     : isConnecting
-                    ? 'bg-amber-500 animate-pulse'
+                    ? 'bg-amber-500'
                     : 'bg-[#A1A1AA]'
                 }`}
               />
@@ -357,7 +355,7 @@ export function VoiceStage({
   return (
     <section
       aria-label="Espace vocal avec Sora"
-      className="bg-white border border-[#E6E5DF] rounded-2xl transition-colors p-4 sm:p-5"
+      className="bg-white border border-[#E6E5DF] rounded-2xl shadow-[0_2px_10px_rgba(24,24,27,0.03)] transition-colors p-4 sm:p-5"
     >
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
         <div className="flex items-start sm:items-center gap-3.5 sm:gap-5 min-w-0">

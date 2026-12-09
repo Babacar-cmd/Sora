@@ -11,14 +11,19 @@ import {
   ExternalLink,
   Film,
   FolderOpen,
+  Globe,
   Image as ImageIcon,
   Info,
+  Layers,
   MessageCircle,
   Mic,
   MicOff,
   PanelRight,
   Paperclip,
+  Phone,
   Plus,
+  Presentation,
+  Scale,
   ShieldCheck,
   Square,
   Volume2,
@@ -53,25 +58,35 @@ import {
 
 type ActiveView = 'conversation' | 'shares' | 'memory' | 'osint' | 'about';
 
-const STARTER_PROMPTS: Array<{ kicker: string; prompt: string }> = [
+type StarterIcon = 'chat' | 'presentation' | 'layers' | 'scale';
+
+const STARTER_PROMPTS: Array<{
+  kicker: string;
+  prompt: string;
+  icon: StarterIcon;
+}> = [
   {
     kicker: 'Conversation · Wolof',
     prompt: 'Nanga def Sora ? On peut discuter un peu ?',
+    icon: 'chat',
   },
   {
     kicker: 'Présentations · PDF / Word / PPT',
     prompt:
       'Prépare-moi une présentation claire sur notre architecture cloud et envoie-la avec un lien public PDF, Word et PowerPoint.',
+    icon: 'presentation',
   },
   {
     kicker: 'Comparatif systèmes & Stack',
     prompt:
       'Compare les différents systèmes, architectures et technologies pour concevoir et déployer une plateforme web ou mobile solide.',
+    icon: 'layers',
   },
   {
     kicker: 'Droit sénégalais · Sécurité · Data',
     prompt:
       'Analyse un point de droit sénégalais (Code du travail, COCC, OHADA, CDP), sécurise une API ou explore des données chiffrées.',
+    icon: 'scale',
   },
 ];
 
@@ -121,6 +136,7 @@ export default function App() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [quickNote, setQuickNote] = useState('');
   const [showScrollDown, setShowScrollDown] = useState(false);
+  const [isDraggingMedia, setIsDraggingMedia] = useState(false);
 
   const {
     memoryEnabled,
@@ -757,8 +773,8 @@ export default function App() {
 
   return (
     <div className="min-h-dvh flex flex-col bg-[#F6F6F3] text-[#18181B]">
-      {/* Top Bar Contract: Zone 1 (Wordmark) — Zone 2 (4 single-line links / mobile sheet trigger) — Zone 3 (1 primary action) */}
-      <header className="sticky top-0 z-30 bg-[#F6F6F3]/95 backdrop-blur-xs border-b border-[#E5E4DE]">
+      {/* Top Bar Contract: Zone 1 (Wordmark) — Zone 2 (single-line links / mobile sheet trigger) — Zone 3 (1 primary action) */}
+      <header className="sticky top-0 z-30 bg-[#F6F6F3]/90 backdrop-blur-md border-b border-[#E5E4DE]">
         <div className="max-w-[1440px] mx-auto px-4 md:px-6 h-14 md:h-16 flex items-center justify-between gap-4 md:gap-8">
           <button
             type="button"
@@ -909,16 +925,16 @@ export default function App() {
 
       {activeView === 'conversation' && (
         <main className="flex-1 flex flex-col max-w-[1440px] w-full mx-auto h-[calc(100dvh-3.5rem)] md:h-[calc(100dvh-4rem)] overflow-hidden">
-          {/* Workspace Mode & Audio Controls Toolbar (pinned on desktop, ultra-compact 1-row on mobile) */}
-          <div className="px-3.5 sm:px-6 py-2 sm:py-3 border-b border-[#E5E4DE] flex items-center justify-between gap-2 sm:gap-4 bg-[#F6F6F3] shrink-0">
+          {/* Workspace Mode & Audio Controls Toolbar (pinned on desktop, compact 1-row on mobile) */}
+          <div className="px-3.5 sm:px-6 py-2 sm:py-2.5 border-b border-[#E5E4DE]/90 flex items-center justify-between gap-2 sm:gap-4 bg-[#F6F6F3]/80 shrink-0">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="flex items-center gap-0.5 sm:gap-1 p-1 bg-[#EAEAE3] rounded-xl">
+              <div className="flex items-center gap-0.5 sm:gap-1 p-1 bg-[#EAE9E1] border border-[#E2E0D6]/70 rounded-xl">
                 <button
                   type="button"
                   onClick={() => handleModeChange('text')}
-                  className={`min-h-[36px] sm:min-h-0 px-2.5 sm:px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`min-h-[36px] sm:min-h-0 px-3 sm:px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                     mode === 'text'
-                      ? 'bg-white text-[#18181B] shadow-xs'
+                      ? 'bg-white text-[#18181B] shadow-[0_1px_2px_rgba(24,24,27,0.06)]'
                       : 'text-[#52525B] hover:text-[#18181B]'
                   }`}
                 >
@@ -927,9 +943,9 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => handleModeChange('voice')}
-                  className={`min-h-[36px] sm:min-h-0 px-2.5 sm:px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`min-h-[36px] sm:min-h-0 px-3 sm:px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                     mode === 'voice'
-                      ? 'bg-white text-[#18181B] shadow-xs'
+                      ? 'bg-white text-[#18181B] shadow-[0_1px_2px_rgba(24,24,27,0.06)]'
                       : 'text-[#52525B] hover:text-[#18181B]'
                   }`}
                 >
@@ -938,9 +954,9 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => handleModeChange('mixed')}
-                  className={`min-h-[36px] sm:min-h-0 px-2.5 sm:px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`min-h-[36px] sm:min-h-0 px-3 sm:px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                     mode === 'mixed'
-                      ? 'bg-white text-[#18181B] shadow-xs'
+                      ? 'bg-white text-[#18181B] shadow-[0_1px_2px_rgba(24,24,27,0.06)]'
                       : 'text-[#52525B] hover:text-[#18181B]'
                   }`}
                 >
@@ -1083,67 +1099,123 @@ export default function App() {
                   )}
 
                   {messages.length === 0 ? (
-                    <div className="py-6 sm:py-10">
-                      <div className="flex flex-col sm:flex-row sm:items-center gap-6 pb-8 border-b border-[#E5E4DE]">
-                        <SoraAvatar size="xl" />
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2 text-xs text-[#71717A]">
-                            <span className="font-medium text-[#0F766E]">
-                              Conseillère analytique & technique
-                            </span>
-                            <span aria-hidden="true">·</span>
-                            <span>Français</span>
-                            <span aria-hidden="true">·</span>
-                            <span>Wolof</span>
-                            <span aria-hidden="true">·</span>
-                            <span>Anglais</span>
+                    <div className="py-4 sm:py-8 sora-msg-enter">
+                      {/* Editorial Welcome Studio with Sora's Official Portrait */}
+                      <div className="relative overflow-hidden rounded-3xl bg-white border border-[#E6E5DF] shadow-[0_6px_28px_rgba(24,24,27,0.04)] p-5 sm:p-7 md:p-8">
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-6 sm:gap-8">
+                          <div className="relative w-36 sm:w-44 md:w-48 aspect-[4/4.3] rounded-2xl overflow-hidden bg-gradient-to-b from-[#F1EFE7] via-[#E8E5DA] to-[#DCD8CB] border border-[#E2DFD4] shrink-0 mx-auto sm:mx-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)]">
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-x-4 top-4 h-24 rounded-full bg-[#0F766E]/10 blur-2xl"
+                            />
+                            <img
+                              src="/sora-avatar.png"
+                              alt="Portrait officiel de Sora"
+                              referrerPolicy="no-referrer"
+                              className="relative z-10 w-full h-full object-contain object-bottom pt-2 select-none drop-shadow-[0_8px_16px_rgba(24,24,27,0.1)]"
+                            />
                           </div>
-                          <h1 className="mt-2 text-2xl sm:text-3xl font-semibold tracking-tight text-[#18181B]">
-                            Bonjour, je suis Sora.
-                          </h1>
-                          <p className="mt-2 text-[15px] text-[#52525B] leading-relaxed max-w-xl">
-                            Échangez avec moi par écrit ou de vive voix pour analyser vos projets, comparer des architectures et technologies, produire vos présentations ou conduire des vérifications numériques responsables.
-                          </p>
+
+                          <div className="min-w-0 flex-1 text-center sm:text-left">
+                            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-xs text-[#71717A]">
+                              <span className="font-semibold text-[#0F766E]">
+                                Conseillère analytique &amp; technique
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span>Français</span>
+                              <span aria-hidden="true">·</span>
+                              <span>Wolof</span>
+                              <span aria-hidden="true">·</span>
+                              <span>Anglais</span>
+                            </div>
+
+                            <h1 className="mt-2.5 text-[clamp(1.65rem,3vw,2.2rem)] font-semibold tracking-tight leading-[1.14] text-[#18181B]">
+                              Bonjour, je suis Sora.
+                            </h1>
+
+                            <p className="mt-3 text-[15px] text-[#52525B] leading-relaxed max-w-xl">
+                              Échangez avec moi par écrit ou de vive voix pour analyser vos projets, comparer des architectures, consulter le droit sénégalais, rechercher sur le web ou produire vos présentations.
+                            </p>
+
+                            <div className="mt-5 flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
+                              <button
+                                type="button"
+                                onClick={() => handleModeChange('voice')}
+                                className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-[#0F766E] text-white hover:bg-[#115E59] transition-colors whitespace-nowrap shrink-0 shadow-[0_2px_8px_rgba(15,118,110,0.18)] cursor-pointer"
+                              >
+                                <Phone className="w-3.5 h-3.5 shrink-0" />
+                                <span>Démarrer en mode vocal</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => chatFileInputRef.current?.click()}
+                                className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-xl bg-[#FAF9F6] text-[#18181B] border border-[#DCDCD5] hover:border-[#0F766E]/45 hover:bg-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                              >
+                                <Paperclip className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
+                                <span>Joindre un média</span>
+                              </button>
+                            </div>
+                          </div>
                         </div>
                       </div>
 
                       <div className="mt-7">
-                        <p className="text-xs font-medium text-[#71717A] mb-3">
-                          Quelques pistes pour commencer
-                        </p>
+                        <div className="flex items-center justify-between mb-3 px-0.5">
+                          <p className="text-xs font-medium text-[#71717A]">
+                            Quelques pistes pour commencer
+                          </p>
+                          <span className="hidden sm:inline text-[11px] text-[#71717A]">
+                            Cliquez sur un thème pour lancer la discussion
+                          </span>
+                        </div>
+
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                          {STARTER_PROMPTS.map((item) => (
-                            <button
-                              key={item.prompt}
-                              type="button"
-                              onClick={() => {
-                                if (mode === 'voice') {
-                                  setMode('mixed');
-                                }
-                                void handleSendText(item.prompt);
-                              }}
-                              className="group text-left p-4 bg-white border border-[#E6E5DF] rounded-xl hover:border-[#0F766E]/60 hover:bg-[#FAF9F6] transition-colors cursor-pointer flex flex-col justify-between gap-3"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-medium text-[#0F766E]">
-                                  {item.kicker}
-                                </span>
-                                <ArrowUpRight className="w-3.5 h-3.5 text-[#A1A1AA] group-hover:text-[#0F766E] transition-colors shrink-0" />
-                              </div>
-                              <p className="text-sm text-[#18181B] leading-relaxed">
-                                {item.prompt}
-                              </p>
-                            </button>
-                          ))}
+                          {STARTER_PROMPTS.map((item) => {
+                            const IconComp =
+                              item.icon === 'presentation'
+                                ? Presentation
+                                : item.icon === 'layers'
+                                ? Layers
+                                : item.icon === 'scale'
+                                ? Scale
+                                : MessageCircle;
+                            return (
+                              <button
+                                key={item.prompt}
+                                type="button"
+                                onClick={() => {
+                                  if (mode === 'voice') {
+                                    setMode('mixed');
+                                  }
+                                  void handleSendText(item.prompt);
+                                }}
+                                className="group text-left p-4 sm:p-5 bg-white border border-[#E6E5DF] rounded-2xl hover:border-[#0F766E]/50 hover:shadow-[0_8px_22px_rgba(24,24,27,0.05)] hover:-translate-y-0.5 transition-all duration-200 cursor-pointer flex flex-col justify-between gap-3.5"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#0F766E]">
+                                    <span className="w-7 h-7 rounded-lg bg-[#F3F7F5] text-[#0F766E] inline-flex items-center justify-center shrink-0">
+                                      <IconComp className="w-3.5 h-3.5" />
+                                    </span>
+                                    <span>{item.kicker}</span>
+                                  </span>
+                                  <ArrowUpRight className="w-4 h-4 text-[#A1A1AA] group-hover:text-[#0F766E] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
+                                </div>
+                                <p className="text-[13.5px] sm:text-sm text-[#27272A] leading-relaxed">
+                                  {item.prompt}
+                                </p>
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
                     </div>
                   ) : (
-                    <div className="space-y-6 pb-2">
+                    <div className="space-y-6 pb-3">
                       {messages.map((msg) => (
                         <article
                           key={msg.id}
-                          className={`flex gap-3.5 ${
+                          className={`sora-msg-enter flex gap-3 sm:gap-3.5 ${
                             msg.role === 'user' ? 'justify-end' : 'justify-start items-start'
                           }`}
                         >
@@ -1160,7 +1232,7 @@ export default function App() {
                                   {msg.attachments.map((att) => (
                                     <div
                                       key={att.id}
-                                      className="bg-white border border-[#E6E5DF] rounded-2xl p-2 max-w-sm w-full"
+                                      className="bg-white border border-[#E6E5DF] shadow-[0_2px_8px_rgba(24,24,27,0.04)] rounded-2xl p-2 max-w-sm w-full"
                                     >
                                       {att.kind === 'video' ? (
                                         <video
@@ -1195,7 +1267,7 @@ export default function App() {
                                 </div>
                               )}
                               {msg.text && (
-                                <div className="bg-[#18181B] text-[#FAF9F6] px-4 py-2.5 sm:py-3 rounded-2xl rounded-tr-xs">
+                                <div className="bg-[#1C1C20] text-[#FAF9F6] shadow-[0_2px_10px_rgba(24,24,27,0.08)] px-4 sm:px-4.5 py-2.5 sm:py-3 rounded-2xl rounded-tr-xs">
                                   <p className="text-[15px] leading-relaxed whitespace-pre-wrap">
                                     {msg.text}
                                   </p>
@@ -1219,8 +1291,8 @@ export default function App() {
                               </div>
                             </div>
                           ) : (
-                            <div className="flex-1 min-w-0 max-w-[94%] sm:max-w-[85%] bg-white border border-[#E6E5DF] rounded-2xl rounded-tl-xs px-4 py-3.5 sm:px-5 sm:py-4">
-                              <div className="flex items-center gap-2 text-xs text-[#71717A] mb-2">
+                            <div className="flex-1 min-w-0 max-w-[94%] sm:max-w-[86%] bg-white border border-[#E6E5DF] shadow-[0_2px_10px_rgba(24,24,27,0.03)] rounded-2xl rounded-tl-xs px-4 py-3.5 sm:px-6 sm:py-4.5">
+                              <div className="flex items-center gap-2 text-xs text-[#71717A] pb-2 mb-2.5 border-b border-[#F3F2EC]">
                                 <span className="font-semibold text-[#18181B]">
                                   Sora
                                 </span>
@@ -1241,7 +1313,7 @@ export default function App() {
                                 )}
                               </div>
 
-                              <div className="sora-prose text-[15px] text-[#18181B] leading-[1.65]">
+                              <div className="sora-prose text-[15px] text-[#18181B] leading-[1.7]">
                                 {msg.text ? (
                                   <Markdown
                                     components={{
@@ -1288,7 +1360,7 @@ export default function App() {
                                   {msg.osintFindings.map((finding) => (
                                     <div
                                       key={finding.id}
-                                      className="p-3.5 bg-[#FAF9F6] rounded-xl"
+                                      className="p-3.5 bg-[#FAF9F6] border border-[#EAE9E2] rounded-xl"
                                     >
                                       <div className="flex items-center gap-2 text-xs font-medium text-[#0F766E]">
                                         <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
@@ -1334,11 +1406,11 @@ export default function App() {
 
                               {/* Clickable Grounding Sources */}
                               {msg.sources && msg.sources.length > 0 && (
-                                <div className="mt-3.5 pt-3 border-t border-[#EFEFE9] space-y-1.5 text-xs">
+                                <div className="mt-4 pt-3.5 border-t border-[#EFEFE9] space-y-2 text-xs">
                                   <p className="text-[11px] font-medium text-[#71717A]">
                                     Sources vérifiées :
                                   </p>
-                                  <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                                  <div className="flex flex-wrap gap-2">
                                     {msg.sources
                                       .filter((s) => isSafeHttpUrl(s.uri))
                                       .map((src) => (
@@ -1347,12 +1419,13 @@ export default function App() {
                                           href={src.uri}
                                           target="_blank"
                                           rel="noopener noreferrer"
-                                          className="inline-flex items-center gap-1 text-[#0F766E] hover:underline"
+                                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FAF9F6] border border-[#E6E5DF] hover:border-[#0F766E]/45 hover:bg-[#F3F8F6] text-[#18181B] hover:text-[#0F766E] transition-colors"
                                         >
-                                          <span className="truncate max-w-[240px]">
+                                          <Globe className="w-3 h-3 text-[#0F766E] shrink-0" />
+                                          <span className="truncate max-w-[230px] font-medium">
                                             {src.title}
                                           </span>
-                                          <ExternalLink className="w-3 h-3 shrink-0" />
+                                          <ExternalLink className="w-3 h-3 text-[#71717A] shrink-0" />
                                         </a>
                                       ))}
                                   </div>
@@ -1361,7 +1434,7 @@ export default function App() {
 
                               {/* Message Actions (Listen / Copy) */}
                               {!msg.isStreaming && msg.text && (
-                                <div className="mt-3 pt-2.5 border-t border-[#F4F4F0] flex flex-wrap items-center gap-4">
+                                <div className="mt-3.5 pt-2.5 border-t border-[#F4F4F0] flex flex-wrap items-center gap-4">
                                   {!msg.isTranscript && (
                                     <>
                                       {tts.isSpeakingId === msg.id ? (
@@ -1432,7 +1505,7 @@ export default function App() {
                     onClick={() =>
                       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
                     }
-                    className="pointer-events-auto min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-4 py-2 sm:py-1.5 text-xs font-medium bg-white border border-[#DCDCD5] text-[#18181B] rounded-full shadow-sm hover:bg-[#FAF9F6] transition-colors cursor-pointer"
+                    className="pointer-events-auto min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-4 py-2 sm:py-1.5 text-xs font-medium bg-white/95 backdrop-blur-md border border-[#DCDCD5] text-[#18181B] rounded-full shadow-[0_6px_18px_rgba(24,24,27,0.1)] hover:bg-[#FAF9F6] transition-all cursor-pointer"
                   >
                     <ArrowDown className="w-3.5 h-3.5 text-[#0F766E]" />
                     <span>Aller aux derniers messages</span>
@@ -1442,7 +1515,7 @@ export default function App() {
 
               {/* Composer (Shown in Écrit & Mixte modes) */}
               {mode !== 'voice' && (
-                <div className="px-3.5 sm:px-8 pt-2.5 pb-safe sm:py-4 border-t border-[#E5E4DE] bg-[#F6F6F3] shrink-0">
+                <div className="px-3.5 sm:px-8 pt-2 pb-safe sm:py-4 bg-gradient-to-t from-[#F6F6F3] via-[#F6F6F3] to-[#F6F6F3]/85 border-t border-[#E5E4DE]/70 shrink-0">
                   <div className="max-w-3xl mx-auto">
                     {chatError && (
                       <p className="mb-2 text-xs text-[#B91C1C]" role="alert">
@@ -1455,12 +1528,22 @@ export default function App() {
                         {pendingAttachments.map((att) => (
                           <div
                             key={att.id}
-                            className="inline-flex items-center gap-2 bg-white border border-[#DCDCD5] rounded-xl pl-2 pr-1.5 py-1.5 text-xs text-[#18181B] max-w-[240px]"
+                            className="inline-flex items-center gap-2 bg-white border border-[#DCDCD5] shadow-xs rounded-xl pl-1.5 pr-1.5 py-1.5 text-xs text-[#18181B] max-w-[260px]"
                           >
                             {att.kind === 'video' ? (
-                              <Film className="w-4 h-4 text-[#0F766E] shrink-0" />
+                              <span className="w-8 h-8 rounded-lg bg-[#F3F7F5] text-[#0F766E] flex items-center justify-center shrink-0">
+                                <Film className="w-4 h-4" />
+                              </span>
+                            ) : att.rawUrl ? (
+                              <img
+                                src={att.rawUrl}
+                                alt={att.title}
+                                className="w-8 h-8 rounded-lg object-cover bg-[#FAF9F6] shrink-0"
+                              />
                             ) : (
-                              <ImageIcon className="w-4 h-4 text-[#0F766E] shrink-0" />
+                              <span className="w-8 h-8 rounded-lg bg-[#F3F7F5] text-[#0F766E] flex items-center justify-center shrink-0">
+                                <ImageIcon className="w-4 h-4" />
+                              </span>
                             )}
                             <span className="truncate font-medium">{att.title}</span>
                             <button
@@ -1471,7 +1554,7 @@ export default function App() {
                                 )
                               }
                               aria-label="Retirer cette pièce jointe"
-                              className="p-1 text-[#71717A] hover:text-[#B91C1C] rounded-md cursor-pointer"
+                              className="p-1 text-[#71717A] hover:text-[#B91C1C] rounded-md cursor-pointer shrink-0"
                             >
                               <X className="w-3.5 h-3.5" />
                             </button>
@@ -1499,14 +1582,26 @@ export default function App() {
                         e.preventDefault();
                         void handleSendText();
                       }}
-                      onDragOver={(e) => e.preventDefault()}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setIsDraggingMedia(true);
+                      }}
+                      onDragLeave={(e) => {
+                        e.preventDefault();
+                        setIsDraggingMedia(false);
+                      }}
                       onDrop={(e) => {
                         e.preventDefault();
+                        setIsDraggingMedia(false);
                         if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
                           void handlePickChatMedia(e.dataTransfer.files);
                         }
                       }}
-                      className="flex items-end gap-1.5 sm:gap-2 bg-white border border-[#DCDCD5] rounded-2xl p-1.5 sm:p-2 focus-within:border-[#0F766E] transition-colors"
+                      className={`flex items-end gap-1.5 sm:gap-2 rounded-2xl p-1.5 sm:p-2 transition-all duration-200 ${
+                        isDraggingMedia
+                          ? 'bg-[#F3F8F6] border border-[#0F766E] shadow-[0_6px_24px_rgba(15,118,110,0.12)]'
+                          : 'bg-white border border-[#DCDCD5] shadow-[0_4px_20px_rgba(24,24,27,0.05)] focus-within:border-[#0F766E] focus-within:shadow-[0_6px_24px_rgba(15,118,110,0.09)]'
+                      }`}
                     >
                       <button
                         type="button"
@@ -1514,7 +1609,7 @@ export default function App() {
                         onClick={() => chatFileInputRef.current?.click()}
                         title="Joindre une image ou une vidéo"
                         aria-label="Joindre une image ou une vidéo"
-                        className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2.5 rounded-xl text-[#52525B] hover:text-[#0F766E] hover:bg-[#F6F6F3] disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
+                        className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2.5 rounded-xl text-[#52525B] hover:text-[#0F766E] hover:bg-[#F3F7F5] disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
                       >
                         <Paperclip className="w-5 h-5 sm:w-4 sm:h-4" />
                       </button>
@@ -1526,7 +1621,9 @@ export default function App() {
                         onChange={(e) => setInputText(e.target.value)}
                         onKeyDown={handleKeyDown}
                         placeholder={
-                          isUploadingMedia
+                          isDraggingMedia
+                            ? 'Déposez votre image ou vidéo ici...'
+                            : isUploadingMedia
                             ? 'Envoi du média en cours...'
                             : mode === 'mixed'
                             ? 'Écrivez, joignez un média ou parlez à Sora...'
@@ -1541,7 +1638,7 @@ export default function App() {
                           onClick={handleToggleMic}
                           title="Passer en mode Mixte et activer le micro"
                           aria-label="Activer le micro en mode Mixte"
-                          className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2.5 rounded-xl text-[#52525B] hover:text-[#0F766E] hover:bg-[#F6F6F3] transition-colors shrink-0 cursor-pointer"
+                          className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2.5 rounded-xl text-[#52525B] hover:text-[#0F766E] hover:bg-[#F3F7F5] transition-colors shrink-0 cursor-pointer"
                         >
                           <Mic className="w-5 h-5 sm:w-4 sm:h-4" />
                         </button>
@@ -1555,7 +1652,7 @@ export default function App() {
                           (!inputText.trim() && pendingAttachments.length === 0)
                         }
                         aria-label="Envoyer"
-                        className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2.5 rounded-xl bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-35 transition-colors shrink-0 cursor-pointer"
+                        className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2.5 rounded-xl bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-35 transition-colors shadow-[0_2px_6px_rgba(15,118,110,0.2)] shrink-0 cursor-pointer"
                       >
                         <ArrowUp className="w-5 h-5 sm:w-4 sm:h-4" />
                       </button>
@@ -1578,7 +1675,7 @@ export default function App() {
 
             {/* Contextual Right Panel (Desktop) */}
             {showSidePanel && (
-              <aside className="hidden lg:flex w-80 xl:w-96 border-l border-[#E5E4DE] bg-white flex-col shrink-0 min-h-0">
+              <aside className="hidden lg:flex w-80 xl:w-96 border-l border-[#E5E4DE] bg-[#FCFBF8] flex-col shrink-0 min-h-0">
                 <div className="px-5 py-4 border-b border-[#EFEFE9] flex items-center justify-between text-xs text-[#52525B]">
                   <div>
                     <span className="text-[#71717A]">Session</span>
@@ -1627,7 +1724,7 @@ export default function App() {
                       value={quickNote}
                       onChange={(e) => setQuickNote(e.target.value)}
                       placeholder="Ajouter un repère rapide..."
-                      className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-[#F6F6F3] border border-[#DCDCD5] rounded-lg text-[#18181B] placeholder:text-[#71717A] focus:outline-none focus:border-[#0F766E]"
+                      className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white border border-[#DCDCD5] rounded-lg text-[#18181B] placeholder:text-[#71717A] focus:outline-none focus:border-[#0F766E]"
                     />
                     <button
                       type="submit"

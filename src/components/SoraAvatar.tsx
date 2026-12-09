@@ -58,7 +58,7 @@ export function SoraAvatar({
           alt="Photo de profil officielle de Sora"
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
-          className="relative z-10 w-full h-full rounded-full object-cover object-top bg-transparent ring-1 ring-[#E5E4DE]/70"
+          className="relative z-10 w-full h-full rounded-full object-cover object-top bg-[radial-gradient(circle_at_50%_28%,#F2F0E8_0%,#E2DFD3_100%)] ring-1 ring-[#D8D6CA]/90 shadow-[0_1px_2px_rgba(24,24,27,0.06)]"
         />
       ) : (
         <div
