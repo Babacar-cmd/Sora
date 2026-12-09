@@ -24,6 +24,7 @@ import {
 import { searchSenegalLawReference } from './server/senegalLawReference.ts';
 import {
   createPresentationShare,
+  createResearchLinksShare,
   createSvgIllustrationShare,
   createUploadShare,
   deleteShare,
@@ -49,6 +50,7 @@ import {
   type OsintFinding,
   type PresentationFormat,
   type PresentationSlide,
+  type ResearchLinkItem,
   type SharedResource,
 } from './src/types/sora.ts';
 
@@ -379,9 +381,50 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'share_research_links',
+    description:
+      'Crée et partage un lien public (/share/<slug>) regroupant une sélection de liens web publics vérifiés et une synthèse structurée à propos du sujet de recherche web demandé par l’utilisateur.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        title: {
+          type: Type.STRING,
+          description: 'Titre du dossier de liens publics (ex. Liens vérifiés : Transition énergétique).',
+        },
+        subtitle: {
+          type: Type.STRING,
+          description: 'Sous-titre ou périmètre de la recherche (optionnel).',
+        },
+        summary: {
+          type: Type.STRING,
+          description: 'Synthèse claire et factuelle des principaux enseignements.',
+        },
+        customSlug: {
+          type: Type.STRING,
+          description: 'Slug personnalisé pour /share/<slug> (optionnel).',
+        },
+        links: {
+          type: Type.ARRAY,
+          description:
+            'Liste des liens web publics vérifiés issus de search_web (titre, url https://..., note courte). Si omis, utilise automatiquement les sources vérifiées de la dernière recherche.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING, description: 'Titre lisible de la source.' },
+              url: { type: Type.STRING, description: 'URL publique vérifiée (https://...).' },
+              note: { type: Type.STRING, description: 'Brève description de ce que couvre le lien.' },
+            },
+            required: ['title', 'url'],
+          },
+        },
+      },
+      required: ['title'],
+    },
+  },
+  {
     name: 'list_shared_items',
     description:
-      'Liste les images, vidéos, visuels et présentations actuellement enregistrés dans l’espace de partage avec leur id, slug et lien public.',
+      'Liste les images, vidéos, visuels, dossiers de recherche web et présentations actuellement enregistrés dans l’espace de partage avec leur id, slug et lien public.',
     parameters: {
       type: Type.OBJECT,
       properties: {},
@@ -484,6 +527,7 @@ async function executeSoraTool(
   args: Record<string, unknown>,
   context: {
     memoryEnabled: boolean;
+    recentSearchSources?: GroundingSource[];
     onMemoryMutation: (ev: MemoryMutationEvent) => void;
     onOsintFinding: (finding: OsintFinding) => void;
     onSourcesFound?: (sources: GroundingSource[]) => void;
@@ -743,6 +787,79 @@ async function executeSoraTool(
       publicUrl: updated.resource.publicUrl,
       isPublic: updated.resource.isPublic,
       title: updated.resource.title,
+    };
+  }
+
+  if (name === 'share_research_links') {
+    const title =
+      typeof args.title === 'string' && args.title.trim()
+        ? args.title.trim()
+        : 'Dossier de recherche web · Sora';
+    const subtitle =
+      typeof args.subtitle === 'string' ? args.subtitle.trim() : undefined;
+    const summary =
+      typeof args.summary === 'string' ? args.summary.trim() : undefined;
+    const customSlug =
+      typeof args.customSlug === 'string' ? args.customSlug.trim() : undefined;
+
+    const candidateLinks: ResearchLinkItem[] = [];
+    if (Array.isArray(args.links)) {
+      for (const rawItem of args.links) {
+        if (!rawItem || typeof rawItem !== 'object') continue;
+        const obj = rawItem as Record<string, unknown>;
+        const rawUrl = typeof obj.url === 'string' ? obj.url.trim() : '';
+        if (!/^https?:\/\//i.test(rawUrl)) continue;
+        candidateLinks.push({
+          title:
+            typeof obj.title === 'string' && obj.title.trim()
+              ? obj.title.trim()
+              : rawUrl,
+          url: rawUrl,
+          note: typeof obj.note === 'string' ? obj.note.trim() : undefined,
+        });
+      }
+    }
+
+    if (context.recentSearchSources && context.recentSearchSources.length > 0) {
+      for (const src of context.recentSearchSources) {
+        if (
+          src?.uri &&
+          /^https?:\/\//i.test(src.uri) &&
+          !candidateLinks.some((c) => c.url === src.uri)
+        ) {
+          candidateLinks.push({
+            title: src.title || src.uri,
+            url: src.uri,
+          });
+        }
+      }
+    }
+
+    if (candidateLinks.length === 0) {
+      return {
+        created: false,
+        error:
+          'Aucun lien web public vérifié disponible pour ce dossier. Lance d’abord search_web sur le sujet demandé avant de créer le lien public.',
+      };
+    }
+
+    const resource = createResearchLinksShare({
+      title,
+      subtitle,
+      summary,
+      customSlug,
+      links: candidateLinks,
+    });
+    context.onShareCreated?.(resource);
+    return {
+      created: true,
+      id: resource.id,
+      slug: resource.slug,
+      title: resource.title,
+      publicUrl: resource.publicUrl,
+      rawUrl: resource.rawUrl,
+      linkCount: resource.linkCount ?? resource.links?.length ?? 0,
+      links: resource.links ?? [],
     };
   }
 
@@ -1083,6 +1200,8 @@ function renderPublicShareHtml(
   const kindLabel =
     resource.kind === 'presentation'
       ? 'Présentation multi-formats'
+      : resource.kind === 'research'
+      ? 'Dossier de recherche & liens publics'
       : resource.kind === 'video'
       ? 'Vidéo partagée'
       : resource.kind === 'illustration'
@@ -1106,6 +1225,41 @@ function renderPublicShareHtml(
       <div class="actions">
         <a class="btn primary" href="${safeRawUrl}?download=1">Télécharger l’image</a>
       </div>`;
+  } else if (resource.kind === 'research') {
+    const safeSummary = resource.summary
+      ? escapeHtml(resource.summary).replace(/\n/g, '<br />')
+      : '';
+    const linkCards = (resource.links ?? [])
+      .filter((lnk) => /^https?:\/\//i.test(lnk.url))
+      .map((lnk, idx) => {
+        let hostname = '';
+        try {
+          hostname = new URL(lnk.url).hostname.replace(/^www\./, '');
+        } catch {
+          hostname = '';
+        }
+        return `
+        <a class="slide-card link-card" href="${escapeHtml(lnk.url)}" target="_blank" rel="noopener noreferrer">
+          <div class="slide-num">Source ${String(idx + 1).padStart(2, '0')}${hostname ? ` · ${escapeHtml(hostname)}` : ''}</div>
+          <h2>${escapeHtml(lnk.title)}</h2>
+          ${lnk.note ? `<p class="link-note">${escapeHtml(lnk.note)}</p>` : ''}
+          <div class="link-url">${escapeHtml(lnk.url)}</div>
+        </a>`;
+      })
+      .join('');
+
+    mediaBlock = `
+      <div class="actions">
+        <a class="btn primary" href="${safeRawUrl}?download=1">Télécharger la fiche (.md)</a>
+      </div>
+      ${
+        safeSummary
+          ? `<div class="media-frame summary-box"><div class="slide-num">Synthèse</div><p class="summary-text">${safeSummary}</p></div>`
+          : ''
+      }
+      <section class="slides-grid">
+        ${linkCards}
+      </section>`;
   } else if (resource.kind === 'presentation') {
     const slideCards = (slides ?? [])
       .map(
@@ -1193,6 +1347,12 @@ function renderPublicShareHtml(
       }
       .slide-card ul { margin: 0; padding-left: 18px; color: #3F3F46; font-size: 14px; }
       .slide-card li + li { margin-top: 6px; }
+      .summary-box { padding: 20px; }
+      .summary-text { margin: 8px 0 0; font-size: 15px; color: #27272A; }
+      .link-card { display: block; text-decoration: none; color: inherit; transition: border-color 140ms ease; }
+      .link-card:hover { border-color: #0F766E; }
+      .link-note { margin: 0 0 10px; font-size: 13.5px; color: #52525B; }
+      .link-url { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #0F766E; word-break: break-all; }
     </style>
   </head>
   <body>
@@ -1627,6 +1787,7 @@ async function startServer() {
         for (const call of pendingFunctionCalls) {
           const toolResult = await executeSoraTool(call.name, call.args, {
             memoryEnabled,
+            recentSearchSources: allSources,
             onMemoryMutation: (ev) => sendEvent({ type: 'memory', event: ev }),
             onOsintFinding: (finding) => sendEvent({ type: 'osint', finding }),
             onSourcesFound: (foundSources) => {
@@ -1819,6 +1980,7 @@ async function startServer() {
     let closed = false;
     let hangupRequested = false;
     let hangupTimer: ReturnType<typeof setTimeout> | null = null;
+    const liveSearchSources: GroundingSource[] = [];
 
     const safeSend = (payload: Record<string, unknown>) => {
       if (!closed && clientWs.readyState === WebSocket.OPEN) {
@@ -1997,12 +2159,19 @@ async function startServer() {
                       (call.args as Record<string, unknown>) ?? {},
                       {
                         memoryEnabled: currentMemoryEnabled,
+                        recentSearchSources: liveSearchSources,
                         onMemoryMutation: (ev) =>
                           safeSend({ type: 'memoryAction', event: ev }),
                         onOsintFinding: (finding) =>
                           safeSend({ type: 'osintFinding', finding }),
-                        onSourcesFound: (sources) =>
-                          safeSend({ type: 'sources', sources }),
+                        onSourcesFound: (sources) => {
+                          for (const src of sources) {
+                            if (!liveSearchSources.some((s) => s.uri === src.uri)) {
+                              liveSearchSources.push(src);
+                            }
+                          }
+                          safeSend({ type: 'sources', sources });
+                        },
                         onShareCreated: (resource) =>
                           safeSend({ type: 'shareCreated', resource }),
                         onShareUpdated: (resource) =>

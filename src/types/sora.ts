@@ -30,7 +30,12 @@ export interface OsintFinding {
   sources?: GroundingSource[];
 }
 
-export type SharedItemKind = 'image' | 'video' | 'presentation' | 'illustration';
+export type SharedItemKind =
+  | 'image'
+  | 'video'
+  | 'presentation'
+  | 'illustration'
+  | 'research';
 
 export type PresentationFormat = 'pdf' | 'docx' | 'pptx';
 
@@ -41,12 +46,21 @@ export interface PresentationSlide {
   speakerNotes?: string;
 }
 
+export interface ResearchLinkItem {
+  title: string;
+  url: string;
+  note?: string;
+}
+
 export interface SharedResource {
   id: string;
   slug: string;
   kind: SharedItemKind;
   title: string;
   subtitle?: string;
+  summary?: string;
+  links?: ResearchLinkItem[];
+  linkCount?: number;
   mimeType: string;
   sizeBytes: number;
   publicUrl: string;

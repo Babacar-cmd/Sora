@@ -40,6 +40,8 @@ function getKindLabel(kind: SharedItemKind): string {
   switch (kind) {
     case 'presentation':
       return 'Présentation · PDF, Word, PowerPoint';
+    case 'research':
+      return 'Recherche web & liens publics';
     case 'video':
       return 'Vidéo partagée';
     case 'illustration':
@@ -110,6 +112,8 @@ export function SharedResourceCard({
             <span className="inline-flex items-center gap-1.5 font-medium text-[#0F766E]">
               {resource.kind === 'presentation' ? (
                 <Presentation className="w-3.5 h-3.5 shrink-0" />
+              ) : resource.kind === 'research' ? (
+                <Globe className="w-3.5 h-3.5 shrink-0" />
               ) : resource.kind === 'video' ? (
                 <Film className="w-3.5 h-3.5 shrink-0" />
               ) : (
@@ -130,6 +134,15 @@ export function SharedResourceCard({
                 </span>
                 <span className="text-[#71717A] tabular-nums">
                   {resource.slideCount} diapositives
+                </span>
+              </>
+            ) : resource.linkCount || resource.links?.length ? (
+              <>
+                <span className="text-[#A1A1AA]" aria-hidden="true">
+                  ·
+                </span>
+                <span className="text-[#71717A] tabular-nums">
+                  {resource.linkCount ?? resource.links?.length} liens publics
                 </span>
               </>
             ) : null}
@@ -226,6 +239,54 @@ export function SharedResourceCard({
             <Presentation className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
             <span>PowerPoint (.pptx)</span>
           </a>
+        </div>
+      )}
+
+      {/* Research Public Links Preview & Markdown Download */}
+      {resource.kind === 'research' && resource.isPublic && (
+        <div className="space-y-3">
+          {!compact && resource.summary && (
+            <p className="text-xs sm:text-sm text-[#3F3F46] leading-relaxed bg-[#FAF9F6] border border-[#EFEFE9] rounded-xl px-3.5 py-2.5 whitespace-pre-line">
+              {resource.summary}
+            </p>
+          )}
+
+          {resource.links && resource.links.length > 0 && (
+            <ul className="space-y-2">
+              {(compact ? resource.links.slice(0, 4) : resource.links).map((lnk) => (
+                <li
+                  key={lnk.url}
+                  className="bg-[#FAF9F6] border border-[#EFEFE9] rounded-xl px-3.5 py-2.5"
+                >
+                  <a
+                    href={lnk.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0F766E] hover:underline break-all"
+                  >
+                    <span>{lnk.title}</span>
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                  </a>
+                  {lnk.note && (
+                    <p className="mt-0.5 text-xs text-[#52525B] leading-relaxed">
+                      {lnk.note}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div>
+            <a
+              href={`${resource.rawUrl}?download=1`}
+              download
+              className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg bg-white text-[#18181B] border border-[#DCDCD5] hover:bg-[#FAF9F6] transition-colors whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
+              <span>Télécharger la fiche (.md)</span>
+            </a>
+          </div>
         </div>
       )}
 
@@ -391,7 +452,7 @@ interface SharesPanelProps {
   onDiscussWithSora: (resource: SharedResource) => void;
 }
 
-type ShareFilter = 'all' | 'presentation' | 'images' | 'video';
+type ShareFilter = 'all' | 'research' | 'presentation' | 'images' | 'video';
 
 export function SharesPanel({
   shares,
@@ -407,6 +468,7 @@ export function SharesPanel({
 
   const filtered = shares.filter((s) => {
     if (filter === 'all') return true;
+    if (filter === 'research') return s.kind === 'research';
     if (filter === 'presentation') return s.kind === 'presentation';
     if (filter === 'video') return s.kind === 'video';
     return s.kind === 'image' || s.kind === 'illustration';
@@ -465,6 +527,7 @@ export function SharesPanel({
         {(
           [
             { id: 'all', label: `Tout (${shares.length})` },
+            { id: 'research', label: 'Recherches & Liens' },
             { id: 'presentation', label: 'Présentations' },
             { id: 'images', label: 'Images & Visuels' },
             { id: 'video', label: 'Vidéos' },

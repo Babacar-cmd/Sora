@@ -4,6 +4,7 @@ import path from 'node:path';
 import type {
   PresentationFormat,
   PresentationSlide,
+  ResearchLinkItem,
   SharedItemKind,
   SharedResource,
 } from '../src/types/sora.ts';
@@ -157,6 +158,9 @@ function toPublicResource(rec: StoredShareRecord): SharedResource {
     kind: rec.kind,
     title: rec.title,
     subtitle: rec.subtitle,
+    summary: rec.summary,
+    links: rec.links,
+    linkCount: rec.linkCount,
     mimeType: rec.mimeType,
     sizeBytes: rec.sizeBytes,
     publicUrl: `/share/${rec.slug}`,
@@ -336,6 +340,88 @@ export async function createPresentationShare(options: {
   records.set(id, rec);
   persistIndexToDisk();
   return { resource: toPublicResource(rec), slides: spec.slides };
+}
+
+export function createResearchLinksShare(options: {
+  title: string;
+  subtitle?: string;
+  summary?: string;
+  customSlug?: string;
+  links: ResearchLinkItem[];
+}): SharedResource {
+  const cleanTitle =
+    options.title.trim().slice(0, 140) || 'Dossier de recherche web · Sora';
+  const cleanSubtitle = options.subtitle?.trim().slice(0, 220) || undefined;
+  const cleanSummary = options.summary?.trim().slice(0, 2400) || undefined;
+
+  const normalizedLinks: ResearchLinkItem[] = [];
+  const seenUrls = new Set<string>();
+  for (const item of options.links) {
+    const rawUrl = typeof item?.url === 'string' ? item.url.trim() : '';
+    if (!/^https?:\/\//i.test(rawUrl)) continue;
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
+      const canonical = parsed.href;
+      if (seenUrls.has(canonical)) continue;
+      seenUrls.add(canonical);
+      normalizedLinks.push({
+        title: (item.title || parsed.hostname).trim().slice(0, 160),
+        url: canonical,
+        note: item.note?.trim().slice(0, 320) || undefined,
+      });
+    } catch {
+      // Skip malformed URLs
+    }
+  }
+
+  const mdLines: string[] = [`# ${cleanTitle}`, ''];
+  if (cleanSubtitle) {
+    mdLines.push(`> ${cleanSubtitle}`, '');
+  }
+  if (cleanSummary) {
+    mdLines.push('## Synthèse', '', cleanSummary, '');
+  }
+  mdLines.push('## Liens publics vérifiés', '');
+  normalizedLinks.forEach((lnk, idx) => {
+    mdLines.push(`${idx + 1}. [${lnk.title}](${lnk.url})`);
+    if (lnk.note) {
+      mdLines.push(`   ${lnk.note}`);
+    }
+  });
+  mdLines.push('');
+
+  const id = `shr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const buf = Buffer.from(mdLines.join('\n'), 'utf8');
+  const filename = `${id}.md`;
+  writeShareBinary(filename, buf);
+
+  const slug = makeUniqueSlug(options.customSlug || cleanTitle);
+  const now = Date.now();
+
+  const rec: StoredShareRecord = {
+    id,
+    slug,
+    kind: 'research',
+    title: cleanTitle,
+    subtitle: cleanSubtitle,
+    summary: cleanSummary,
+    links: normalizedLinks,
+    linkCount: normalizedLinks.length,
+    mimeType: 'text/markdown; charset=utf-8',
+    sizeBytes: buf.length,
+    publicUrl: `/share/${slug}`,
+    rawUrl: `/api/shares/${id}/file`,
+    isPublic: true,
+    createdBy: 'sora',
+    createdAt: now,
+    updatedAt: now,
+    files: { default: filename },
+  };
+
+  records.set(id, rec);
+  persistIndexToDisk();
+  return toPublicResource(rec);
 }
 
 export function listShares(): SharedResource[] {

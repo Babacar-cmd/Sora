@@ -144,6 +144,7 @@ export default function App() {
   const liveUserMsgIdRef = useRef<string | null>(null);
   const liveSoraMsgIdRef = useRef<string | null>(null);
   const pendingLiveSourcesRef = useRef<GroundingSource[]>([]);
+  const pendingLiveSharesRef = useRef<SharedResource[]>([]);
   const modeRef = useRef(mode);
 
   useEffect(() => {
@@ -249,6 +250,11 @@ export default function App() {
               ? [...pendingLiveSourcesRef.current]
               : undefined;
           pendingLiveSourcesRef.current = [];
+          const pendingShares =
+            pendingLiveSharesRef.current.length > 0
+              ? [...pendingLiveSharesRef.current]
+              : undefined;
+          pendingLiveSharesRef.current = [];
           return [
             ...prev,
             {
@@ -259,6 +265,7 @@ export default function App() {
               mode: modeRef.current,
               isTranscript: true,
               sources: pendingSources,
+              sharedResources: pendingShares,
             },
           ];
         });
@@ -337,6 +344,28 @@ export default function App() {
     );
   }, []);
 
+  const handleLiveShareCreated = useCallback(
+    (resource: SharedResource) => {
+      upsertShare(resource);
+      const currentId = liveSoraMsgIdRef.current;
+      if (currentId) {
+        setMessages((prev) =>
+          prev.map((m) => {
+            if (m.id !== currentId) return m;
+            const existing = m.sharedResources ?? [];
+            if (existing.some((s) => s.id === resource.id)) return m;
+            return { ...m, sharedResources: [...existing, resource] };
+          })
+        );
+        return;
+      }
+      if (!pendingLiveSharesRef.current.some((s) => s.id === resource.id)) {
+        pendingLiveSharesRef.current.push(resource);
+      }
+    },
+    [upsertShare]
+  );
+
   const recentHistory = useMemo(
     () =>
       messages
@@ -359,7 +388,7 @@ export default function App() {
     onMemoryMutation: (ev: MemoryMutationEvent) => applyMemoryMutation(ev),
     onOsintFinding: handleOsintFinding,
     onSources: handleLiveSources,
-    onShareCreated: upsertShare,
+    onShareCreated: handleLiveShareCreated,
     onShareUpdated: upsertShare,
   });
 
@@ -656,6 +685,7 @@ export default function App() {
     liveUserMsgIdRef.current = null;
     liveSoraMsgIdRef.current = null;
     pendingLiveSourcesRef.current = [];
+    pendingLiveSharesRef.current = [];
     setMessages([]);
     setPendingAttachments([]);
     setChatError(null);
