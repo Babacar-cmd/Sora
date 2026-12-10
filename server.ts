@@ -1869,7 +1869,7 @@ async function startServer() {
                 text: cleanSpeechText,
                 speechMetadata: {
                   style:
-                    'Voix d’une dame sénégalaise distinguée, posée, cultivée et bienveillante : timbre féminin chaleureux et digne, diction française très claire et soignée, cadence calme et mesurée, pleine de sérénité et de respect.',
+                    'Voix d’une dame sénégalaise bienveillante, posée, chaleureuse et complice : timbre féminin calme et digne, diction claire, rythme naturel et vivant avec une touche de sourire.',
                 },
               },
             ],
@@ -1986,12 +1986,41 @@ async function startServer() {
     let closed = false;
     let hangupRequested = false;
     let hangupTimer: ReturnType<typeof setTimeout> | null = null;
+    let currentUserTurnText = '';
+    let currentSoraTurnText = '';
     const liveSearchSources: GroundingSource[] = [];
+
+    const isNegativeHangupPhrase = (txt: string) =>
+      /\b(ne\s+raccroche\s+pas|raccroche\s+pas|sans\s+raccrocher|ne\s+coupe\s+pas|coupe\s+pas|n'arr[eê]te\s+pas)\b/i.test(
+        txt
+      );
+
+    const isExplicitUserHangupRequest = (txt: string) => {
+      if (!txt || isNegativeHangupPhrase(txt)) return false;
+      return /\b(raccroch(?:e|ez|er)|coupe[rz]?\s+(?:l['’ ]?appel|le\s+vocal|la\s+ligne)|termin(?:e|ez|er)\s+(?:l['’ ]?appel|la\s+conversation)|arr[eê]te[rz]?\s+l['’ ]?appel|mets?\s+fin\s+[àa]\s+l['’ ]?appel|hang\s*up|end\s+(?:the\s+)?call)\b/i.test(
+        txt
+      );
+    };
+
+    const isSoraHangupConfirmation = (txt: string) => {
+      if (!txt || isNegativeHangupPhrase(txt)) return false;
+      return /\b(je\s+raccroche|je\s+coupe\s+l['’ ]?appel|je\s+mets?\s+fin\s+[àa]\s+l['’ ]?appel)\b/i.test(
+        txt
+      );
+    };
 
     const safeSend = (payload: Record<string, unknown>) => {
       if (!closed && clientWs.readyState === WebSocket.OPEN) {
         clientWs.send(JSON.stringify(payload));
       }
+    };
+
+    const triggerGracefulHangup = (reason: string, delayMs = 4500) => {
+      if (hangupRequested) return;
+      hangupRequested = true;
+      safeSend({ type: 'hangupRequested', reason });
+      if (hangupTimer) clearTimeout(hangupTimer);
+      hangupTimer = setTimeout(finishHangup, delayMs);
     };
 
     const finishHangup = () => {
@@ -2108,6 +2137,7 @@ async function startServer() {
                 const content = message.serverContent;
 
                 if (content?.inputTranscription?.text) {
+                  currentUserTurnText += ` ${content.inputTranscription.text}`;
                   safeSend({
                     type: 'inputTranscript',
                     text: content.inputTranscription.text,
@@ -2115,10 +2145,14 @@ async function startServer() {
                 }
 
                 if (content?.outputTranscription?.text) {
+                  currentSoraTurnText += ` ${content.outputTranscription.text}`;
                   safeSend({
                     type: 'outputTranscript',
                     text: content.outputTranscription.text,
                   });
+                  if (!hangupRequested && isSoraHangupConfirmation(currentSoraTurnText)) {
+                    triggerGracefulHangup('Fin d’appel demandée', 4500);
+                  }
                 }
 
                 for (const part of content?.modelTurn?.parts ?? []) {
@@ -2128,14 +2162,20 @@ async function startServer() {
                 }
 
                 if (content?.interrupted) {
+                  currentSoraTurnText = '';
                   safeSend({ type: 'interrupted' });
                 }
 
                 if (content?.turnComplete) {
+                  if (!hangupRequested && isExplicitUserHangupRequest(currentUserTurnText)) {
+                    triggerGracefulHangup('Demande de l’utilisateur', 1800);
+                  }
+                  currentUserTurnText = '';
+                  currentSoraTurnText = '';
                   safeSend({ type: 'turnComplete' });
                   if (hangupRequested) {
                     if (hangupTimer) clearTimeout(hangupTimer);
-                    hangupTimer = setTimeout(finishHangup, 400);
+                    hangupTimer = setTimeout(finishHangup, 550);
                   }
                 }
 
@@ -2145,15 +2185,12 @@ async function startServer() {
                   for (const call of calls) {
                     if (!call.name) continue;
                     if (call.name === 'end_voice_call') {
-                      hangupRequested = true;
                       const callArgs = (call.args as Record<string, unknown>) ?? {};
                       const reason =
                         typeof callArgs.reason === 'string' && callArgs.reason.trim()
                           ? callArgs.reason.trim()
                           : 'Demande de l’utilisateur';
-                      safeSend({ type: 'hangupRequested', reason });
-                      if (hangupTimer) clearTimeout(hangupTimer);
-                      hangupTimer = setTimeout(finishHangup, 4500);
+                      triggerGracefulHangup(reason, 4500);
                       responses.push({
                         id: call.id,
                         name: call.name,
@@ -2258,6 +2295,7 @@ async function startServer() {
       } else if (parsed.type === 'text' && typeof parsed.text === 'string') {
         const cleanText = parsed.text.trim();
         if (cleanText) {
+          currentUserTurnText += ` ${cleanText}`;
           liveSession.sendRealtimeInput({ text: cleanText });
         }
       } else if (parsed.type === 'context') {
