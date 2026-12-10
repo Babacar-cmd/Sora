@@ -1136,11 +1136,11 @@ export default function App() {
                             </div>
 
                             <h1 className="mt-2.5 text-[clamp(1.65rem,3vw,2.2rem)] font-semibold tracking-tight leading-[1.14] text-[#18181B]">
-                              Bonjour, je suis Sora.
+                              Bonjour Babacar, je suis Sora.
                             </h1>
 
                             <p className="mt-3 text-[15px] text-[#52525B] leading-relaxed max-w-xl">
-                              Échangez avec moi par écrit ou de vive voix pour analyser vos projets, comparer des architectures, consulter le droit sénégalais, rechercher sur le web ou produire vos présentations.
+                              Comment vas-tu aujourd’hui ? Dis-moi ce que tu as en tête ou ce qui te préoccupe : on peut échanger sereinement, analyser tes projets, comparer des architectures, consulter le droit sénégalais ou préparer tes présentations.
                             </p>
 
                             <div className="mt-5 flex flex-wrap items-center justify-center sm:justify-start gap-2.5">

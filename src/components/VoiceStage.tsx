@@ -94,8 +94,8 @@ export function VoiceStage({
       ? 'À l’écoute — parlez naturellement, dites « raccroche » quand vous voulez terminer'
       : 'Microphone coupé — réactivez le micro pour parler'
     : mode === 'voice'
-    ? 'Prête pour une conversation vocale en temps réel'
-    : 'Mode mixte — lancez l’appel pour parler et écrire dans le même fil';
+    ? 'Prête à t’écouter, Babacar — comment vas-tu aujourd’hui ?'
+    : 'Mode mixte — lance l’appel, Babacar, pour parler et écrire dans le même fil';
 
   if (mode === 'voice') {
     const clampedMic = Math.min(1, Math.max(0, micLevel));
