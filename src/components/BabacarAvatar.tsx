@@ -4,19 +4,21 @@ export const BABACAR_AVATAR_SRC = '/babacar-avatar.png';
 
 interface BabacarAvatarProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
+  facing?: 'right' | 'left';
   isSpeaking?: boolean;
   micLevel?: number;
 }
 
 const SIZE_CLASSES: Record<NonNullable<BabacarAvatarProps['size']>, string> = {
   sm: 'w-8 h-8',
-  md: 'w-11 h-11',
+  md: 'w-12 h-12',
   lg: 'w-20 h-20',
   xl: 'w-28 h-28',
 };
 
 export function BabacarAvatar({
   size = 'md',
+  facing = 'right',
   isSpeaking = false,
   micLevel = 0,
 }: BabacarAvatarProps) {
@@ -62,6 +64,8 @@ export function BabacarAvatar({
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
           className={`relative z-10 w-full h-full rounded-full object-cover object-[50%_12%] bg-[radial-gradient(circle_at_50%_28%,#F2F0E8_0%,#E2DFD3_100%)] dark:bg-[radial-gradient(circle_at_50%_28%,#242E2D_0%,#161C1E_100%)] shadow-[0_1px_2px_rgba(24,24,27,0.08)] transition-shadow duration-200 ${
+            facing === 'left' ? '-scale-x-100' : ''
+          } ${
             activeVoice
               ? 'ring-2 ring-[#0F766E] dark:ring-[#2DD4BF]'
               : 'ring-1 ring-[#D8D6CA]/90 dark:ring-[#2D353C]'

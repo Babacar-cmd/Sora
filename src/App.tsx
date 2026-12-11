@@ -33,7 +33,7 @@ import {
   X,
 } from 'lucide-react';
 import { AboutSoraView } from './components/AboutSoraView';
-import { BabacarAvatar } from './components/BabacarAvatar';
+import { BABACAR_AVATAR_SRC, BabacarAvatar } from './components/BabacarAvatar';
 import { MemoryPanel } from './components/MemoryPanel';
 import { OsintPanel } from './components/OsintPanel';
 import { SharedResourceCard, SharesPanel } from './components/SharesPanel';
@@ -1164,6 +1164,37 @@ export default function App() {
                     />
                   )}
 
+                  {mode === 'text' && messages.length > 0 && (
+                    <section
+                      aria-label="Discussion écrite face à face entre Babacar et Sora"
+                      className="bg-gradient-to-br from-white via-white to-[#F4F8F7] dark:from-[#161B1F] dark:via-[#151A1E] dark:to-[#131C1B] border border-[#E4E2DA] dark:border-[#262F35] rounded-2xl shadow-[0_6px_22px_rgba(24,24,27,0.04)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.3)] px-4 py-3.5 sm:px-5 sm:py-4 flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="flex items-center gap-2 shrink-0">
+                          <BabacarAvatar size="md" facing="right" />
+                          <SoraAvatar size="md" pose="dialogue" facing="left" />
+                        </div>
+                        <div className="min-w-0">
+                          <h2 className="text-sm sm:text-[15px] font-semibold text-[#18181B] dark:text-[#F5F4EF] truncate">
+                            Discussion écrite · Babacar &amp; Sora
+                          </h2>
+                          <p className="text-xs text-[#52525B] dark:text-[#A1A8B0] truncate">
+                            Échange direct en texte — passez en vocal à tout moment
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleModeChange('voice')}
+                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-xl bg-[#0F766E] text-white hover:bg-[#115E59] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <Phone className="w-3.5 h-3.5" />
+                        <span>Appel vocal</span>
+                      </button>
+                    </section>
+                  )}
+
                   {messages.length === 0 ? (
                     <div className="py-3 sm:py-7 sora-msg-enter">
                       {/* Sculpted Editorial Welcome Showcase */}
@@ -1177,17 +1208,24 @@ export default function App() {
                           className="pointer-events-none absolute -bottom-24 left-12 w-64 h-64 rounded-full bg-[#C28B4E]/[0.07] dark:bg-[#C28B4E]/[0.05] blur-3xl"
                         />
 
-                        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center gap-6 sm:gap-9">
-                          <div className="relative w-40 sm:w-48 md:w-52 aspect-[4/4.35] rounded-2xl overflow-hidden bg-gradient-to-b from-[#E5EFEA] via-[#EBE6D8] to-[#DDD5C4] dark:from-[#1A2625] dark:via-[#161D20] dark:to-[#111619] border border-[#DFDBD0] dark:border-[#283238] shrink-0 mx-auto sm:mx-0 shadow-[0_10px_28px_rgba(24,24,27,0.08),inset_0_1px_0_rgba(255,255,255,0.7)] dark:shadow-[0_12px_30px_rgba(0,0,0,0.4)]">
+                        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center gap-6 sm:gap-8">
+                          {/* Face-to-Face Duo Studio Portrait (Babacar facing right ↔ Sora facing left) */}
+                          <div className="relative w-full max-w-[270px] sm:w-64 md:w-72 aspect-[4/2.9] rounded-2xl overflow-hidden bg-gradient-to-b from-[#E5EFEA] via-[#EBE6D8] to-[#DDD5C4] dark:from-[#1A2625] dark:via-[#161D20] dark:to-[#111619] border border-[#DFDBD0] dark:border-[#283238] shrink-0 mx-auto sm:mx-0 shadow-[0_10px_28px_rgba(24,24,27,0.08),inset_0_1px_0_rgba(255,255,255,0.7)] dark:shadow-[0_12px_30px_rgba(0,0,0,0.4)] grid grid-cols-2 items-end px-2 pt-2">
                             <div
                               aria-hidden="true"
-                              className="pointer-events-none absolute inset-x-4 top-5 h-28 rounded-full bg-[#0F766E]/15 dark:bg-[#2DD4BF]/15 blur-2xl"
+                              className="pointer-events-none absolute inset-x-4 top-4 h-24 rounded-full bg-[#0F766E]/15 dark:bg-[#2DD4BF]/15 blur-2xl"
                             />
                             <img
-                              src="/sora-avatar.png"
-                              alt="Portrait officiel de Sora"
+                              src={BABACAR_AVATAR_SRC}
+                              alt="Portrait de Babacar Mbow face à Sora"
                               referrerPolicy="no-referrer"
-                              className="relative z-10 w-full h-full object-contain object-bottom pt-2 select-none drop-shadow-[0_10px_18px_rgba(24,24,27,0.12)]"
+                              className="relative z-10 w-full h-full object-contain object-bottom select-none drop-shadow-[0_10px_18px_rgba(24,24,27,0.12)]"
+                            />
+                            <img
+                              src="/sora-dialogue.png"
+                              alt="Portrait de Sora face à Babacar"
+                              referrerPolicy="no-referrer"
+                              className="relative z-10 w-full h-full object-contain object-bottom select-none drop-shadow-[0_10px_18px_rgba(24,24,27,0.12)]"
                             />
                           </div>
 
@@ -1304,7 +1342,7 @@ export default function App() {
                         >
                           {msg.role === 'sora' && (
                             <div className="pt-1 shrink-0">
-                              <SoraAvatar size="sm" />
+                              <SoraAvatar size="sm" pose="dialogue" facing="right" />
                             </div>
                           )}
 
@@ -1375,7 +1413,7 @@ export default function App() {
                                 </div>
                               </div>
                               <div className="pt-1 shrink-0">
-                                <BabacarAvatar size="sm" />
+                                <BabacarAvatar size="sm" facing="left" />
                               </div>
                             </>
                           ) : (

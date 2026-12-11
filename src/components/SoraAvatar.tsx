@@ -3,13 +3,14 @@ import { useState } from 'react';
 interface SoraAvatarProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
   pose?: 'portrait' | 'dialogue';
+  facing?: 'left' | 'right';
   isSpeaking?: boolean;
   micLevel?: number;
 }
 
 const SIZE_CLASSES: Record<NonNullable<SoraAvatarProps['size']>, string> = {
   sm: 'w-8 h-8',
-  md: 'w-11 h-11',
+  md: 'w-12 h-12',
   lg: 'w-20 h-20',
   xl: 'w-28 h-28',
 };
@@ -17,6 +18,7 @@ const SIZE_CLASSES: Record<NonNullable<SoraAvatarProps['size']>, string> = {
 export function SoraAvatar({
   size = 'md',
   pose = 'portrait',
+  facing = 'left',
   isSpeaking = false,
   micLevel = 0,
 }: SoraAvatarProps) {
@@ -62,6 +64,8 @@ export function SoraAvatar({
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
           className={`relative z-10 w-full h-full rounded-full object-cover object-top bg-[radial-gradient(circle_at_50%_28%,#F2F0E8_0%,#E2DFD3_100%)] dark:bg-[radial-gradient(circle_at_50%_28%,#242E2D_0%,#161C1E_100%)] shadow-[0_1px_2px_rgba(24,24,27,0.06)] transition-shadow duration-200 ${
+            facing === 'right' ? '-scale-x-100' : ''
+          } ${
             isSpeaking
               ? 'ring-2 ring-[#0F766E] dark:ring-[#2DD4BF]'
               : 'ring-1 ring-[#D8D6CA]/90 dark:ring-[#2D353C]'

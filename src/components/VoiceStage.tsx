@@ -532,10 +532,11 @@ export function VoiceStage({
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
         <div className="flex items-start sm:items-center gap-3.5 sm:gap-5 min-w-0">
           {/* Paired Face-to-Face Duo Studio Avatars: Babacar (facing right) ↔ Sora (facing left) */}
-          <div className="flex items-center -space-x-1.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <div className="relative z-10">
               <BabacarAvatar
                 size="md"
+                facing="right"
                 isSpeaking={isBabacarSpeaking}
                 micLevel={isConnected && micEnabled ? micLevel : 0}
               />
@@ -544,6 +545,7 @@ export function VoiceStage({
               <SoraAvatar
                 size="md"
                 pose="dialogue"
+                facing="left"
                 isSpeaking={isSoraSpeaking}
                 micLevel={0}
               />
