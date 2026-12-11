@@ -122,7 +122,7 @@ export function VoiceStage({
         <header className="relative z-20 shrink-0 px-3 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 min-w-0">
             <span className="text-base sm:text-lg font-bold tracking-tight text-[#18181B] dark:text-[#F5F4EF] whitespace-nowrap">
-              Sora · Babacar
+              Babacar · Sora
             </span>
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52525B] dark:text-[#A1A8B0] whitespace-nowrap">
               <span
@@ -201,70 +201,12 @@ export function VoiceStage({
           </div>
         </header>
 
-        {/* Full-Screen Dual Studio Portrait Stage (Sora + Babacar) */}
+        {/* Full-Screen Face-to-Face Dialogue Stage (Babacar on left facing right ↔ Sora on right facing left) */}
         <div className="relative flex-1 min-h-[210px] sm:min-h-[260px] w-full flex items-center justify-center px-3 sm:px-8 py-2">
-          <div className="w-full max-w-4xl h-full max-h-[56dvh] sm:max-h-[62dvh] min-h-[200px] sm:min-h-[250px] grid grid-cols-2 gap-3 sm:gap-6 items-stretch">
-            {/* Sora Studio Portrait Card */}
+          <div className="w-full max-w-4xl h-full max-h-[56dvh] sm:max-h-[62dvh] min-h-[200px] sm:min-h-[250px] grid grid-cols-2 gap-2 sm:gap-4 items-stretch">
+            {/* Babacar Studio Portrait Card (Left, facing right toward Sora) */}
             <div
               className={`relative rounded-3xl overflow-hidden bg-gradient-to-b from-[#E5EFEA] via-[#EBE6D8] to-[#DDD5C4] dark:from-[#1A2625] dark:via-[#161D20] dark:to-[#111619] transition-all duration-300 shadow-[0_14px_38px_rgba(24,24,27,0.09)] dark:shadow-[0_16px_42px_rgba(0,0,0,0.45)] ${
-                isSoraSpeaking
-                  ? 'ring-2 ring-[#0F766E] dark:ring-[#2DD4BF]'
-                  : 'ring-1 ring-[#DEDAD0] dark:ring-[#283238]'
-              }`}
-            >
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 left-1/2 w-[78%] h-[78%] rounded-full bg-[#0F766E] dark:bg-[#2DD4BF] blur-3xl transition-all duration-200 ease-out"
-                style={{
-                  transform: `translate(-50%, -50%) scale(${soraAmbientScale})`,
-                  opacity: soraAmbientOpacity,
-                }}
-              />
-
-              <img
-                src="/sora-avatar.png"
-                alt="Photo de profil officielle de Sora"
-                referrerPolicy="no-referrer"
-                className={`relative z-10 w-full h-full object-contain object-bottom pt-3 sm:pt-5 select-none drop-shadow-[0_14px_26px_rgba(24,24,27,0.14)] transition-transform duration-300 ease-out ${
-                  isSoraSpeaking ? 'scale-[1.02]' : 'scale-100'
-                }`}
-              />
-
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 bottom-0 h-24 sm:h-28 z-10 bg-gradient-to-t from-black/80 via-black/35 to-transparent"
-              />
-
-              <div className="absolute inset-x-0 bottom-0 z-20 p-3 sm:p-5 flex items-end justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-sm sm:text-base font-semibold text-white tracking-tight truncate">
-                    Sora
-                  </p>
-                  <p className="text-[11px] sm:text-xs text-white/80 truncate">
-                    {isSoraSpeaking
-                      ? 'Parle maintenant'
-                      : isConnected
-                      ? 'À l’écoute'
-                      : 'Conseillère'}
-                  </p>
-                </div>
-                {isSoraSpeaking && (
-                  <div className="flex items-end gap-0.5 h-4 shrink-0" aria-hidden="true">
-                    {[0, 1, 2].map((bar) => (
-                      <span
-                        key={bar}
-                        className="w-1 h-3.5 rounded-full bg-[#2DD4BF] animate-sora-cadence"
-                        style={{ animationDelay: `${bar * 120}ms` }}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Babacar Studio Portrait Card */}
-            <div
-              className={`relative rounded-3xl overflow-hidden bg-[#2E1916] transition-all duration-300 shadow-[0_14px_38px_rgba(24,24,27,0.11)] dark:shadow-[0_16px_42px_rgba(0,0,0,0.45)] ${
                 isBabacarSpeaking
                   ? 'ring-2 ring-[#0F766E] dark:ring-[#2DD4BF]'
                   : 'ring-1 ring-[#DEDAD0] dark:ring-[#283238]'
@@ -281,9 +223,9 @@ export function VoiceStage({
 
               <img
                 src={BABACAR_AVATAR_SRC}
-                alt="Photo de profil de Babacar Mbow"
+                alt="Photo de profil de Babacar Mbow en tenue traditionnelle sénégalaise"
                 referrerPolicy="no-referrer"
-                className={`relative z-10 w-full h-full object-cover object-[50%_14%] select-none transition-transform duration-200 ease-out ${
+                className={`relative z-10 w-full h-full object-contain object-bottom pt-3 sm:pt-5 select-none drop-shadow-[0_14px_26px_rgba(24,24,27,0.14)] transition-transform duration-200 ease-out ${
                   isBabacarSpeaking ? 'scale-[1.02]' : 'scale-100'
                 }`}
               />
@@ -319,6 +261,64 @@ export function VoiceStage({
                         style={{
                           transform: `scaleY(${Math.max(0.25, Math.min(1, clampedMic * 1.6 * w))})`,
                         }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Sora Studio Portrait Card (Right, facing left toward Babacar) */}
+            <div
+              className={`relative rounded-3xl overflow-hidden bg-gradient-to-b from-[#E5EFEA] via-[#EBE6D8] to-[#DDD5C4] dark:from-[#1A2625] dark:via-[#161D20] dark:to-[#111619] transition-all duration-300 shadow-[0_14px_38px_rgba(24,24,27,0.09)] dark:shadow-[0_16px_42px_rgba(0,0,0,0.45)] ${
+                isSoraSpeaking
+                  ? 'ring-2 ring-[#0F766E] dark:ring-[#2DD4BF]'
+                  : 'ring-1 ring-[#DEDAD0] dark:ring-[#283238]'
+              }`}
+            >
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-1/2 w-[78%] h-[78%] rounded-full bg-[#0F766E] dark:bg-[#2DD4BF] blur-3xl transition-all duration-200 ease-out"
+                style={{
+                  transform: `translate(-50%, -50%) scale(${soraAmbientScale})`,
+                  opacity: soraAmbientOpacity,
+                }}
+              />
+
+              <img
+                src="/sora-dialogue.png"
+                alt="Photo de profil de Sora en dialogue face à face"
+                referrerPolicy="no-referrer"
+                className={`relative z-10 w-full h-full object-contain object-bottom pt-3 sm:pt-5 select-none drop-shadow-[0_14px_26px_rgba(24,24,27,0.14)] transition-transform duration-300 ease-out ${
+                  isSoraSpeaking ? 'scale-[1.02]' : 'scale-100'
+                }`}
+              />
+
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-24 sm:h-28 z-10 bg-gradient-to-t from-black/80 via-black/35 to-transparent"
+              />
+
+              <div className="absolute inset-x-0 bottom-0 z-20 p-3 sm:p-5 flex items-end justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm sm:text-base font-semibold text-white tracking-tight truncate">
+                    Sora
+                  </p>
+                  <p className="text-[11px] sm:text-xs text-white/80 truncate">
+                    {isSoraSpeaking
+                      ? 'Parle maintenant'
+                      : isConnected
+                      ? 'À l’écoute'
+                      : 'Conseillère'}
+                  </p>
+                </div>
+                {isSoraSpeaking && (
+                  <div className="flex items-end gap-0.5 h-4 shrink-0" aria-hidden="true">
+                    {[0, 1, 2].map((bar) => (
+                      <span
+                        key={bar}
+                        className="w-1 h-3.5 rounded-full bg-[#2DD4BF] animate-sora-cadence"
+                        style={{ animationDelay: `${bar * 120}ms` }}
                       />
                     ))}
                   </div>
@@ -531,20 +531,21 @@ export function VoiceStage({
     >
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
         <div className="flex items-start sm:items-center gap-3.5 sm:gap-5 min-w-0">
-          {/* Paired Duo Studio Avatars: Sora + Babacar */}
-          <div className="flex items-center -space-x-2 shrink-0">
+          {/* Paired Face-to-Face Duo Studio Avatars: Babacar (facing right) ↔ Sora (facing left) */}
+          <div className="flex items-center -space-x-1.5 shrink-0">
             <div className="relative z-10">
-              <SoraAvatar
-                size="md"
-                isSpeaking={isSoraSpeaking}
-                micLevel={0}
-              />
-            </div>
-            <div className="relative z-20">
               <BabacarAvatar
                 size="md"
                 isSpeaking={isBabacarSpeaking}
                 micLevel={isConnected && micEnabled ? micLevel : 0}
+              />
+            </div>
+            <div className="relative z-20">
+              <SoraAvatar
+                size="md"
+                pose="dialogue"
+                isSpeaking={isSoraSpeaking}
+                micLevel={0}
               />
             </div>
           </div>
@@ -552,7 +553,7 @@ export function VoiceStage({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <h2 className="text-[15px] sm:text-base font-semibold text-[#18181B] dark:text-[#F5F4EF]">
-                Conversation vocale · Sora &amp; Babacar
+                Conversation vocale · Babacar &amp; Sora
               </h2>
               {isConnected && (
                 <span className="text-xs font-mono tabular-nums text-[#0F766E] dark:text-[#2DD4BF]">

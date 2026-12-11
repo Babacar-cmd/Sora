@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-export const BABACAR_AVATAR_SRC = '/assets/aistudio/Babacar_Mbow_3af525ab.jpg';
+export const BABACAR_AVATAR_SRC = '/babacar-avatar.png';
 
 interface BabacarAvatarProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
@@ -61,7 +61,7 @@ export function BabacarAvatar({
           alt="Photo de profil de Babacar Mbow"
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
-          className={`relative z-10 w-full h-full rounded-full object-cover object-[50%_18%] bg-[#321B18] shadow-[0_1px_2px_rgba(24,24,27,0.08)] transition-shadow duration-200 ${
+          className={`relative z-10 w-full h-full rounded-full object-cover object-[50%_12%] bg-[radial-gradient(circle_at_50%_28%,#F2F0E8_0%,#E2DFD3_100%)] dark:bg-[radial-gradient(circle_at_50%_28%,#242E2D_0%,#161C1E_100%)] shadow-[0_1px_2px_rgba(24,24,27,0.08)] transition-shadow duration-200 ${
             activeVoice
               ? 'ring-2 ring-[#0F766E] dark:ring-[#2DD4BF]'
               : 'ring-1 ring-[#D8D6CA]/90 dark:ring-[#2D353C]'

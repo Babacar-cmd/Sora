@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 interface SoraAvatarProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
+  pose?: 'portrait' | 'dialogue';
   isSpeaking?: boolean;
   micLevel?: number;
 }
@@ -15,6 +16,7 @@ const SIZE_CLASSES: Record<NonNullable<SoraAvatarProps['size']>, string> = {
 
 export function SoraAvatar({
   size = 'md',
+  pose = 'portrait',
   isSpeaking = false,
   micLevel = 0,
 }: SoraAvatarProps) {
@@ -26,6 +28,7 @@ export function SoraAvatar({
   const innerRingOpacity = isSpeaking ? 0.28 : clampedMic > 0.04 ? 0.22 : 0;
   const outerRingScale = isSpeaking ? 1.24 : 1 + clampedMic * 0.26;
   const outerRingOpacity = isSpeaking ? 0.14 : clampedMic > 0.08 ? 0.1 : 0;
+  const src = pose === 'dialogue' ? '/sora-dialogue.png' : '/sora-avatar.png';
 
   return (
     <div
@@ -54,7 +57,7 @@ export function SoraAvatar({
 
       {!imgError ? (
         <img
-          src="/sora-avatar.png"
+          src={src}
           alt="Photo de profil officielle de Sora"
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
