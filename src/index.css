@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
@@ -12,6 +13,12 @@
     color: #18181b;
     background-color: #f6f6f3;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  html.dark {
+    color: #f1f0ea;
+    background-color: #0e1113;
+    color-scheme: dark;
   }
 
   h1, h2, h3, h4 {
@@ -29,6 +36,9 @@
 }
 
 /* Subtle editorial prose styling for Sora markdown replies */
+.sora-prose {
+  overflow-wrap: anywhere;
+}
 .sora-prose h1,
 .sora-prose h2,
 .sora-prose h3 {
@@ -38,6 +48,12 @@
   letter-spacing: -0.015em;
   margin-top: 1.15rem;
   margin-bottom: 0.45rem;
+}
+html.dark .sora-prose h1,
+html.dark .sora-prose h2,
+html.dark .sora-prose h3 {
+  color: #f5f4ef;
+  letter-spacing: -0.005em;
 }
 .sora-prose h1 {
   font-size: 1.1875rem;
@@ -75,14 +91,23 @@
 .sora-prose li::marker {
   color: #0f766e;
 }
+html.dark .sora-prose li::marker {
+  color: #2dd4bf;
+}
 .sora-prose strong {
   font-weight: 600;
   color: #18181b;
+}
+html.dark .sora-prose strong {
+  color: #fafaf9;
 }
 .sora-prose hr {
   margin: 1rem 0;
   border: 0;
   border-top: 1px solid #e6e5df;
+}
+html.dark .sora-prose hr {
+  border-top-color: #252c31;
 }
 .sora-prose table {
   width: 100%;
@@ -96,8 +121,14 @@
   display: block;
   overflow-x: auto;
 }
+html.dark .sora-prose table {
+  border-color: #273036;
+}
 .sora-prose thead {
   background-color: #f6f6f3;
+}
+html.dark .sora-prose thead {
+  background-color: #1a2126;
 }
 .sora-prose th,
 .sora-prose td {
@@ -106,10 +137,17 @@
   border-bottom: 1px solid #efefe9;
   vertical-align: top;
 }
+html.dark .sora-prose th,
+html.dark .sora-prose td {
+  border-bottom-color: #222a2f;
+}
 .sora-prose th {
   font-weight: 600;
   color: #18181b;
   white-space: nowrap;
+}
+html.dark .sora-prose th {
+  color: #f4f4f0;
 }
 .sora-prose tbody tr:last-child td {
   border-bottom: 0;
@@ -125,6 +163,14 @@
   color: #115e59;
   text-decoration-color: #115e59;
 }
+html.dark .sora-prose a {
+  color: #2dd4bf;
+  text-decoration-color: rgba(45, 212, 191, 0.4);
+}
+html.dark .sora-prose a:hover {
+  color: #5eead4;
+  text-decoration-color: #5eead4;
+}
 .sora-prose code {
   font-family: var(--font-mono);
   font-size: 0.85em;
@@ -132,6 +178,10 @@
   color: #18181b;
   padding: 0.125rem 0.375rem;
   border-radius: 0.3rem;
+}
+html.dark .sora-prose code {
+  background-color: #1f272d;
+  color: #e2e8f0;
 }
 .sora-prose pre {
   font-family: var(--font-mono);
@@ -143,6 +193,10 @@
   overflow-x: auto;
   margin-top: 0.85rem;
   margin-bottom: 0.85rem;
+}
+html.dark .sora-prose pre {
+  background-color: #0b0e10;
+  border: 1px solid #242c32;
 }
 .sora-prose pre code {
   background-color: transparent;
@@ -157,6 +211,11 @@
   border: 1px solid #e6e5df;
   border-radius: 0.625rem;
   color: #3f3f46;
+}
+html.dark .sora-prose blockquote {
+  background-color: #192025;
+  border-color: #273036;
+  color: #d4d4d8;
 }
 
 @keyframes sora-msg-in {
@@ -201,6 +260,12 @@
 }
 .sora-scroll::-webkit-scrollbar-thumb:hover {
   background-color: #bdbdb4;
+}
+html.dark .sora-scroll::-webkit-scrollbar-thumb {
+  background-color: #2c353c;
+}
+html.dark .sora-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: #3d4851;
 }
 
 @media (prefers-reduced-motion: reduce) {

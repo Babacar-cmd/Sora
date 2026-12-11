@@ -3,13 +3,13 @@ import { SoraAvatar } from './SoraAvatar';
 export function AboutSoraView() {
   return (
     <div className="max-w-3xl mx-auto py-8 sm:py-10 px-4 sm:px-6 space-y-10">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6 pb-8 border-b border-[#E6E5DF]">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6 pb-8 border-b border-[#E6E5DF] dark:border-[#242C32]">
         <SoraAvatar size="xl" />
         <div>
-          <h1 className="text-2xl font-bold text-[#18181B]">
+          <h1 className="text-2xl font-bold text-[#18181B] dark:text-[#F5F4EF]">
             Sora, conseillère analytique et conversationnelle
           </h1>
-          <p className="mt-2 text-base text-[#52525B] leading-relaxed">
+          <p className="mt-2 text-base text-[#52525B] dark:text-[#A1A8B0] leading-relaxed">
             Conçue pour des échanges posés, structurés et factuels — à l’écrit comme à l’oral — afin d’éclairer vos décisions techniques, institutionnelles et stratégiques autour de l’architecture logicielle, de la cybersécurité, des données et des enjeux de développement.
           </p>
         </div>
@@ -17,82 +17,82 @@ export function AboutSoraView() {
 
       <section className="grid grid-cols-1 md:grid-cols-2 gap-8">
         <div>
-          <h2 className="text-base font-semibold text-[#18181B]">
+          <h2 className="text-base font-semibold text-[#18181B] dark:text-[#F1F0EA]">
             01. Trois modes en continuité
           </h2>
-          <p className="mt-2 text-sm text-[#52525B] leading-relaxed">
+          <p className="mt-2 text-sm text-[#52525B] dark:text-[#A1A8B0] leading-relaxed">
             Passez librement du mode écrit au mode vocal bidirectionnel en temps réel, ou combinez les deux en mode mixte. Le fil de votre conversation reste intact d’un mode à l’autre.
           </p>
         </div>
 
         <div>
-          <h2 className="text-base font-semibold text-[#18181B]">
+          <h2 className="text-base font-semibold text-[#18181B] dark:text-[#F1F0EA]">
             02. Français, wolof et anglais
           </h2>
-          <p className="mt-2 text-sm text-[#52525B] leading-relaxed">
+          <p className="mt-2 text-sm text-[#52525B] dark:text-[#A1A8B0] leading-relaxed">
             Sora s’adapte à votre registre — français courant, professionnel ou familier — tout en comprenant et en utilisant naturellement le wolof et l’anglais.
           </p>
         </div>
 
         <div>
-          <h2 className="text-base font-semibold text-[#18181B]">
+          <h2 className="text-base font-semibold text-[#18181B] dark:text-[#F1F0EA]">
             03. Mémoire transparente et consentie
           </h2>
-          <p className="mt-2 text-sm text-[#52525B] leading-relaxed">
+          <p className="mt-2 text-sm text-[#52525B] dark:text-[#A1A8B0] leading-relaxed">
             Vous gardez un contrôle total sur ce que Sora retient. Vous pouvez activer ou mettre en pause la mémoire à tout moment, consulter chaque note, la corriger ou la supprimer.
           </p>
         </div>
 
         <div>
-          <h2 className="text-base font-semibold text-[#18181B]">
+          <h2 className="text-base font-semibold text-[#18181B] dark:text-[#F1F0EA]">
             04. Vérifications numériques responsables
           </h2>
-          <p className="mt-2 text-sm text-[#52525B] leading-relaxed">
+          <p className="mt-2 text-sm text-[#52525B] dark:text-[#A1A8B0] leading-relaxed">
             Pour les vérifications personnelles comme le contrôle d’une adresse e-mail, Sora demande toujours votre autorisation explicite avant d’analyser les données publiques disponibles.
           </p>
         </div>
 
         <div>
-          <h2 className="text-base font-semibold text-[#18181B]">
+          <h2 className="text-base font-semibold text-[#18181B] dark:text-[#F1F0EA]">
             05. Architecture, cybersécurité, cloud et tests
           </h2>
-          <p className="mt-2 text-sm text-[#52525B] leading-relaxed">
+          <p className="mt-2 text-sm text-[#52525B] dark:text-[#A1A8B0] leading-relaxed">
             Conception d’architectures logicielles claires, bonnes pratiques de cybersécurité défensive (OWASP, moindre privilège), déploiement cloud conteneurisé et stratégies de tests automatisés.
           </p>
         </div>
 
         <div>
-          <h2 className="text-base font-semibold text-[#18181B]">
+          <h2 className="text-base font-semibold text-[#18181B] dark:text-[#F1F0EA]">
             06. Analyse de données et API intelligentes
           </h2>
-          <p className="mt-2 text-sm text-[#52525B] leading-relaxed">
+          <p className="mt-2 text-sm text-[#52525B] dark:text-[#A1A8B0] leading-relaxed">
             Exploration statistique exacte, détection de tendances ou d’anomalies, structuration SQL et conception d’intégrations d’API intelligentes fiables avec streaming, outils et gestion des quotas.
           </p>
         </div>
 
         <div>
-          <h2 className="text-base font-semibold text-[#18181B]">
+          <h2 className="text-base font-semibold text-[#18181B] dark:text-[#F1F0EA]">
             07. Partage multimédia, présentations et liens publics
           </h2>
-          <p className="mt-2 text-sm text-[#52525B] leading-relaxed">
+          <p className="mt-2 text-sm text-[#52525B] dark:text-[#A1A8B0] leading-relaxed">
             Partagez des images et des vidéos directement dans la discussion ou demandez à Sora de préparer une présentation exportée en PDF, Word et PowerPoint avec un lien public personnalisable à tout moment.
           </p>
         </div>
 
         <div>
-          <h2 className="text-base font-semibold text-[#18181B]">
-            08. Comparatif de systèmes & choix technologiques
+          <h2 className="text-base font-semibold text-[#18181B] dark:text-[#F1F0EA]">
+            08. Comparatif de systèmes &amp; choix technologiques
           </h2>
-          <p className="mt-2 text-sm text-[#52525B] leading-relaxed">
+          <p className="mt-2 text-sm text-[#52525B] dark:text-[#A1A8B0] leading-relaxed">
             Benchmark structuré des systèmes, architectures, bases de données, stacks applicatives et plateformes de déploiement avec matrice décisionnelle pondérée pour guider vos choix techniques.
           </p>
         </div>
 
         <div className="md:col-span-2">
-          <h2 className="text-base font-semibold text-[#18181B]">
-            09. Maîtrise du droit sénégalais & cadre OHADA
+          <h2 className="text-base font-semibold text-[#18181B] dark:text-[#F1F0EA]">
+            09. Maîtrise du droit sénégalais &amp; cadre OHADA
           </h2>
-          <p className="mt-2 text-sm text-[#52525B] leading-relaxed">
+          <p className="mt-2 text-sm text-[#52525B] dark:text-[#A1A8B0] leading-relaxed">
             Connaissance structurée des grands codes et textes du Sénégal (Constitution, COCC, Code de la famille, Code du travail, Code pénal, foncier, CGI, marchés publics, protection des données CDP) ainsi que des Actes uniformes OHADA et directives UEMOA/CEDEAO.
           </p>
         </div>

@@ -66,17 +66,17 @@ export function OsintPanel({
 
   return (
     <div className="max-w-4xl mx-auto py-6 sm:py-8 px-4 sm:px-6">
-      <div className="pb-5 border-b border-[#E6E5DF]">
-        <h2 className="text-lg font-semibold text-[#18181B]">
+      <div className="pb-5 border-b border-[#E6E5DF] dark:border-[#242C32]">
+        <h2 className="text-lg font-semibold text-[#18181B] dark:text-[#F5F4EF]">
           Vérifications numériques responsables
         </h2>
-        <p className="mt-1 text-sm text-[#52525B] max-w-2xl">
+        <p className="mt-1 text-sm text-[#52525B] dark:text-[#A1A8B0] max-w-2xl">
           Inspectez la configuration publique d’un domaine (DNS, SPF, DMARC, RDAP, en-têtes HTTPS) ou vérifiez le contexte sécurité d’une adresse e-mail avec votre autorisation explicite.
         </p>
       </div>
 
       <form onSubmit={handleInspect} className="mt-6 space-y-4">
-        <div className="inline-flex p-1 bg-[#EFEFE9] rounded-lg">
+        <div className="inline-flex flex-wrap max-w-full p-1 bg-[#EFEFE9] dark:bg-[#161B1F] rounded-lg">
           <button
             type="button"
             onClick={() => {
@@ -85,8 +85,8 @@ export function OsintPanel({
             }}
             className={`min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               mode === 'domain'
-                ? 'bg-white text-[#18181B] shadow-xs'
-                : 'text-[#52525B] hover:text-[#18181B]'
+                ? 'bg-white dark:bg-[#232B31] text-[#18181B] dark:text-white shadow-xs'
+                : 'text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-white'
             }`}
           >
             Domaine (DNS & RDAP)
@@ -99,8 +99,8 @@ export function OsintPanel({
             }}
             className={`min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               mode === 'email'
-                ? 'bg-white text-[#18181B] shadow-xs'
-                : 'text-[#52525B] hover:text-[#18181B]'
+                ? 'bg-white dark:bg-[#232B31] text-[#18181B] dark:text-white shadow-xs'
+                : 'text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-white'
             }`}
           >
             Adresse e-mail
@@ -117,7 +117,7 @@ export function OsintPanel({
                 ? 'Ex. lemonde.fr ou example.org'
                 : 'Ex. prenom.nom@exemple.fr'
             }
-            className="min-h-[46px] sm:min-h-0 flex-1 px-3.5 py-2.5 text-base sm:text-sm bg-white border border-[#DCDCD5] rounded-lg text-[#18181B] placeholder:text-[#71717A] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30"
+            className="min-h-[46px] sm:min-h-0 flex-1 px-3.5 py-2.5 text-base sm:text-sm bg-white dark:bg-[#161B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] placeholder:text-[#71717A] dark:placeholder:text-[#7E8790] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 dark:focus:ring-[#2DD4BF]/30"
           />
           <button
             type="submit"
@@ -130,12 +130,12 @@ export function OsintPanel({
         </div>
 
         {mode === 'email' && (
-          <label className="flex items-start gap-2.5 text-sm text-[#3F3F46] cursor-pointer">
+          <label className="flex items-start gap-2.5 text-sm text-[#3F3F46] dark:text-[#CBD5E1] cursor-pointer">
             <input
               type="checkbox"
               checked={authorized}
               onChange={(e) => setAuthorized(e.target.checked)}
-              className="mt-1 rounded border-[#D4D4CE] text-[#0F766E] focus:ring-[#0F766E]"
+              className="mt-1 rounded border-[#D4D4CE] dark:border-[#3A444C] text-[#0F766E] focus:ring-[#0F766E]"
             />
             <span>
               Je confirme qu’il s’agit de mon adresse e-mail ou que je suis dûment autorisé à effectuer cette vérification.
@@ -144,7 +144,7 @@ export function OsintPanel({
         )}
 
         {error && (
-          <p className="text-sm text-[#B91C1C]" role="alert">
+          <p className="text-sm text-[#B91C1C] dark:text-[#FCA5A5]" role="alert">
             {error}
           </p>
         )}
@@ -152,20 +152,20 @@ export function OsintPanel({
 
       <div className="mt-8 space-y-6">
         {findings.length === 0 ? (
-          <div className="py-12 text-center border border-dashed border-[#DCDCD5] rounded-lg text-sm text-[#71717A]">
+          <div className="py-12 text-center border border-dashed border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-sm text-[#71717A] dark:text-[#9CA3AF]">
             Aucune analyse enregistrée pour le moment. Posez une question d’investigation à Sora ou lancez une vérification ci-dessus.
           </div>
         ) : (
           findings.map((finding) => (
             <article
               key={finding.id}
-              className="bg-white border border-[#E6E5DF] rounded-lg p-5"
+              className="bg-white dark:bg-[#151A1E] border border-[#E6E5DF] dark:border-[#252D33] rounded-lg p-5"
             >
-              <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[#EFEFE9]">
+              <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[#EFEFE9] dark:border-[#222A30]">
                 <div>
-                  <div className="flex items-center gap-2 text-xs text-[#71717A]">
-                    <ShieldCheck className="w-4 h-4 text-[#0F766E]" />
-                    <span className="font-medium text-[#0F766E] uppercase tracking-wide">
+                  <div className="flex items-center gap-2 text-xs text-[#71717A] dark:text-[#9CA3AF]">
+                    <ShieldCheck className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
+                    <span className="font-medium text-[#0F766E] dark:text-[#2DD4BF] uppercase tracking-wide">
                       {finding.kind}
                     </span>
                     <span aria-hidden="true">·</span>
@@ -176,7 +176,7 @@ export function OsintPanel({
                       }).format(new Date(finding.timestamp))}
                     </span>
                   </div>
-                  <h3 className="mt-1 text-base font-semibold text-[#18181B]">
+                  <h3 className="mt-1 text-base font-semibold text-[#18181B] dark:text-[#F5F4EF]">
                     {finding.summary}
                   </h3>
                 </div>
@@ -184,7 +184,7 @@ export function OsintPanel({
                 <button
                   type="button"
                   onClick={() => onAskSoraAboutFinding(finding)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#18181B] bg-[#F6F6F3] border border-[#DCDCD5] rounded-md hover:bg-[#EFEFE9] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#18181B] dark:text-[#F1F0EA] bg-[#F6F6F3] dark:bg-[#1C2328] border border-[#DCDCD5] dark:border-[#2C353C] rounded-md hover:bg-[#EFEFE9] dark:hover:bg-[#242D33] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <MessageSquare className="w-3.5 h-3.5" />
                   <span>Analyser avec Sora</span>
@@ -194,10 +194,10 @@ export function OsintPanel({
               <dl className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
                 {Object.entries(finding.details).map(([key, value]) => (
                   <div key={key} className="min-w-0">
-                    <dt className="text-xs text-[#71717A]">
+                    <dt className="text-xs text-[#71717A] dark:text-[#9CA3AF]">
                       {key.replace(/_/g, ' ')}
                     </dt>
-                    <dd className="mt-0.5 font-mono text-xs text-[#18181B] break-all tabular-nums">
+                    <dd className="mt-0.5 font-mono text-xs text-[#18181B] dark:text-[#E5E7EB] break-all tabular-nums">
                       {typeof value === 'boolean'
                         ? value
                           ? 'Présent'
@@ -211,14 +211,14 @@ export function OsintPanel({
               </dl>
 
               {finding.sources && finding.sources.length > 0 && (
-                <div className="mt-4 pt-3 border-t border-[#EFEFE9] flex flex-wrap gap-3 text-xs">
+                <div className="mt-4 pt-3 border-t border-[#EFEFE9] dark:border-[#222A30] flex flex-wrap gap-3 text-xs">
                   {finding.sources.map((src) => (
                     <a
                       key={src.uri}
                       href={src.uri}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-[#0F766E] hover:underline"
+                      className="inline-flex items-center gap-1 text-[#0F766E] dark:text-[#2DD4BF] hover:underline"
                     >
                       <span>{src.title}</span>
                       <ExternalLink className="w-3 h-3" />

@@ -7,6 +7,18 @@
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
     <meta name="theme-color" content="#F6F6F3" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('sora-theme');
+          if (t === 'dark') {
+            document.documentElement.classList.add('dark');
+            var m = document.querySelector('meta[name="theme-color"]');
+            if (m) m.setAttribute('content', '#0E1113');
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="icon" type="image/png" href="/sora-avatar.png" />
     <title>Sora — Assistante conversationnelle</title>
     <meta
@@ -27,7 +39,7 @@
       rel="stylesheet"
     />
   </head>
-  <body class="bg-[#F6F6F3] text-[#18181B] antialiased selection:bg-[#0F766E]/15 selection:text-[#115E59]">
+  <body class="bg-[#F6F6F3] dark:bg-[#0E1113] text-[#18181B] dark:text-[#F1F0EA] antialiased selection:bg-[#0F766E]/15 dark:selection:bg-[#2DD4BF]/20 selection:text-[#115E59] dark:selection:text-[#5EEAD4]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -3,11 +3,14 @@ import {
   Mic,
   MicOff,
   Minimize2,
+  Moon,
   Phone,
   PhoneOff,
+  Sun,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { BABACAR_AVATAR_SRC, BabacarAvatar } from './BabacarAvatar';
 import { SoraAvatar } from './SoraAvatar';
 import type {
   AudioInputDevice,
@@ -17,6 +20,8 @@ import type { CommunicationMode, VoiceOption } from '../types/sora';
 
 interface VoiceStageProps {
   mode: CommunicationMode;
+  theme?: 'light' | 'dark';
+  onToggleTheme?: () => void;
   connectionState: LiveConnectionState;
   liveError: string | null;
   isSoraSpeaking: boolean;
@@ -49,6 +54,8 @@ function formatDuration(totalSeconds: number): string {
 
 export function VoiceStage({
   mode,
+  theme = 'light',
+  onToggleTheme,
   connectionState,
   liveError,
   isSoraSpeaking,
@@ -97,42 +104,38 @@ export function VoiceStage({
     ? 'Prête à t’écouter, Babacar — comment vas-tu aujourd’hui ?'
     : 'Mode mixte — lance l’appel, Babacar, pour parler et écrire dans le même fil';
 
+  const clampedMic = Math.min(1, Math.max(0, micLevel));
+  const isBabacarSpeaking = isConnected && micEnabled && clampedMic > 0.05 && !isSoraSpeaking;
+
   if (mode === 'voice') {
-    const clampedMic = Math.min(1, Math.max(0, micLevel));
-    const ambientScale = isSoraSpeaking
-      ? 1.08
-      : isConnected && micEnabled
-      ? 1 + clampedMic * 0.14
-      : 1;
-    const ambientOpacity = isSoraSpeaking
-      ? 0.24
-      : isConnected && micEnabled && clampedMic > 0.05
-      ? 0.18
-      : 0.08;
+    const soraAmbientScale = isSoraSpeaking ? 1.08 : 1;
+    const soraAmbientOpacity = isSoraSpeaking ? 0.24 : 0.08;
+    const babacarAmbientScale = isConnected && micEnabled ? 1 + clampedMic * 0.14 : 1;
+    const babacarAmbientOpacity = isBabacarSpeaking ? 0.24 : 0.07;
 
     return (
       <section
-        aria-label="Conversation vocale plein écran avec Sora"
-        className="fixed inset-0 z-50 flex flex-col bg-[#F6F6F3] text-[#18181B] overflow-hidden"
+        aria-label="Conversation vocale plein écran entre Sora et Babacar"
+        className="fixed inset-0 z-50 flex flex-col bg-[#F6F6F3] dark:bg-[#0E1113] bg-[radial-gradient(ellipse_at_top,_rgba(15,118,110,0.08)_0%,_rgba(246,246,243,0)_62%)] dark:bg-[radial-gradient(ellipse_at_top,_rgba(45,212,191,0.08)_0%,_rgba(14,17,19,0)_62%)] text-[#18181B] dark:text-[#F1F0EA] overflow-y-auto overscroll-contain"
       >
         {/* Top Floating Bar */}
-        <header className="relative z-20 shrink-0 px-4 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="text-lg font-bold tracking-tight text-[#18181B]">
-              Sora
+        <header className="relative z-20 shrink-0 px-3 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 min-w-0">
+            <span className="text-base sm:text-lg font-bold tracking-tight text-[#18181B] dark:text-[#F5F4EF] whitespace-nowrap">
+              Sora · Babacar
             </span>
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52525B]">
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52525B] dark:text-[#A1A8B0] whitespace-nowrap">
               <span
-                className={`w-1.5 h-1.5 rounded-full ${
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                   isConnected
-                    ? 'bg-[#0F766E]'
+                    ? 'bg-[#0F766E] dark:bg-[#2DD4BF]'
                     : isConnecting
                     ? 'bg-amber-500'
-                    : 'bg-[#A1A1AA]'
+                    : 'bg-[#A1A1AA] dark:bg-[#525B63]'
                 }`}
               />
               {isConnected ? (
-                <span className="font-mono tabular-nums text-[#0F766E]">
+                <span className="font-mono tabular-nums text-[#0F766E] dark:text-[#2DD4BF]">
                   En appel · {formatDuration(elapsedSeconds)}
                 </span>
               ) : isConnecting ? (
@@ -143,27 +146,51 @@ export function VoiceStage({
             </span>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
+            {onToggleTheme && (
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                aria-label={
+                  theme === 'dark'
+                    ? 'Passer en mode clair'
+                    : 'Passer en mode sombre'
+                }
+                title={
+                  theme === 'dark'
+                    ? 'Passer en mode clair'
+                    : 'Passer en mode sombre'
+                }
+                className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-xl bg-white/90 dark:bg-[#161B1F] border border-[#E2E0D8] dark:border-[#283137] text-[#3F3F46] dark:text-[#D4D9DF] hover:text-[#18181B] dark:hover:text-white transition-colors cursor-pointer"
+              >
+                {theme === 'dark' ? (
+                  <Sun className="w-4 h-4 text-[#FBBF24]" />
+                ) : (
+                  <Moon className="w-4 h-4 text-[#0F766E]" />
+                )}
+              </button>
+            )}
+
             {onSelectMode && (
-              <div className="flex items-center gap-0.5 p-1 bg-[#EAEAE3] rounded-xl">
+              <div className="flex items-center gap-0.5 p-1 bg-[#EAEAE3] dark:bg-[#171D22] border border-transparent dark:border-[#262F35] rounded-xl">
                 <button
                   type="button"
                   onClick={() => onSelectMode('text')}
-                  className="min-h-[34px] px-2.5 sm:px-3 py-1 text-xs font-medium rounded-lg text-[#52525B] hover:text-[#18181B] transition-colors cursor-pointer"
+                  className="min-h-[34px] px-2.5 sm:px-3 py-1 text-xs font-medium rounded-lg text-[#52525B] dark:text-[#A1A8B0] hover:text-[#18181B] dark:hover:text-white transition-colors cursor-pointer"
                 >
                   Écrit
                 </button>
                 <button
                   type="button"
                   onClick={() => onSelectMode('voice')}
-                  className="min-h-[34px] px-2.5 sm:px-3 py-1 text-xs font-medium rounded-lg bg-white text-[#18181B] shadow-xs cursor-pointer"
+                  className="min-h-[34px] px-2.5 sm:px-3 py-1 text-xs font-medium rounded-lg bg-white dark:bg-[#232B31] text-[#18181B] dark:text-white shadow-xs cursor-pointer"
                 >
                   Vocal
                 </button>
                 <button
                   type="button"
                   onClick={() => onSelectMode('mixed')}
-                  className="min-h-[34px] px-2.5 sm:px-3 py-1 text-xs font-medium rounded-lg text-[#52525B] hover:text-[#18181B] transition-colors cursor-pointer inline-flex items-center gap-1"
+                  className="min-h-[34px] px-2.5 sm:px-3 py-1 text-xs font-medium rounded-lg text-[#52525B] dark:text-[#A1A8B0] hover:text-[#18181B] dark:hover:text-white transition-colors cursor-pointer inline-flex items-center gap-1"
                   title="Revenir au fil mixte écrit + vocal"
                 >
                   <Minimize2 className="w-3 h-3 hidden sm:inline" />
@@ -174,49 +201,148 @@ export function VoiceStage({
           </div>
         </header>
 
-        {/* Full-Screen Portrait Stage */}
-        <div className="relative flex-1 min-h-0 w-full flex items-end justify-center overflow-hidden px-3 sm:px-8">
-          {/* Subtle responsive voice halo behind Sora's silhouette */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-1/2 w-[min(78vw,540px)] h-[min(78vw,540px)] rounded-full bg-[#0F766E] blur-3xl transition-all duration-200 ease-out"
-            style={{
-              transform: `translate(-50%, -50%) scale(${ambientScale})`,
-              opacity: ambientOpacity,
-            }}
-          />
+        {/* Full-Screen Dual Studio Portrait Stage (Sora + Babacar) */}
+        <div className="relative flex-1 min-h-[210px] sm:min-h-[260px] w-full flex items-center justify-center px-3 sm:px-8 py-2">
+          <div className="w-full max-w-4xl h-full max-h-[56dvh] sm:max-h-[62dvh] min-h-[200px] sm:min-h-[250px] grid grid-cols-2 gap-3 sm:gap-6 items-stretch">
+            {/* Sora Studio Portrait Card */}
+            <div
+              className={`relative rounded-3xl overflow-hidden bg-gradient-to-b from-[#E5EFEA] via-[#EBE6D8] to-[#DDD5C4] dark:from-[#1A2625] dark:via-[#161D20] dark:to-[#111619] transition-all duration-300 shadow-[0_14px_38px_rgba(24,24,27,0.09)] dark:shadow-[0_16px_42px_rgba(0,0,0,0.45)] ${
+                isSoraSpeaking
+                  ? 'ring-2 ring-[#0F766E] dark:ring-[#2DD4BF]'
+                  : 'ring-1 ring-[#DEDAD0] dark:ring-[#283238]'
+              }`}
+            >
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-1/2 w-[78%] h-[78%] rounded-full bg-[#0F766E] dark:bg-[#2DD4BF] blur-3xl transition-all duration-200 ease-out"
+                style={{
+                  transform: `translate(-50%, -50%) scale(${soraAmbientScale})`,
+                  opacity: soraAmbientOpacity,
+                }}
+              />
 
-          <img
-            src="/sora-avatar.png"
-            alt="Photo de profil officielle de Sora"
-            referrerPolicy="no-referrer"
-            className={`relative z-10 h-full max-h-[82dvh] w-auto max-w-full object-contain object-bottom select-none drop-shadow-[0_18px_40px_rgba(24,24,27,0.08)] transition-transform duration-300 ease-out ${
-              isSoraSpeaking ? 'scale-[1.015]' : 'scale-100'
-            }`}
-          />
+              <img
+                src="/sora-avatar.png"
+                alt="Photo de profil officielle de Sora"
+                referrerPolicy="no-referrer"
+                className={`relative z-10 w-full h-full object-contain object-bottom pt-3 sm:pt-5 select-none drop-shadow-[0_14px_26px_rgba(24,24,27,0.14)] transition-transform duration-300 ease-out ${
+                  isSoraSpeaking ? 'scale-[1.02]' : 'scale-100'
+                }`}
+              />
 
-          {/* Bottom soft gradient fade so docked controls remain crisp over her robe */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-44 sm:h-52 z-10 bg-gradient-to-t from-[#F6F6F3] via-[#F6F6F3]/85 to-transparent"
-          />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-24 sm:h-28 z-10 bg-gradient-to-t from-black/80 via-black/35 to-transparent"
+              />
+
+              <div className="absolute inset-x-0 bottom-0 z-20 p-3 sm:p-5 flex items-end justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm sm:text-base font-semibold text-white tracking-tight truncate">
+                    Sora
+                  </p>
+                  <p className="text-[11px] sm:text-xs text-white/80 truncate">
+                    {isSoraSpeaking
+                      ? 'Parle maintenant'
+                      : isConnected
+                      ? 'À l’écoute'
+                      : 'Conseillère'}
+                  </p>
+                </div>
+                {isSoraSpeaking && (
+                  <div className="flex items-end gap-0.5 h-4 shrink-0" aria-hidden="true">
+                    {[0, 1, 2].map((bar) => (
+                      <span
+                        key={bar}
+                        className="w-1 h-3.5 rounded-full bg-[#2DD4BF] animate-sora-cadence"
+                        style={{ animationDelay: `${bar * 120}ms` }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Babacar Studio Portrait Card */}
+            <div
+              className={`relative rounded-3xl overflow-hidden bg-[#2E1916] transition-all duration-300 shadow-[0_14px_38px_rgba(24,24,27,0.11)] dark:shadow-[0_16px_42px_rgba(0,0,0,0.45)] ${
+                isBabacarSpeaking
+                  ? 'ring-2 ring-[#0F766E] dark:ring-[#2DD4BF]'
+                  : 'ring-1 ring-[#DEDAD0] dark:ring-[#283238]'
+              }`}
+            >
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-1/2 w-[78%] h-[78%] rounded-full bg-[#0F766E] dark:bg-[#2DD4BF] blur-3xl transition-all duration-150 ease-out"
+                style={{
+                  transform: `translate(-50%, -50%) scale(${babacarAmbientScale})`,
+                  opacity: babacarAmbientOpacity,
+                }}
+              />
+
+              <img
+                src={BABACAR_AVATAR_SRC}
+                alt="Photo de profil de Babacar Mbow"
+                referrerPolicy="no-referrer"
+                className={`relative z-10 w-full h-full object-cover object-[50%_14%] select-none transition-transform duration-200 ease-out ${
+                  isBabacarSpeaking ? 'scale-[1.02]' : 'scale-100'
+                }`}
+              />
+
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-24 sm:h-28 z-10 bg-gradient-to-t from-black/80 via-black/35 to-transparent"
+              />
+
+              <div className="absolute inset-x-0 bottom-0 z-20 p-3 sm:p-5 flex items-end justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm sm:text-base font-semibold text-white tracking-tight truncate">
+                    Babacar Mbow
+                  </p>
+                  <p className="text-[11px] sm:text-xs text-white/80 truncate">
+                    {!isConnected
+                      ? 'Vous'
+                      : !micEnabled
+                      ? 'Micro coupé'
+                      : isBabacarSpeaking
+                      ? 'Vous parlez'
+                      : 'Micro actif'}
+                  </p>
+                </div>
+                {isConnected && micEnabled && (
+                  <div className="flex items-end gap-0.5 h-4 shrink-0" aria-hidden="true">
+                    {[0.55, 0.95, 0.68].map((w, idx) => (
+                      <span
+                        key={idx}
+                        className={`w-1 h-3.5 rounded-full origin-bottom transition-transform duration-75 ${
+                          clampedMic > 0.05 ? 'bg-[#2DD4BF]' : 'bg-white/40'
+                        }`}
+                        style={{
+                          transform: `scaleY(${Math.max(0.25, Math.min(1, clampedMic * 1.6 * w))})`,
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* Bottom Dock: Live Subtitles, Acoustic Equalizer & Call Controls */}
         <footer className="relative z-20 shrink-0 px-4 sm:px-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-2 flex flex-col items-center gap-3">
           {latestMessage && latestMessage.text.trim() && (
-            <div className="w-full max-w-2xl px-4 py-2.5 rounded-2xl bg-white/85 backdrop-blur-md border border-[#E6E5DF] text-center shadow-xs">
-              <p className="text-[11px] font-medium uppercase tracking-wide text-[#0F766E] mb-0.5">
-                {latestMessage.role === 'sora' ? 'Sora' : 'Vous'}
+            <div className="w-full max-w-2xl px-4 py-2.5 rounded-2xl bg-white/85 dark:bg-[#161B1F]/90 backdrop-blur-md border border-[#E6E5DF] dark:border-[#262F35] text-center shadow-xs">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-[#0F766E] dark:text-[#2DD4BF] mb-0.5">
+                {latestMessage.role === 'sora' ? 'Sora' : 'Babacar'}
               </p>
-              <p className="text-xs sm:text-sm text-[#18181B] leading-relaxed line-clamp-2">
+              <p className="text-xs sm:text-sm text-[#18181B] dark:text-[#F1F0EA] leading-relaxed line-clamp-2">
                 {latestMessage.text}
               </p>
             </div>
           )}
 
           <div className="w-full max-w-xl flex flex-col items-center gap-3">
-            <p className="text-xs sm:text-sm text-[#52525B] text-center leading-relaxed">
+            <p className="text-xs sm:text-sm text-[#52525B] dark:text-[#A1A8B0] text-center leading-relaxed">
               {statusLabel}
             </p>
 
@@ -232,10 +358,10 @@ export function VoiceStage({
                         key={idx}
                         className={`w-1 h-4 rounded-full origin-center transition-transform duration-75 ${
                           isSoraSpeaking
-                            ? 'bg-[#0F766E] animate-sora-cadence'
+                            ? 'bg-[#0F766E] dark:bg-[#2DD4BF] animate-sora-cadence'
                             : micEnabled && micLevel > 0.05
-                            ? 'bg-[#0F766E]'
-                            : 'bg-[#D6D5CE]'
+                            ? 'bg-[#0F766E] dark:bg-[#2DD4BF]'
+                            : 'bg-[#D6D5CE] dark:bg-[#2E373E]'
                         }`}
                         style={
                           isSoraSpeaking
@@ -247,9 +373,9 @@ export function VoiceStage({
                   })}
                 </div>
 
-                <div className="flex-1 h-1.5 bg-[#E6E5DF] rounded-full overflow-hidden">
+                <div className="flex-1 h-1.5 bg-[#E6E5DF] dark:bg-[#252D33] rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-[#0F766E] transition-transform duration-75 origin-left"
+                    className="h-full bg-[#0F766E] dark:bg-[#2DD4BF] transition-transform duration-75 origin-left"
                     style={{
                       transform: `scaleX(${
                         micEnabled ? Math.max(0.03, micLevel) : 0
@@ -262,7 +388,10 @@ export function VoiceStage({
 
             {!isConnected && (
               <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
-                <label htmlFor="voice-select-fullscreen" className="text-[#71717A]">
+                <label
+                  htmlFor="voice-select-fullscreen"
+                  className="text-[#71717A] dark:text-[#9CA3AF]"
+                >
                   Voix :
                 </label>
                 <select
@@ -270,7 +399,7 @@ export function VoiceStage({
                   value={selectedVoice}
                   disabled={isConnecting}
                   onChange={(e) => onSelectVoice(e.target.value)}
-                  className="min-h-[40px] sm:min-h-0 text-base sm:text-xs px-3 py-1.5 bg-white border border-[#DCDCD5] rounded-lg text-[#18181B] disabled:opacity-60 focus:outline-none focus:border-[#0F766E] max-w-full"
+                  className="min-h-[40px] sm:min-h-0 text-base sm:text-xs px-3 py-1.5 bg-white dark:bg-[#161B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] disabled:opacity-60 focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF] max-w-full"
                 >
                   {voices.map((v) => (
                     <option key={v.id} value={v.id}>
@@ -283,7 +412,10 @@ export function VoiceStage({
 
             {isConnected && (audioInputs.length > 1 || activeInputLabel) && (
               <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
-                <label htmlFor="mic-select-fullscreen" className="text-[#71717A]">
+                <label
+                  htmlFor="mic-select-fullscreen"
+                  className="text-[#71717A] dark:text-[#9CA3AF]"
+                >
                   Micro :
                 </label>
                 {audioInputs.length > 1 && onSelectInputDevice ? (
@@ -291,7 +423,7 @@ export function VoiceStage({
                     id="mic-select-fullscreen"
                     value={selectedInputId}
                     onChange={(e) => onSelectInputDevice(e.target.value)}
-                    className="min-h-[38px] sm:min-h-0 text-sm sm:text-xs px-2.5 py-1 bg-white/90 border border-[#DCDCD5] rounded-lg text-[#18181B] focus:outline-none focus:border-[#0F766E] max-w-[260px] truncate"
+                    className="min-h-[38px] sm:min-h-0 text-sm sm:text-xs px-2.5 py-1 bg-white/90 dark:bg-[#161B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF] max-w-[260px] truncate"
                   >
                     <option value="">
                       Auto ({activeInputLabel || 'écouteurs prioritaires'})
@@ -303,7 +435,7 @@ export function VoiceStage({
                     ))}
                   </select>
                 ) : (
-                  <span className="text-[#52525B] truncate max-w-[240px]">
+                  <span className="text-[#52525B] dark:text-[#A1A8B0] truncate max-w-[240px]">
                     {activeInputLabel}
                   </span>
                 )}
@@ -311,7 +443,7 @@ export function VoiceStage({
             )}
 
             {liveError && (
-              <p className="text-xs text-[#B91C1C] text-center" role="alert">
+              <p className="text-xs text-[#B91C1C] dark:text-[#FCA5A5] text-center" role="alert">
                 {liveError}
               </p>
             )}
@@ -335,12 +467,12 @@ export function VoiceStage({
                     aria-pressed={micEnabled}
                     className={`min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium rounded-xl border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       micEnabled
-                        ? 'bg-white text-[#18181B] border-[#DCDCD5] hover:bg-[#EFEFE9]'
-                        : 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]'
+                        ? 'bg-white dark:bg-[#181E23] text-[#18181B] dark:text-[#F1F0EA] border-[#DCDCD5] dark:border-[#2C353C] hover:bg-[#EFEFE9] dark:hover:bg-[#20282F]'
+                        : 'bg-[#FEF2F2] dark:bg-[#2C1618] text-[#B91C1C] dark:text-[#FCA5A5] border-[#FECACA] dark:border-[#7F1D1D]'
                     }`}
                   >
                     {micEnabled ? (
-                      <Mic className="w-4 h-4 text-[#0F766E]" />
+                      <Mic className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
                     ) : (
                       <MicOff className="w-4 h-4" />
                     )}
@@ -353,12 +485,12 @@ export function VoiceStage({
                     aria-pressed={soraVoiceEnabled}
                     className={`min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium rounded-xl border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       soraVoiceEnabled
-                        ? 'bg-white text-[#18181B] border-[#DCDCD5] hover:bg-[#EFEFE9]'
-                        : 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]'
+                        ? 'bg-white dark:bg-[#181E23] text-[#18181B] dark:text-[#F1F0EA] border-[#DCDCD5] dark:border-[#2C353C] hover:bg-[#EFEFE9] dark:hover:bg-[#20282F]'
+                        : 'bg-[#FEF2F2] dark:bg-[#2C1618] text-[#B91C1C] dark:text-[#FCA5A5] border-[#FECACA] dark:border-[#7F1D1D]'
                     }`}
                   >
                     {soraVoiceEnabled ? (
-                      <Volume2 className="w-4 h-4 text-[#0F766E]" />
+                      <Volume2 className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
                     ) : (
                       <VolumeX className="w-4 h-4" />
                     )}
@@ -369,7 +501,7 @@ export function VoiceStage({
                     <button
                       type="button"
                       onClick={onInterruptSora}
-                      className="min-h-[44px] px-4 py-2.5 text-xs font-medium rounded-xl border border-[#DCDCD5] bg-white text-[#18181B] hover:bg-[#EFEFE9] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      className="min-h-[44px] px-4 py-2.5 text-xs font-medium rounded-xl border border-[#DCDCD5] dark:border-[#2C353C] bg-white dark:bg-[#181E23] text-[#18181B] dark:text-[#F1F0EA] hover:bg-[#EFEFE9] dark:hover:bg-[#20282F] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       Interrompre
                     </button>
@@ -378,7 +510,7 @@ export function VoiceStage({
                   <button
                     type="button"
                     onClick={onDisconnect}
-                    className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-medium rounded-xl bg-[#18181B] text-white hover:bg-[#27272A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-medium rounded-xl bg-[#18181B] dark:bg-[#B91C1C] text-white hover:bg-[#27272A] dark:hover:bg-[#991B1B] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <PhoneOff className="w-4 h-4" />
                     <span>Raccrocher</span>
@@ -394,30 +526,42 @@ export function VoiceStage({
 
   return (
     <section
-      aria-label="Espace vocal avec Sora"
-      className="bg-white border border-[#E6E5DF] rounded-2xl shadow-[0_2px_10px_rgba(24,24,27,0.03)] transition-colors p-4 sm:p-5"
+      aria-label="Espace vocal avec Sora et Babacar"
+      className="bg-gradient-to-br from-white via-white to-[#F4F8F7] dark:from-[#161B1F] dark:via-[#151A1E] dark:to-[#131C1B] border border-[#E4E2DA] dark:border-[#262F35] rounded-2xl shadow-[0_6px_22px_rgba(24,24,27,0.04)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.3)] transition-colors p-4 sm:p-5"
     >
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
         <div className="flex items-start sm:items-center gap-3.5 sm:gap-5 min-w-0">
-          <SoraAvatar
-            size="md"
-            isSpeaking={isSoraSpeaking}
-            micLevel={isConnected && micEnabled ? micLevel : 0}
-          />
+          {/* Paired Duo Studio Avatars: Sora + Babacar */}
+          <div className="flex items-center -space-x-2 shrink-0">
+            <div className="relative z-10">
+              <SoraAvatar
+                size="md"
+                isSpeaking={isSoraSpeaking}
+                micLevel={0}
+              />
+            </div>
+            <div className="relative z-20">
+              <BabacarAvatar
+                size="md"
+                isSpeaking={isBabacarSpeaking}
+                micLevel={isConnected && micEnabled ? micLevel : 0}
+              />
+            </div>
+          </div>
 
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              <h2 className="text-[15px] sm:text-base font-semibold text-[#18181B]">
-                Conversation vocale avec Sora
+              <h2 className="text-[15px] sm:text-base font-semibold text-[#18181B] dark:text-[#F5F4EF]">
+                Conversation vocale · Sora &amp; Babacar
               </h2>
               {isConnected && (
-                <span className="text-xs font-mono tabular-nums text-[#0F766E]">
+                <span className="text-xs font-mono tabular-nums text-[#0F766E] dark:text-[#2DD4BF]">
                   · {formatDuration(elapsedSeconds)}
                 </span>
               )}
             </div>
 
-            <p className="mt-1 text-xs sm:text-sm text-[#52525B] leading-relaxed max-w-lg">
+            <p className="mt-1 text-xs sm:text-sm text-[#52525B] dark:text-[#A1A8B0] leading-relaxed max-w-lg">
               {statusLabel}
             </p>
 
@@ -437,10 +581,10 @@ export function VoiceStage({
                         key={idx}
                         className={`w-1 h-4 rounded-full origin-center transition-transform duration-75 ${
                           isSoraSpeaking
-                            ? 'bg-[#0F766E] animate-sora-cadence'
+                            ? 'bg-[#0F766E] dark:bg-[#2DD4BF] animate-sora-cadence'
                             : micEnabled && micLevel > 0.05
-                            ? 'bg-[#0F766E]'
-                            : 'bg-[#D6D5CE]'
+                            ? 'bg-[#0F766E] dark:bg-[#2DD4BF]'
+                            : 'bg-[#D6D5CE] dark:bg-[#2E373E]'
                         }`}
                         style={
                           isSoraSpeaking
@@ -452,9 +596,9 @@ export function VoiceStage({
                   })}
                 </div>
 
-                <div className="flex-1 h-1.5 bg-[#EFEFE9] rounded-full overflow-hidden">
+                <div className="flex-1 h-1.5 bg-[#EFEFE9] dark:bg-[#252D33] rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-[#0F766E] transition-transform duration-75 origin-left"
+                    className="h-full bg-[#0F766E] dark:bg-[#2DD4BF] transition-transform duration-75 origin-left"
                     style={{
                       transform: `scaleX(${
                         micEnabled ? Math.max(0.03, micLevel) : 0
@@ -462,7 +606,7 @@ export function VoiceStage({
                     }}
                   />
                 </div>
-                <span className="text-[11px] text-[#71717A] whitespace-nowrap">
+                <span className="text-[11px] text-[#71717A] dark:text-[#9CA3AF] whitespace-nowrap">
                   {isSoraSpeaking
                     ? 'Sora parle'
                     : micEnabled
@@ -472,9 +616,9 @@ export function VoiceStage({
               </div>
             )}
 
-            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
-              <div className="flex items-center gap-2">
-                <label htmlFor="voice-select" className="text-[#71717A]">
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs min-w-0">
+              <div className="flex items-center gap-2 min-w-0 max-w-full">
+                <label htmlFor="voice-select" className="text-[#71717A] dark:text-[#9CA3AF] shrink-0">
                   Voix :
                 </label>
                 <select
@@ -482,7 +626,7 @@ export function VoiceStage({
                   value={selectedVoice}
                   disabled={isConnected || isConnecting}
                   onChange={(e) => onSelectVoice(e.target.value)}
-                  className="min-h-[40px] sm:min-h-0 text-base sm:text-xs px-2.5 py-1.5 bg-[#F6F6F3] border border-[#DCDCD5] rounded-lg text-[#18181B] disabled:opacity-60 focus:outline-none focus:border-[#0F766E] max-w-full"
+                  className="min-h-[40px] sm:min-h-0 min-w-0 max-w-full text-base sm:text-xs px-2.5 py-1.5 bg-[#F6F6F3] dark:bg-[#1B2126] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F1F0EA] disabled:opacity-60 focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF] truncate"
                 >
                   {voices.map((v) => (
                     <option key={v.id} value={v.id}>
@@ -494,7 +638,10 @@ export function VoiceStage({
 
               {isConnected && (audioInputs.length > 1 || activeInputLabel) && (
                 <div className="flex items-center gap-2 min-w-0">
-                  <label htmlFor="mic-select-mixed" className="text-[#71717A] shrink-0">
+                  <label
+                    htmlFor="mic-select-mixed"
+                    className="text-[#71717A] dark:text-[#9CA3AF] shrink-0"
+                  >
                     Micro :
                   </label>
                   {audioInputs.length > 1 && onSelectInputDevice ? (
@@ -502,7 +649,7 @@ export function VoiceStage({
                       id="mic-select-mixed"
                       value={selectedInputId}
                       onChange={(e) => onSelectInputDevice(e.target.value)}
-                      className="min-h-[40px] sm:min-h-0 text-sm sm:text-xs px-2.5 py-1.5 bg-[#F6F6F3] border border-[#DCDCD5] rounded-lg text-[#18181B] focus:outline-none focus:border-[#0F766E] max-w-[230px] truncate"
+                      className="min-h-[40px] sm:min-h-0 text-sm sm:text-xs px-2.5 py-1.5 bg-[#F6F6F3] dark:bg-[#1B2126] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F1F0EA] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF] max-w-[230px] truncate"
                     >
                       <option value="">
                         Auto ({activeInputLabel || 'écouteurs prioritaires'})
@@ -514,7 +661,7 @@ export function VoiceStage({
                       ))}
                     </select>
                   ) : (
-                    <span className="text-[#52525B] truncate max-w-[220px]">
+                    <span className="text-[#52525B] dark:text-[#A1A8B0] truncate max-w-[220px]">
                       {activeInputLabel}
                     </span>
                   )}
@@ -523,7 +670,7 @@ export function VoiceStage({
             </div>
 
             {liveError && (
-              <p className="mt-2.5 text-xs text-[#B91C1C]" role="alert">
+              <p className="mt-2.5 text-xs text-[#B91C1C] dark:text-[#FCA5A5]" role="alert">
                 {liveError}
               </p>
             )}
@@ -549,12 +696,12 @@ export function VoiceStage({
                 aria-pressed={micEnabled}
                 className={`min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-medium rounded-xl border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   micEnabled
-                    ? 'bg-[#F6F6F3] text-[#18181B] border-[#DCDCD5] hover:bg-[#EFEFE9]'
-                    : 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]'
+                    ? 'bg-[#F6F6F3] dark:bg-[#1C2328] text-[#18181B] dark:text-[#F1F0EA] border-[#DCDCD5] dark:border-[#2C353C] hover:bg-[#EFEFE9] dark:hover:bg-[#242D33]'
+                    : 'bg-[#FEF2F2] dark:bg-[#2C1618] text-[#B91C1C] dark:text-[#FCA5A5] border-[#FECACA] dark:border-[#7F1D1D]'
                 }`}
               >
                 {micEnabled ? (
-                  <Mic className="w-3.5 h-3.5 text-[#0F766E]" />
+                  <Mic className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
                 ) : (
                   <MicOff className="w-3.5 h-3.5" />
                 )}
@@ -567,12 +714,12 @@ export function VoiceStage({
                 aria-pressed={soraVoiceEnabled}
                 className={`min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-medium rounded-xl border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   soraVoiceEnabled
-                    ? 'bg-[#F6F6F3] text-[#18181B] border-[#DCDCD5] hover:bg-[#EFEFE9]'
-                    : 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]'
+                    ? 'bg-[#F6F6F3] dark:bg-[#1C2328] text-[#18181B] dark:text-[#F1F0EA] border-[#DCDCD5] dark:border-[#2C353C] hover:bg-[#EFEFE9] dark:hover:bg-[#242D33]'
+                    : 'bg-[#FEF2F2] dark:bg-[#2C1618] text-[#B91C1C] dark:text-[#FCA5A5] border-[#FECACA] dark:border-[#7F1D1D]'
                 }`}
               >
                 {soraVoiceEnabled ? (
-                  <Volume2 className="w-3.5 h-3.5 text-[#0F766E]" />
+                  <Volume2 className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
                 ) : (
                   <VolumeX className="w-3.5 h-3.5" />
                 )}
@@ -583,7 +730,7 @@ export function VoiceStage({
                 <button
                   type="button"
                   onClick={onInterruptSora}
-                  className="col-span-2 sm:col-span-1 min-h-[44px] sm:min-h-[38px] px-3.5 py-2 text-xs font-medium rounded-xl border border-[#DCDCD5] bg-white text-[#18181B] hover:bg-[#EFEFE9] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="col-span-2 sm:col-span-1 min-h-[44px] sm:min-h-[38px] px-3.5 py-2 text-xs font-medium rounded-xl border border-[#DCDCD5] dark:border-[#2C353C] bg-white dark:bg-[#1C2328] text-[#18181B] dark:text-[#F1F0EA] hover:bg-[#EFEFE9] dark:hover:bg-[#242D33] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Interrompre
                 </button>
@@ -592,7 +739,7 @@ export function VoiceStage({
               <button
                 type="button"
                 onClick={onDisconnect}
-                className="col-span-2 sm:col-span-1 min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium rounded-xl bg-[#18181B] text-white hover:bg-[#27272A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="col-span-2 sm:col-span-1 min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium rounded-xl bg-[#18181B] dark:bg-[#B91C1C] text-white hover:bg-[#27272A] dark:hover:bg-[#991B1B] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <PhoneOff className="w-3.5 h-3.5" />
                 <span>Raccrocher</span>

@@ -18,6 +18,7 @@ import {
   MessageCircle,
   Mic,
   MicOff,
+  Moon,
   PanelRight,
   Paperclip,
   Phone,
@@ -26,11 +27,13 @@ import {
   Scale,
   ShieldCheck,
   Square,
+  Sun,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { AboutSoraView } from './components/AboutSoraView';
+import { BabacarAvatar } from './components/BabacarAvatar';
 import { MemoryPanel } from './components/MemoryPanel';
 import { OsintPanel } from './components/OsintPanel';
 import { SharedResourceCard, SharesPanel } from './components/SharesPanel';
@@ -117,6 +120,13 @@ function isSafeHttpUrl(url: string | undefined): boolean {
 export default function App() {
   const [activeView, setActiveView] = useState<ActiveView>('conversation');
   const [mode, setMode] = useState<CommunicationMode>('text');
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      return window.localStorage.getItem('sora-theme') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
   const [messages, setMessages] = useState<ChatMessage[]>(() => loadSavedMessages());
   const [inputText, setInputText] = useState('');
   const [isSending, setIsSending] = useState(false);
@@ -178,6 +188,24 @@ export default function App() {
   useEffect(() => {
     modeRef.current = mode;
   }, [mode]);
+
+  useEffect(() => {
+    const isDark = theme === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    try {
+      window.localStorage.setItem('sora-theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', isDark ? '#0E1113' : '#F6F6F3');
+    }
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
 
   useEffect(() => {
     persistMessages(messages);
@@ -772,14 +800,14 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-dvh flex flex-col bg-[#F6F6F3] text-[#18181B]">
-      {/* Top Bar Contract: Zone 1 (Wordmark) — Zone 2 (single-line links / mobile sheet trigger) — Zone 3 (1 primary action) */}
-      <header className="sticky top-0 z-30 bg-[#F6F6F3]/90 backdrop-blur-md border-b border-[#E5E4DE]">
-        <div className="max-w-[1440px] mx-auto px-4 md:px-6 h-14 md:h-16 flex items-center justify-between gap-4 md:gap-8">
+    <div className="min-h-dvh flex flex-col bg-[#F6F6F3] dark:bg-[#0E1113] text-[#18181B] dark:text-[#F1F0EA] transition-colors duration-200">
+      {/* Top Bar Contract: Zone 1 (Wordmark) — Zone 2 (single-line links / mobile & tablet sheet trigger) — Zone 3 (1 primary action) */}
+      <header className="sticky top-0 z-30 bg-[#F6F6F3]/90 dark:bg-[#0E1113]/90 backdrop-blur-md border-b border-[#E5E4DE] dark:border-[#222A30]">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-6 h-14 md:h-16 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
           <button
             type="button"
             onClick={() => selectView('conversation')}
-            className="min-h-[44px] md:min-h-0 flex items-center gap-2.5 text-xl font-bold tracking-tight text-[#18181B] whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[44px] md:min-h-0 flex items-center gap-2 sm:gap-2.5 text-lg sm:text-xl font-bold tracking-tight text-[#18181B] dark:text-[#F5F4EF] whitespace-nowrap shrink-0 cursor-pointer"
           >
             <SoraAvatar size="sm" />
             <span>Sora</span>
@@ -788,15 +816,15 @@ export default function App() {
           {/* Desktop navigation links */}
           <nav
             aria-label="Navigation principale"
-            className="hidden md:flex items-center gap-6 text-sm font-medium"
+            className="hidden lg:flex items-center gap-6 text-sm font-medium"
           >
             <button
               type="button"
               onClick={() => selectView('conversation')}
               className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 activeView === 'conversation'
-                  ? 'text-[#18181B] underline decoration-[#0F766E] decoration-2 underline-offset-8'
-                  : 'text-[#52525B] hover:text-[#18181B]'
+                  ? 'text-[#18181B] dark:text-[#F5F4EF] underline decoration-[#0F766E] dark:decoration-[#2DD4BF] decoration-2 underline-offset-8'
+                  : 'text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-[#F5F4EF]'
               }`}
             >
               Conversation
@@ -806,8 +834,8 @@ export default function App() {
               onClick={() => selectView('shares')}
               className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 activeView === 'shares'
-                  ? 'text-[#18181B] underline decoration-[#0F766E] decoration-2 underline-offset-8'
-                  : 'text-[#52525B] hover:text-[#18181B]'
+                  ? 'text-[#18181B] dark:text-[#F5F4EF] underline decoration-[#0F766E] dark:decoration-[#2DD4BF] decoration-2 underline-offset-8'
+                  : 'text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-[#F5F4EF]'
               }`}
             >
               Partages{shares.length > 0 ? ` (${shares.length})` : ''}
@@ -817,8 +845,8 @@ export default function App() {
               onClick={() => selectView('memory')}
               className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 activeView === 'memory'
-                  ? 'text-[#18181B] underline decoration-[#0F766E] decoration-2 underline-offset-8'
-                  : 'text-[#52525B] hover:text-[#18181B]'
+                  ? 'text-[#18181B] dark:text-[#F5F4EF] underline decoration-[#0F766E] dark:decoration-[#2DD4BF] decoration-2 underline-offset-8'
+                  : 'text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-[#F5F4EF]'
               }`}
             >
               Mémoire
@@ -828,8 +856,8 @@ export default function App() {
               onClick={() => selectView('osint')}
               className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 activeView === 'osint'
-                  ? 'text-[#18181B] underline decoration-[#0F766E] decoration-2 underline-offset-8'
-                  : 'text-[#52525B] hover:text-[#18181B]'
+                  ? 'text-[#18181B] dark:text-[#F5F4EF] underline decoration-[#0F766E] dark:decoration-[#2DD4BF] decoration-2 underline-offset-8'
+                  : 'text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-[#F5F4EF]'
               }`}
             >
               Vérification OSINT
@@ -839,33 +867,33 @@ export default function App() {
               onClick={() => selectView('about')}
               className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 activeView === 'about'
-                  ? 'text-[#18181B] underline decoration-[#0F766E] decoration-2 underline-offset-8'
-                  : 'text-[#52525B] hover:text-[#18181B]'
+                  ? 'text-[#18181B] dark:text-[#F5F4EF] underline decoration-[#0F766E] dark:decoration-[#2DD4BF] decoration-2 underline-offset-8'
+                  : 'text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-[#F5F4EF]'
               }`}
             >
               À propos
             </button>
           </nav>
 
-          {/* Mobile navigation sheet trigger */}
+          {/* Mobile & tablet navigation sheet trigger */}
           <button
             type="button"
             onClick={() => setMobileNavOpen(true)}
             aria-expanded={mobileNavOpen}
             aria-label="Changer de section"
-            className="md:hidden min-h-[44px] px-3 inline-flex items-center gap-1.5 text-sm font-medium text-[#18181B] rounded-lg hover:bg-[#EAEAE3]/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="lg:hidden min-h-[44px] min-w-0 shrink px-2.5 sm:px-3 inline-flex items-center gap-1.5 text-sm font-medium text-[#18181B] dark:text-[#F1F0EA] rounded-lg hover:bg-[#EAEAE3]/60 dark:hover:bg-[#1B2227] transition-colors whitespace-nowrap cursor-pointer"
           >
-            <span className="truncate max-w-[140px]">
+            <span className="truncate max-w-[125px] sm:max-w-[200px]">
               {VIEW_LABELS[activeView]}
             </span>
-            <ChevronDown className="w-4 h-4 text-[#52525B] shrink-0" />
+            <ChevronDown className="w-4 h-4 text-[#52525B] dark:text-[#9CA3AF] shrink-0" />
           </button>
 
           <div className="shrink-0">
             <button
               type="button"
               onClick={handleNewSession}
-              className="min-h-[40px] md:min-h-0 px-3 sm:px-4 py-2 text-xs font-medium text-white bg-[#18181B] rounded-lg hover:bg-[#27272A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[40px] md:min-h-0 px-3 sm:px-4 py-2 text-xs font-medium text-white bg-[#18181B] dark:bg-[#0F766E] rounded-lg hover:bg-[#27272A] dark:hover:bg-[#115E59] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span className="sm:hidden">Nouveau</span>
               <span className="hidden sm:inline">Nouvelle session</span>
@@ -924,54 +952,84 @@ export default function App() {
       )}
 
       {activeView === 'conversation' && (
-        <main className="flex-1 flex flex-col max-w-[1440px] w-full mx-auto h-[calc(100dvh-3.5rem)] md:h-[calc(100dvh-4rem)] overflow-hidden">
-          {/* Workspace Mode & Audio Controls Toolbar (pinned on desktop, compact 1-row on mobile) */}
-          <div className="px-3.5 sm:px-6 py-2 sm:py-2.5 border-b border-[#E5E4DE]/90 flex items-center justify-between gap-2 sm:gap-4 bg-[#F6F6F3]/80 shrink-0">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="flex items-center gap-0.5 sm:gap-1 p-1 bg-[#EAE9E1] border border-[#E2E0D6]/70 rounded-xl">
+        <main className="relative flex-1 flex flex-col max-w-[1440px] w-full mx-auto h-[calc(100dvh-3.5rem)] md:h-[calc(100dvh-4rem)] overflow-hidden bg-[radial-gradient(ellipse_at_top,_rgba(15,118,110,0.055)_0%,_rgba(246,246,243,0)_58%)] dark:bg-[radial-gradient(ellipse_at_top,_rgba(45,212,191,0.065)_0%,_rgba(14,17,19,0)_58%)]">
+          {/* Workspace Mode & Audio Controls Toolbar */}
+          <div className="px-3 sm:px-6 py-2 sm:py-2.5 border-b border-[#E6E4DC]/80 dark:border-[#222A30] flex flex-wrap items-center justify-between gap-2 sm:gap-3 bg-[#F8F7F4]/85 dark:bg-[#111518]/85 backdrop-blur-md shrink-0">
+            <div className="flex items-center gap-2.5 sm:gap-3 shrink-0 max-w-full">
+              <div className="flex items-center gap-0.5 sm:gap-1 p-1 bg-[#EBE9E1]/90 dark:bg-[#171D22] border border-[#E0DDD3]/80 dark:border-[#252E34] rounded-xl shadow-[inset_0_1px_1px_rgba(24,24,27,0.03)] shrink-0">
                 <button
                   type="button"
                   onClick={() => handleModeChange('text')}
-                  className={`min-h-[36px] sm:min-h-0 px-3 sm:px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`min-h-[34px] sm:min-h-0 inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                     mode === 'text'
-                      ? 'bg-white text-[#18181B] shadow-[0_1px_2px_rgba(24,24,27,0.06)]'
-                      : 'text-[#52525B] hover:text-[#18181B]'
+                      ? 'bg-white dark:bg-[#232B31] text-[#18181B] dark:text-white shadow-[0_1px_3px_rgba(24,24,27,0.08)]'
+                      : 'text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-white'
                   }`}
                 >
-                  Écrit
+                  <MessageCircle className={`w-3.5 h-3.5 hidden sm:inline ${mode === 'text' ? 'text-[#0F766E] dark:text-[#2DD4BF]' : ''}`} />
+                  <span>Écrit</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleModeChange('voice')}
-                  className={`min-h-[36px] sm:min-h-0 px-3 sm:px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`min-h-[34px] sm:min-h-0 inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                     mode === 'voice'
-                      ? 'bg-white text-[#18181B] shadow-[0_1px_2px_rgba(24,24,27,0.06)]'
-                      : 'text-[#52525B] hover:text-[#18181B]'
+                      ? 'bg-white dark:bg-[#232B31] text-[#18181B] dark:text-white shadow-[0_1px_3px_rgba(24,24,27,0.08)]'
+                      : 'text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-white'
                   }`}
                 >
-                  Vocal
+                  <Phone className={`w-3.5 h-3.5 hidden sm:inline ${mode === 'voice' ? 'text-[#0F766E] dark:text-[#2DD4BF]' : ''}`} />
+                  <span>Vocal</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleModeChange('mixed')}
-                  className={`min-h-[36px] sm:min-h-0 px-3 sm:px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`min-h-[34px] sm:min-h-0 inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                     mode === 'mixed'
-                      ? 'bg-white text-[#18181B] shadow-[0_1px_2px_rgba(24,24,27,0.06)]'
-                      : 'text-[#52525B] hover:text-[#18181B]'
+                      ? 'bg-white dark:bg-[#232B31] text-[#18181B] dark:text-white shadow-[0_1px_3px_rgba(24,24,27,0.08)]'
+                      : 'text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-white'
                   }`}
                 >
-                  Mixte
+                  <Mic className={`w-3.5 h-3.5 hidden sm:inline ${mode === 'mixed' ? 'text-[#0F766E] dark:text-[#2DD4BF]' : ''}`} />
+                  <span>Mixte</span>
                 </button>
               </div>
 
               {messages.length > 0 && (
-                <span className="hidden md:inline text-xs text-[#71717A] tabular-nums">
+                <span className="hidden xl:inline text-xs text-[#71717A] dark:text-[#8A9199] tabular-nums whitespace-nowrap">
                   {messages.length} {messages.length > 1 ? 'échanges' : 'échange'}
                 </span>
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 ml-auto shrink-0">
+              {/* Light / Dark Mode Switch */}
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-pressed={theme === 'dark'}
+                aria-label={
+                  theme === 'dark'
+                    ? 'Activer le mode clair'
+                    : 'Activer le mode sombre'
+                }
+                title={
+                  theme === 'dark'
+                    ? 'Passer au mode clair'
+                    : 'Passer au mode sombre'
+                }
+                className="min-h-[36px] min-w-[36px] md:min-h-0 md:min-w-0 inline-flex items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 text-xs font-medium rounded-lg border border-[#DCDCD5] dark:border-[#2C353C] bg-white dark:bg-[#171D22] text-[#18181B] dark:text-[#F1F0EA] hover:bg-[#EFEFE9] dark:hover:bg-[#20282E] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {theme === 'dark' ? (
+                  <Sun className="w-4 h-4 md:w-3.5 md:h-3.5 text-[#FBBF24] shrink-0" />
+                ) : (
+                  <Moon className="w-4 h-4 md:w-3.5 md:h-3.5 text-[#0F766E] shrink-0" />
+                )}
+                <span className="hidden xl:inline">
+                  {theme === 'dark' ? 'Clair' : 'Sombre'}
+                </span>
+              </button>
+
               <button
                 type="button"
                 onClick={handleToggleMic}
@@ -983,18 +1041,18 @@ export default function App() {
                     ? 'Micro actif'
                     : 'Micro coupé'
                 }
-                className={`min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`min-h-[36px] min-w-[36px] md:min-h-0 md:min-w-0 inline-flex items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   mode !== 'text' && micEnabled
-                    ? 'bg-white text-[#0F766E] border-[#0F766E]/40'
-                    : 'bg-white text-[#3F3F46] border-[#DCDCD5] hover:bg-[#EFEFE9]'
+                    ? 'bg-white dark:bg-[#142322] text-[#0F766E] dark:text-[#2DD4BF] border-[#0F766E]/40 dark:border-[#2DD4BF]/40'
+                    : 'bg-white dark:bg-[#171D22] text-[#3F3F46] dark:text-[#CBD5E1] border-[#DCDCD5] dark:border-[#2C353C] hover:bg-[#EFEFE9] dark:hover:bg-[#20282E]'
                 }`}
               >
                 {mode !== 'text' && micEnabled ? (
-                  <Mic className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                  <Mic className="w-4 h-4 md:w-3.5 md:h-3.5 shrink-0" />
                 ) : (
-                  <MicOff className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                  <MicOff className="w-4 h-4 md:w-3.5 md:h-3.5 shrink-0" />
                 )}
-                <span className="hidden sm:inline">
+                <span className="hidden md:inline">
                   {mode === 'text'
                     ? 'Activer le micro'
                     : micEnabled
@@ -1010,18 +1068,18 @@ export default function App() {
                 aria-label={
                   soraVoiceEnabled ? 'Voix de Sora active' : 'Voix de Sora coupée'
                 }
-                className={`min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`min-h-[36px] min-w-[36px] md:min-h-0 md:min-w-0 inline-flex items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   soraVoiceEnabled
-                    ? 'bg-white text-[#18181B] border-[#DCDCD5] hover:bg-[#EFEFE9]'
-                    : 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]'
+                    ? 'bg-white dark:bg-[#171D22] text-[#18181B] dark:text-[#F1F0EA] border-[#DCDCD5] dark:border-[#2C353C] hover:bg-[#EFEFE9] dark:hover:bg-[#20282E]'
+                    : 'bg-[#FEF2F2] dark:bg-[#2C1618] text-[#B91C1C] dark:text-[#FCA5A5] border-[#FECACA] dark:border-[#7F1D1D]'
                 }`}
               >
                 {soraVoiceEnabled ? (
-                  <Volume2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[#0F766E] shrink-0" />
+                  <Volume2 className="w-4 h-4 md:w-3.5 md:h-3.5 text-[#0F766E] dark:text-[#2DD4BF] shrink-0" />
                 ) : (
-                  <VolumeX className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                  <VolumeX className="w-4 h-4 md:w-3.5 md:h-3.5 shrink-0" />
                 )}
-                <span className="hidden sm:inline">
+                <span className="hidden md:inline">
                   {soraVoiceEnabled ? 'Voix de Sora active' : 'Voix de Sora coupée'}
                 </span>
               </button>
@@ -1034,8 +1092,8 @@ export default function App() {
                 aria-label="Afficher ou masquer le panneau latéral"
                 className={`hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   showSidePanel
-                    ? 'bg-white text-[#18181B] border-[#DCDCD5] hover:bg-[#EFEFE9]'
-                    : 'bg-transparent text-[#52525B] border-[#DCDCD5] hover:bg-white'
+                    ? 'bg-white dark:bg-[#171D22] text-[#18181B] dark:text-[#F1F0EA] border-[#DCDCD5] dark:border-[#2C353C] hover:bg-[#EFEFE9] dark:hover:bg-[#20282E]'
+                    : 'bg-transparent text-[#52525B] dark:text-[#9CA3AF] border-[#DCDCD5] dark:border-[#2C353C] hover:bg-white dark:hover:bg-[#171D22]'
                 }`}
               >
                 <PanelRight className="w-3.5 h-3.5" />
@@ -1048,9 +1106,9 @@ export default function App() {
                 onClick={() => setMobileContextOpen(true)}
                 aria-expanded={mobileContextOpen}
                 aria-label="Ouvrir la mémoire et le contexte"
-                className="lg:hidden min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded-lg border border-[#DCDCD5] bg-white text-[#18181B] hover:bg-[#EFEFE9] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="lg:hidden min-h-[36px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded-lg border border-[#DCDCD5] dark:border-[#2C353C] bg-white dark:bg-[#171D22] text-[#18181B] dark:text-[#F1F0EA] hover:bg-[#EFEFE9] dark:hover:bg-[#20282E] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <PanelRight className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[#0F766E] shrink-0" />
+                <PanelRight className="w-4 h-4 md:w-3.5 md:h-3.5 text-[#0F766E] dark:text-[#2DD4BF] shrink-0" />
                 <span>Repères</span>
               </button>
             </div>
@@ -1069,6 +1127,8 @@ export default function App() {
                   {(mode === 'voice' || mode === 'mixed') && (
                     <VoiceStage
                       mode={mode}
+                      theme={theme}
+                      onToggleTheme={toggleTheme}
                       connectionState={liveAudio.connectionState}
                       liveError={liveAudio.liveError}
                       isSoraSpeaking={liveAudio.isSoraSpeaking}
@@ -1105,27 +1165,36 @@ export default function App() {
                   )}
 
                   {messages.length === 0 ? (
-                    <div className="py-4 sm:py-8 sora-msg-enter">
-                      {/* Editorial Welcome Studio with Sora's Official Portrait */}
-                      <div className="relative overflow-hidden rounded-3xl bg-white border border-[#E6E5DF] shadow-[0_6px_28px_rgba(24,24,27,0.04)] p-5 sm:p-7 md:p-8">
-                        <div className="flex flex-col sm:flex-row sm:items-center gap-6 sm:gap-8">
-                          <div className="relative w-36 sm:w-44 md:w-48 aspect-[4/4.3] rounded-2xl overflow-hidden bg-gradient-to-b from-[#F1EFE7] via-[#E8E5DA] to-[#DCD8CB] border border-[#E2DFD4] shrink-0 mx-auto sm:mx-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)]">
+                    <div className="py-3 sm:py-7 sora-msg-enter">
+                      {/* Sculpted Editorial Welcome Showcase */}
+                      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-white via-[#FCFBF8] to-[#F4F7F6] dark:from-[#151B1F] dark:via-[#14191D] dark:to-[#111919] border border-[#E4E2DA] dark:border-[#252D33] shadow-[0_12px_36px_rgba(24,24,27,0.05)] dark:shadow-[0_14px_38px_rgba(0,0,0,0.45)] p-5 sm:p-8">
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -top-20 -right-16 w-72 h-72 rounded-full bg-[#0F766E]/[0.06] dark:bg-[#2DD4BF]/[0.07] blur-3xl"
+                        />
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -bottom-24 left-12 w-64 h-64 rounded-full bg-[#C28B4E]/[0.07] dark:bg-[#C28B4E]/[0.05] blur-3xl"
+                        />
+
+                        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center gap-6 sm:gap-9">
+                          <div className="relative w-40 sm:w-48 md:w-52 aspect-[4/4.35] rounded-2xl overflow-hidden bg-gradient-to-b from-[#E5EFEA] via-[#EBE6D8] to-[#DDD5C4] dark:from-[#1A2625] dark:via-[#161D20] dark:to-[#111619] border border-[#DFDBD0] dark:border-[#283238] shrink-0 mx-auto sm:mx-0 shadow-[0_10px_28px_rgba(24,24,27,0.08),inset_0_1px_0_rgba(255,255,255,0.7)] dark:shadow-[0_12px_30px_rgba(0,0,0,0.4)]">
                             <div
                               aria-hidden="true"
-                              className="pointer-events-none absolute inset-x-4 top-4 h-24 rounded-full bg-[#0F766E]/10 blur-2xl"
+                              className="pointer-events-none absolute inset-x-4 top-5 h-28 rounded-full bg-[#0F766E]/15 dark:bg-[#2DD4BF]/15 blur-2xl"
                             />
                             <img
                               src="/sora-avatar.png"
                               alt="Portrait officiel de Sora"
                               referrerPolicy="no-referrer"
-                              className="relative z-10 w-full h-full object-contain object-bottom pt-2 select-none drop-shadow-[0_8px_16px_rgba(24,24,27,0.1)]"
+                              className="relative z-10 w-full h-full object-contain object-bottom pt-2 select-none drop-shadow-[0_10px_18px_rgba(24,24,27,0.12)]"
                             />
                           </div>
 
                           <div className="min-w-0 flex-1 text-center sm:text-left">
-                            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-xs text-[#71717A]">
-                              <span className="font-semibold text-[#0F766E]">
-                                Conseillère analytique &amp; technique
+                            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-xs text-[#71717A] dark:text-[#9CA3AF]">
+                              <span className="font-semibold text-[#0F766E] dark:text-[#2DD4BF]">
+                                Conseillère analytique &amp; juridique
                               </span>
                               <span aria-hidden="true">·</span>
                               <span>Français</span>
@@ -1135,19 +1204,19 @@ export default function App() {
                               <span>Anglais</span>
                             </div>
 
-                            <h1 className="mt-2.5 text-[clamp(1.65rem,3vw,2.2rem)] font-semibold tracking-tight leading-[1.14] text-[#18181B]">
+                            <h1 className="mt-2.5 text-[clamp(1.75rem,3.2vw,2.35rem)] font-semibold tracking-tight leading-[1.12] text-[#18181B] dark:text-[#F5F4EF]">
                               Bonjour Babacar, je suis Sora.
                             </h1>
 
-                            <p className="mt-3 text-[15px] text-[#52525B] leading-relaxed max-w-xl">
+                            <p className="mt-3 text-[15px] text-[#4B4B53] dark:text-[#B4BAC2] leading-relaxed max-w-xl">
                               Comment vas-tu aujourd’hui ? Dis-moi ce que tu as en tête ou ce qui te préoccupe : on peut échanger sereinement, analyser tes projets, comparer des architectures, consulter le droit sénégalais ou préparer tes présentations.
                             </p>
 
-                            <div className="mt-5 flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
+                            <div className="mt-6 flex flex-wrap items-center justify-center sm:justify-start gap-3">
                               <button
                                 type="button"
                                 onClick={() => handleModeChange('voice')}
-                                className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-[#0F766E] text-white hover:bg-[#115E59] transition-colors whitespace-nowrap shrink-0 shadow-[0_2px_8px_rgba(15,118,110,0.18)] cursor-pointer"
+                                className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl bg-gradient-to-b from-[#117E75] to-[#0D665F] text-white hover:from-[#0F766E] hover:to-[#0B554F] transition-all whitespace-nowrap shrink-0 shadow-[0_4px_14px_rgba(15,118,110,0.24)] cursor-pointer"
                               >
                                 <Phone className="w-3.5 h-3.5 shrink-0" />
                                 <span>Démarrer en mode vocal</span>
@@ -1156,9 +1225,9 @@ export default function App() {
                               <button
                                 type="button"
                                 onClick={() => chatFileInputRef.current?.click()}
-                                className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-xl bg-[#FAF9F6] text-[#18181B] border border-[#DCDCD5] hover:border-[#0F766E]/45 hover:bg-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                                className="min-h-[44px] inline-flex items-center gap-2 px-4.5 py-2.5 text-xs font-medium rounded-xl bg-white dark:bg-[#1B2227] text-[#18181B] dark:text-[#F1F0EA] border border-[#DCDAD1] dark:border-[#2C353C] hover:border-[#0F766E]/45 dark:hover:border-[#2DD4BF]/50 hover:bg-[#FAF9F6] dark:hover:bg-[#222A30] transition-all whitespace-nowrap shrink-0 shadow-[0_1px_3px_rgba(24,24,27,0.04)] cursor-pointer"
                               >
-                                <Paperclip className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
+                                <Paperclip className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF] shrink-0" />
                                 <span>Joindre un média</span>
                               </button>
                             </div>
@@ -1166,17 +1235,17 @@ export default function App() {
                         </div>
                       </div>
 
-                      <div className="mt-7">
-                        <div className="flex items-center justify-between mb-3 px-0.5">
-                          <p className="text-xs font-medium text-[#71717A]">
+                      <div className="mt-8">
+                        <div className="flex items-center justify-between mb-3.5 px-1">
+                          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[#71717A] dark:text-[#9CA3AF]">
                             Quelques pistes pour commencer
                           </p>
-                          <span className="hidden sm:inline text-[11px] text-[#71717A]">
-                            Cliquez sur un thème pour lancer la discussion
+                          <span className="hidden sm:inline text-xs text-[#71717A] dark:text-[#8A9199]">
+                            Cliquez pour lancer directement la discussion
                           </span>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
                           {STARTER_PROMPTS.map((item) => {
                             const IconComp =
                               item.icon === 'presentation'
@@ -1186,6 +1255,14 @@ export default function App() {
                                 : item.icon === 'scale'
                                 ? Scale
                                 : MessageCircle;
+                            const iconTone =
+                              item.icon === 'presentation'
+                                ? 'bg-[#FEF6EC] text-[#B45309] dark:bg-[#2A2013] dark:text-[#FBBF24]'
+                                : item.icon === 'layers'
+                                ? 'bg-[#EEF4FC] text-[#1D4ED8] dark:bg-[#142033] dark:text-[#60A5FA]'
+                                : item.icon === 'scale'
+                                ? 'bg-[#F2F7F4] text-[#15803D] dark:bg-[#12261B] dark:text-[#4ADE80]'
+                                : 'bg-[#EEF7F6] text-[#0F766E] dark:bg-[#122624] dark:text-[#2DD4BF]';
                             return (
                               <button
                                 key={item.prompt}
@@ -1196,18 +1273,18 @@ export default function App() {
                                   }
                                   void handleSendText(item.prompt);
                                 }}
-                                className="group text-left p-4 sm:p-5 bg-white border border-[#E6E5DF] rounded-2xl hover:border-[#0F766E]/50 hover:shadow-[0_8px_22px_rgba(24,24,27,0.05)] hover:-translate-y-0.5 transition-all duration-200 cursor-pointer flex flex-col justify-between gap-3.5"
+                                className="group text-left p-4.5 sm:p-5 bg-white/95 dark:bg-[#151B1F] border border-[#E5E3DB] dark:border-[#252E34] rounded-2xl hover:border-[#0F766E]/55 dark:hover:border-[#2DD4BF]/50 hover:bg-white dark:hover:bg-[#192025] hover:shadow-[0_10px_28px_rgba(24,24,27,0.06)] dark:hover:shadow-[0_10px_28px_rgba(0,0,0,0.35)] hover:-translate-y-0.5 transition-all duration-200 cursor-pointer flex flex-col justify-between gap-3.5"
                               >
                                 <div className="flex items-center justify-between gap-2">
-                                  <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#0F766E]">
-                                    <span className="w-7 h-7 rounded-lg bg-[#F3F7F5] text-[#0F766E] inline-flex items-center justify-center shrink-0">
-                                      <IconComp className="w-3.5 h-3.5" />
+                                  <span className="inline-flex items-center gap-2.5 text-xs font-semibold text-[#18181B] dark:text-[#F5F4EF]">
+                                    <span className={`w-8 h-8 rounded-xl inline-flex items-center justify-center shrink-0 ${iconTone}`}>
+                                      <IconComp className="w-4 h-4" />
                                     </span>
                                     <span>{item.kicker}</span>
                                   </span>
-                                  <ArrowUpRight className="w-4 h-4 text-[#A1A1AA] group-hover:text-[#0F766E] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
+                                  <ArrowUpRight className="w-4 h-4 text-[#A1A1AA] dark:text-[#64748B] group-hover:text-[#0F766E] dark:group-hover:text-[#2DD4BF] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
                                 </div>
-                                <p className="text-[13.5px] sm:text-sm text-[#27272A] leading-relaxed">
+                                <p className="text-[13.5px] sm:text-sm text-[#3F3F46] dark:text-[#A1A8B0] group-hover:text-[#18181B] dark:group-hover:text-[#F1F0EA] leading-relaxed transition-colors">
                                   {item.prompt}
                                 </p>
                               </button>
@@ -1217,12 +1294,12 @@ export default function App() {
                       </div>
                     </div>
                   ) : (
-                    <div className="space-y-6 pb-3">
+                    <div className="space-y-6 pb-4">
                       {messages.map((msg) => (
                         <article
                           key={msg.id}
                           className={`sora-msg-enter flex gap-3 sm:gap-3.5 ${
-                            msg.role === 'user' ? 'justify-end' : 'justify-start items-start'
+                            msg.role === 'user' ? 'justify-end items-start' : 'justify-start items-start'
                           }`}
                         >
                           {msg.role === 'sora' && (
@@ -1232,74 +1309,79 @@ export default function App() {
                           )}
 
                           {msg.role === 'user' ? (
-                            <div className="max-w-[88%] sm:max-w-[74%] flex flex-col items-end">
-                              {msg.attachments && msg.attachments.length > 0 && (
-                                <div className="mb-2 flex flex-col gap-2 items-end w-full">
-                                  {msg.attachments.map((att) => (
-                                    <div
-                                      key={att.id}
-                                      className="bg-white border border-[#E6E5DF] shadow-[0_2px_8px_rgba(24,24,27,0.04)] rounded-2xl p-2 max-w-sm w-full"
-                                    >
-                                      {att.kind === 'video' ? (
-                                        <video
-                                          controls
-                                          playsInline
-                                          preload="metadata"
-                                          src={att.rawUrl}
-                                          className="w-full max-h-60 rounded-xl bg-[#18181B]"
-                                        />
-                                      ) : (
-                                        <img
-                                          src={att.rawUrl}
-                                          alt={att.title}
-                                          className="w-full max-h-60 object-contain rounded-xl bg-[#FAF9F6]"
-                                        />
-                                      )}
-                                      <div className="mt-1.5 px-1 flex items-center justify-between gap-2 text-[11px] text-[#52525B]">
-                                        <span className="truncate font-medium text-[#18181B]">
-                                          {att.title}
-                                        </span>
-                                        <a
-                                          href={att.publicUrl}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="text-[#0F766E] hover:underline shrink-0 font-mono"
-                                        >
-                                          {att.publicUrl}
-                                        </a>
+                            <>
+                              <div className="max-w-[84%] sm:max-w-[72%] flex flex-col items-end">
+                                {msg.attachments && msg.attachments.length > 0 && (
+                                  <div className="mb-2 flex flex-col gap-2 items-end w-full">
+                                    {msg.attachments.map((att) => (
+                                      <div
+                                        key={att.id}
+                                        className="bg-white dark:bg-[#151B1F] border border-[#E6E5DF] dark:border-[#252D33] shadow-[0_3px_12px_rgba(24,24,27,0.05)] rounded-2xl p-2 max-w-sm w-full"
+                                      >
+                                        {att.kind === 'video' ? (
+                                          <video
+                                            controls
+                                            playsInline
+                                            preload="metadata"
+                                            src={att.rawUrl}
+                                            className="w-full max-h-60 rounded-xl bg-[#18181B]"
+                                          />
+                                        ) : (
+                                          <img
+                                            src={att.rawUrl}
+                                            alt={att.title}
+                                            className="w-full max-h-60 object-contain rounded-xl bg-[#FAF9F6] dark:bg-[#101417]"
+                                          />
+                                        )}
+                                        <div className="mt-1.5 px-1 flex items-center justify-between gap-2 text-[11px] text-[#52525B] dark:text-[#9CA3AF]">
+                                          <span className="truncate font-medium text-[#18181B] dark:text-[#F1F0EA]">
+                                            {att.title}
+                                          </span>
+                                          <a
+                                            href={att.publicUrl}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="text-[#0F766E] dark:text-[#2DD4BF] hover:underline shrink-0 font-mono"
+                                          >
+                                            {att.publicUrl}
+                                          </a>
+                                        </div>
                                       </div>
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                              {msg.text && (
-                                <div className="bg-[#1C1C20] text-[#FAF9F6] shadow-[0_2px_10px_rgba(24,24,27,0.08)] px-4 sm:px-4.5 py-2.5 sm:py-3 rounded-2xl rounded-tr-xs">
-                                  <p className="text-[15px] leading-relaxed whitespace-pre-wrap">
-                                    {msg.text}
-                                  </p>
-                                </div>
-                              )}
-                              <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[#71717A] px-1">
-                                <span>Vous</span>
-                                <span aria-hidden="true">·</span>
-                                <span className="tabular-nums">
-                                  {new Intl.DateTimeFormat('fr-FR', {
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                  }).format(new Date(msg.timestamp))}
-                                </span>
-                                {msg.isTranscript && (
-                                  <>
-                                    <span aria-hidden="true">·</span>
-                                    <span>Vocal</span>
-                                  </>
+                                    ))}
+                                  </div>
                                 )}
+                                {msg.text && (
+                                  <div className="bg-gradient-to-br from-[#232429] to-[#161619] dark:from-[#173935] dark:to-[#112A27] text-[#FAF9F6] dark:text-[#F2F7F6] dark:border dark:border-[#22534D] shadow-[0_4px_14px_rgba(24,24,27,0.13)] dark:shadow-[0_4px_16px_rgba(0,0,0,0.3)] px-4 sm:px-5 py-2.5 sm:py-3 rounded-2xl rounded-tr-xs">
+                                    <p className="text-[15px] leading-relaxed whitespace-pre-wrap">
+                                      {msg.text}
+                                    </p>
+                                  </div>
+                                )}
+                                <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[#71717A] dark:text-[#8A9199] px-1">
+                                  <span>Babacar</span>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="tabular-nums">
+                                    {new Intl.DateTimeFormat('fr-FR', {
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                    }).format(new Date(msg.timestamp))}
+                                  </span>
+                                  {msg.isTranscript && (
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span>Vocal</span>
+                                    </>
+                                  )}
+                                </div>
                               </div>
-                            </div>
+                              <div className="pt-1 shrink-0">
+                                <BabacarAvatar size="sm" />
+                              </div>
+                            </>
                           ) : (
-                            <div className="flex-1 min-w-0 max-w-[94%] sm:max-w-[86%] bg-white border border-[#E6E5DF] shadow-[0_2px_10px_rgba(24,24,27,0.03)] rounded-2xl rounded-tl-xs px-4 py-3.5 sm:px-6 sm:py-4.5">
-                              <div className="flex items-center gap-2 text-xs text-[#71717A] pb-2 mb-2.5 border-b border-[#F3F2EC]">
-                                <span className="font-semibold text-[#18181B]">
+                            <div className="flex-1 min-w-0 max-w-[94%] sm:max-w-[86%] bg-white dark:bg-[#151A1E] border border-[#E5E3DB] dark:border-[#252D33] shadow-[0_4px_18px_rgba(24,24,27,0.04)] dark:shadow-[0_6px_22px_rgba(0,0,0,0.3)] rounded-2xl rounded-tl-xs px-4 py-3.5 sm:px-6 sm:py-5">
+                              <div className="flex items-center gap-2 text-xs text-[#71717A] dark:text-[#8A9199] pb-2.5 mb-3 border-b border-[#F2F0E9] dark:border-[#222A30]">
+                                <span className="font-semibold text-[#0F766E] dark:text-[#2DD4BF]">
                                   Sora
                                 </span>
                                 <span aria-hidden="true">·</span>
@@ -1312,14 +1394,14 @@ export default function App() {
                                 {msg.isTranscript && (
                                   <>
                                     <span aria-hidden="true">·</span>
-                                    <span className="text-[#0F766E] font-medium">
+                                    <span className="text-[#0F766E] dark:text-[#2DD4BF] font-medium">
                                       Vocal
                                     </span>
                                   </>
                                 )}
                               </div>
 
-                              <div className="sora-prose text-[15px] text-[#18181B] leading-[1.7]">
+                              <div className="sora-prose text-[15px] text-[#18181B] dark:text-[#E8E7E1] leading-[1.7]">
                                 {msg.text ? (
                                   <Markdown
                                     components={{
@@ -1340,18 +1422,18 @@ export default function App() {
                                     {msg.text}
                                   </Markdown>
                                 ) : (
-                                  <div className="flex items-center gap-2.5 py-1 text-sm text-[#71717A]">
+                                  <div className="flex items-center gap-2.5 py-1 text-sm text-[#71717A] dark:text-[#9CA3AF]">
                                     <span
                                       className="inline-flex items-end gap-1 h-4"
                                       aria-hidden="true"
                                     >
-                                      <span className="w-1 h-3.5 rounded-full bg-[#0F766E] animate-sora-cadence" />
+                                      <span className="w-1 h-3.5 rounded-full bg-[#0F766E] dark:bg-[#2DD4BF] animate-sora-cadence" />
                                       <span
-                                        className="w-1 h-3.5 rounded-full bg-[#0F766E] animate-sora-cadence"
+                                        className="w-1 h-3.5 rounded-full bg-[#0F766E] dark:bg-[#2DD4BF] animate-sora-cadence"
                                         style={{ animationDelay: '150ms' }}
                                       />
                                       <span
-                                        className="w-1 h-3.5 rounded-full bg-[#0F766E] animate-sora-cadence"
+                                        className="w-1 h-3.5 rounded-full bg-[#0F766E] dark:bg-[#2DD4BF] animate-sora-cadence"
                                         style={{ animationDelay: '300ms' }}
                                       />
                                     </span>
@@ -1362,13 +1444,13 @@ export default function App() {
 
                               {/* Inline OSINT Findings inside message */}
                               {msg.osintFindings && msg.osintFindings.length > 0 && (
-                                <div className="mt-4 pt-3.5 border-t border-[#EFEFE9] space-y-3">
+                                <div className="mt-4 pt-3.5 border-t border-[#EFEFE9] dark:border-[#222A30] space-y-3">
                                   {msg.osintFindings.map((finding) => (
                                     <div
                                       key={finding.id}
-                                      className="p-3.5 bg-[#FAF9F6] border border-[#EAE9E2] rounded-xl"
+                                      className="p-3.5 bg-[#FAF9F6] dark:bg-[#1A2025] border border-[#EAE9E2] dark:border-[#262F35] rounded-xl"
                                     >
-                                      <div className="flex items-center gap-2 text-xs font-medium text-[#0F766E]">
+                                      <div className="flex items-center gap-2 text-xs font-medium text-[#0F766E] dark:text-[#2DD4BF]">
                                         <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                                         <span>{finding.summary}</span>
                                       </div>
@@ -1376,10 +1458,10 @@ export default function App() {
                                         {Object.entries(finding.details).map(
                                           ([k, v]) => (
                                             <div key={k} className="min-w-0">
-                                              <dt className="text-[#71717A]">
+                                              <dt className="text-[#71717A] dark:text-[#9CA3AF]">
                                                 {k.replace(/_/g, ' ')}
                                               </dt>
-                                              <dd className="font-mono text-[#18181B] break-all">
+                                              <dd className="font-mono text-[#18181B] dark:text-[#E5E7EB] break-all">
                                                 {typeof v === 'boolean'
                                                   ? v
                                                     ? 'Présent'
@@ -1399,7 +1481,7 @@ export default function App() {
 
                               {/* Generated Presentations, Visuals & Shared Links inside message */}
                               {msg.sharedResources && msg.sharedResources.length > 0 && (
-                                <div className="mt-4 pt-3.5 border-t border-[#EFEFE9] space-y-3">
+                                <div className="mt-4 pt-3.5 border-t border-[#EFEFE9] dark:border-[#222A30] space-y-3">
                                   {msg.sharedResources.map((resItem) => (
                                     <SharedResourceCard
                                       key={resItem.id}
@@ -1412,8 +1494,8 @@ export default function App() {
 
                               {/* Clickable Grounding Sources */}
                               {msg.sources && msg.sources.length > 0 && (
-                                <div className="mt-4 pt-3.5 border-t border-[#EFEFE9] space-y-2 text-xs">
-                                  <p className="text-[11px] font-medium text-[#71717A]">
+                                <div className="mt-4 pt-3.5 border-t border-[#EFEFE9] dark:border-[#222A30] space-y-2 text-xs">
+                                  <p className="text-[11px] font-medium text-[#71717A] dark:text-[#9CA3AF]">
                                     Sources vérifiées :
                                   </p>
                                   <div className="flex flex-wrap gap-2">
@@ -1425,13 +1507,13 @@ export default function App() {
                                           href={src.uri}
                                           target="_blank"
                                           rel="noopener noreferrer"
-                                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FAF9F6] border border-[#E6E5DF] hover:border-[#0F766E]/45 hover:bg-[#F3F8F6] text-[#18181B] hover:text-[#0F766E] transition-colors"
+                                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FAF9F6] dark:bg-[#1A2025] border border-[#E6E5DF] dark:border-[#262F35] hover:border-[#0F766E]/45 dark:hover:border-[#2DD4BF]/45 hover:bg-[#F3F8F6] dark:hover:bg-[#1E2A2A] text-[#18181B] dark:text-[#E5E7EB] hover:text-[#0F766E] dark:hover:text-[#2DD4BF] transition-colors"
                                         >
-                                          <Globe className="w-3 h-3 text-[#0F766E] shrink-0" />
+                                          <Globe className="w-3 h-3 text-[#0F766E] dark:text-[#2DD4BF] shrink-0" />
                                           <span className="truncate max-w-[230px] font-medium">
                                             {src.title}
                                           </span>
-                                          <ExternalLink className="w-3 h-3 text-[#71717A] shrink-0" />
+                                          <ExternalLink className="w-3 h-3 text-[#71717A] dark:text-[#9CA3AF] shrink-0" />
                                         </a>
                                       ))}
                                   </div>
@@ -1440,14 +1522,14 @@ export default function App() {
 
                               {/* Message Actions (Listen / Copy) */}
                               {!msg.isStreaming && msg.text && (
-                                <div className="mt-3.5 pt-2.5 border-t border-[#F4F4F0] flex flex-wrap items-center gap-4">
+                                <div className="mt-3.5 pt-2.5 border-t border-[#F4F4F0] dark:border-[#222A30] flex flex-wrap items-center gap-4">
                                   {!msg.isTranscript && (
                                     <>
                                       {tts.isSpeakingId === msg.id ? (
                                         <button
                                           type="button"
                                           onClick={tts.stop}
-                                          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0F766E] hover:underline cursor-pointer"
+                                          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0F766E] dark:text-[#2DD4BF] hover:underline cursor-pointer"
                                         >
                                           <Square className="w-3 h-3 fill-current" />
                                           <span>Arrêter la lecture</span>
@@ -1462,7 +1544,7 @@ export default function App() {
                                               selectedVoice
                                             )
                                           }
-                                          className="inline-flex items-center gap-1.5 text-xs text-[#71717A] hover:text-[#18181B] transition-colors cursor-pointer"
+                                          className="inline-flex items-center gap-1.5 text-xs text-[#71717A] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-[#F1F0EA] transition-colors cursor-pointer"
                                         >
                                           <Volume2 className="w-3.5 h-3.5" />
                                           <span>Écouter</span>
@@ -1476,12 +1558,12 @@ export default function App() {
                                     onClick={() =>
                                       void handleCopyMessage(msg.id, msg.text)
                                     }
-                                    className="inline-flex items-center gap-1.5 text-xs text-[#71717A] hover:text-[#18181B] transition-colors cursor-pointer"
+                                    className="inline-flex items-center gap-1.5 text-xs text-[#71717A] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-[#F1F0EA] transition-colors cursor-pointer"
                                   >
                                     {copiedId === msg.id ? (
                                       <>
-                                        <Check className="w-3.5 h-3.5 text-[#0F766E]" />
-                                        <span className="text-[#0F766E] font-medium">
+                                        <Check className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+                                        <span className="text-[#0F766E] dark:text-[#2DD4BF] font-medium">
                                           Copié
                                         </span>
                                       </>
@@ -1511,9 +1593,9 @@ export default function App() {
                     onClick={() =>
                       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
                     }
-                    className="pointer-events-auto min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-4 py-2 sm:py-1.5 text-xs font-medium bg-white/95 backdrop-blur-md border border-[#DCDCD5] text-[#18181B] rounded-full shadow-[0_6px_18px_rgba(24,24,27,0.1)] hover:bg-[#FAF9F6] transition-all cursor-pointer"
+                    className="pointer-events-auto min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-4 py-2 sm:py-1.5 text-xs font-medium bg-white/95 dark:bg-[#1A2126]/95 backdrop-blur-md border border-[#DCDCD5] dark:border-[#2C353C] text-[#18181B] dark:text-[#F1F0EA] rounded-full shadow-[0_6px_18px_rgba(24,24,27,0.1)] dark:shadow-[0_6px_18px_rgba(0,0,0,0.45)] hover:bg-[#FAF9F6] dark:hover:bg-[#222A30] transition-all cursor-pointer"
                   >
-                    <ArrowDown className="w-3.5 h-3.5 text-[#0F766E]" />
+                    <ArrowDown className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
                     <span>Aller aux derniers messages</span>
                   </button>
                 </div>
@@ -1521,10 +1603,10 @@ export default function App() {
 
               {/* Composer (Shown in Écrit & Mixte modes) */}
               {mode !== 'voice' && (
-                <div className="px-3.5 sm:px-8 pt-2 pb-safe sm:py-4 bg-gradient-to-t from-[#F6F6F3] via-[#F6F6F3] to-[#F6F6F3]/85 border-t border-[#E5E4DE]/70 shrink-0">
+                <div className="px-3.5 sm:px-8 pt-3 pb-safe sm:pb-5 bg-gradient-to-t from-[#F5F4EF] via-[#F5F4EF]/95 to-transparent dark:from-[#0E1113] dark:via-[#0E1113]/95 dark:to-transparent shrink-0">
                   <div className="max-w-3xl mx-auto">
                     {chatError && (
-                      <p className="mb-2 text-xs text-[#B91C1C]" role="alert">
+                      <p className="mb-2 text-xs text-[#B91C1C] dark:text-[#FCA5A5]" role="alert">
                         {chatError}
                       </p>
                     )}
@@ -1534,20 +1616,20 @@ export default function App() {
                         {pendingAttachments.map((att) => (
                           <div
                             key={att.id}
-                            className="inline-flex items-center gap-2 bg-white border border-[#DCDCD5] shadow-xs rounded-xl pl-1.5 pr-1.5 py-1.5 text-xs text-[#18181B] max-w-[260px]"
+                            className="inline-flex items-center gap-2 bg-white dark:bg-[#171D22] border border-[#DCDCD5] dark:border-[#2A3339] shadow-xs rounded-xl pl-1.5 pr-1.5 py-1.5 text-xs text-[#18181B] dark:text-[#F1F0EA] max-w-full sm:max-w-[260px]"
                           >
                             {att.kind === 'video' ? (
-                              <span className="w-8 h-8 rounded-lg bg-[#F3F7F5] text-[#0F766E] flex items-center justify-center shrink-0">
+                              <span className="w-8 h-8 rounded-lg bg-[#F3F7F5] dark:bg-[#152524] text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center shrink-0">
                                 <Film className="w-4 h-4" />
                               </span>
                             ) : att.rawUrl ? (
                               <img
                                 src={att.rawUrl}
                                 alt={att.title}
-                                className="w-8 h-8 rounded-lg object-cover bg-[#FAF9F6] shrink-0"
+                                className="w-8 h-8 rounded-lg object-cover bg-[#FAF9F6] dark:bg-[#101417] shrink-0"
                               />
                             ) : (
-                              <span className="w-8 h-8 rounded-lg bg-[#F3F7F5] text-[#0F766E] flex items-center justify-center shrink-0">
+                              <span className="w-8 h-8 rounded-lg bg-[#F3F7F5] dark:bg-[#152524] text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center shrink-0">
                                 <ImageIcon className="w-4 h-4" />
                               </span>
                             )}
@@ -1560,7 +1642,7 @@ export default function App() {
                                 )
                               }
                               aria-label="Retirer cette pièce jointe"
-                              className="p-1 text-[#71717A] hover:text-[#B91C1C] rounded-md cursor-pointer shrink-0"
+                              className="p-1 text-[#71717A] dark:text-[#9CA3AF] hover:text-[#B91C1C] dark:hover:text-[#FCA5A5] rounded-md cursor-pointer shrink-0"
                             >
                               <X className="w-3.5 h-3.5" />
                             </button>
@@ -1605,8 +1687,8 @@ export default function App() {
                       }}
                       className={`flex items-end gap-1.5 sm:gap-2 rounded-2xl p-1.5 sm:p-2 transition-all duration-200 ${
                         isDraggingMedia
-                          ? 'bg-[#F3F8F6] border border-[#0F766E] shadow-[0_6px_24px_rgba(15,118,110,0.12)]'
-                          : 'bg-white border border-[#DCDCD5] shadow-[0_4px_20px_rgba(24,24,27,0.05)] focus-within:border-[#0F766E] focus-within:shadow-[0_6px_24px_rgba(15,118,110,0.09)]'
+                          ? 'bg-[#F3F8F6] dark:bg-[#142322] border border-[#0F766E] dark:border-[#2DD4BF] shadow-[0_8px_28px_rgba(15,118,110,0.14)]'
+                          : 'bg-white/95 dark:bg-[#151B1F]/95 backdrop-blur-md border border-[#DCDAD1] dark:border-[#293238] shadow-[0_8px_30px_rgba(24,24,27,0.07)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.45)] focus-within:border-[#0F766E] dark:focus-within:border-[#2DD4BF] focus-within:shadow-[0_10px_32px_rgba(15,118,110,0.12)]'
                       }`}
                     >
                       <button
@@ -1615,7 +1697,7 @@ export default function App() {
                         onClick={() => chatFileInputRef.current?.click()}
                         title="Joindre une image ou une vidéo"
                         aria-label="Joindre une image ou une vidéo"
-                        className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2.5 rounded-xl text-[#52525B] hover:text-[#0F766E] hover:bg-[#F3F7F5] disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
+                        className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2.5 rounded-xl text-[#52525B] dark:text-[#9CA3AF] hover:text-[#0F766E] dark:hover:text-[#2DD4BF] hover:bg-[#F3F7F5] dark:hover:bg-[#1B2428] disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
                       >
                         <Paperclip className="w-5 h-5 sm:w-4 sm:h-4" />
                       </button>
@@ -1632,10 +1714,10 @@ export default function App() {
                             : isUploadingMedia
                             ? 'Envoi du média en cours...'
                             : mode === 'mixed'
-                            ? 'Écrivez, joignez un média ou parlez à Sora...'
-                            : 'Écrivez, joignez une image/vidéo ou demandez une présentation...'
+                            ? 'Écris, joins un média ou parle à Sora...'
+                            : 'Écris à Sora, joins un média ou demande une présentation...'
                         }
-                        className="flex-1 resize-none px-1.5 sm:px-2 py-2 text-base sm:text-[15px] text-[#18181B] placeholder:text-[#71717A] bg-transparent focus:outline-none max-h-36 sm:max-h-40 leading-relaxed"
+                        className="flex-1 min-w-0 resize-none px-1.5 sm:px-2 py-2 text-base sm:text-[15px] text-[#18181B] dark:text-[#F1F0EA] placeholder:text-[#71717A] dark:placeholder:text-[#7E8790] bg-transparent focus:outline-none max-h-36 sm:max-h-40 leading-relaxed"
                       />
 
                       {mode === 'text' && (
@@ -1644,7 +1726,7 @@ export default function App() {
                           onClick={handleToggleMic}
                           title="Passer en mode Mixte et activer le micro"
                           aria-label="Activer le micro en mode Mixte"
-                          className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2.5 rounded-xl text-[#52525B] hover:text-[#0F766E] hover:bg-[#F3F7F5] transition-colors shrink-0 cursor-pointer"
+                          className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2.5 rounded-xl text-[#52525B] dark:text-[#9CA3AF] hover:text-[#0F766E] dark:hover:text-[#2DD4BF] hover:bg-[#F3F7F5] dark:hover:bg-[#1B2428] transition-colors shrink-0 cursor-pointer"
                         >
                           <Mic className="w-5 h-5 sm:w-4 sm:h-4" />
                         </button>
@@ -1658,15 +1740,15 @@ export default function App() {
                           (!inputText.trim() && pendingAttachments.length === 0)
                         }
                         aria-label="Envoyer"
-                        className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2.5 rounded-xl bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-35 transition-colors shadow-[0_2px_6px_rgba(15,118,110,0.2)] shrink-0 cursor-pointer"
+                        className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2.5 rounded-xl bg-gradient-to-b from-[#117E75] to-[#0D665F] text-white hover:from-[#0F766E] hover:to-[#0B554F] disabled:opacity-35 transition-all shadow-[0_3px_10px_rgba(15,118,110,0.25)] shrink-0 cursor-pointer"
                       >
                         <ArrowUp className="w-5 h-5 sm:w-4 sm:h-4" />
                       </button>
                     </form>
 
-                    <div className="mt-1.5 hidden sm:flex items-center justify-between px-1 text-[11px] text-[#71717A]">
+                    <div className="mt-1.5 hidden sm:flex items-center justify-between px-1 text-[11px] text-[#71717A] dark:text-[#8A9199]">
                       <span>
-                        Entrée pour envoyer · Glissez une image ou vidéo pour la partager
+                        Entrée pour envoyer · Glisse une image ou vidéo pour la partager
                       </span>
                       <span>
                         {mode === 'mixed'
@@ -1679,28 +1761,28 @@ export default function App() {
               )}
             </div>
 
-            {/* Contextual Right Panel (Desktop) */}
+            {/* Contextual Right Panel (Floating Editorial Sheet on Desktop) */}
             {showSidePanel && (
-              <aside className="hidden lg:flex w-80 xl:w-96 border-l border-[#E5E4DE] bg-[#FCFBF8] flex-col shrink-0 min-h-0">
-                <div className="px-5 py-4 border-b border-[#EFEFE9] flex items-center justify-between text-xs text-[#52525B]">
+              <aside className="hidden lg:flex w-80 xl:w-96 lg:my-4 lg:mr-4 lg:rounded-2xl border border-[#E4E2DA] dark:border-[#242C32] bg-[#FCFBF8]/90 dark:bg-[#14191D]/95 backdrop-blur-sm shadow-[0_6px_24px_rgba(24,24,27,0.035)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.35)] flex-col shrink-0 min-h-0 overflow-hidden">
+                <div className="px-5 py-4 border-b border-[#EFEFE9] dark:border-[#222A30] flex items-center justify-between text-xs text-[#52525B] dark:text-[#9CA3AF]">
                   <div>
-                    <span className="text-[#71717A]">Session</span>
+                    <span className="text-[#71717A] dark:text-[#8A9199]">Session</span>
                     <span className="mx-1.5" aria-hidden="true">·</span>
-                    <span className="font-medium text-[#18181B]">
+                    <span className="font-medium text-[#18181B] dark:text-[#F1F0EA]">
                       {MODE_LABELS[mode]}
                     </span>
                   </div>
                   <div className="truncate max-w-[150px]">
-                    <span className="text-[#71717A]">Voix :</span>{' '}
-                    <span className="font-medium text-[#18181B]">
+                    <span className="text-[#71717A] dark:text-[#8A9199]">Voix :</span>{' '}
+                    <span className="font-medium text-[#18181B] dark:text-[#F1F0EA]">
                       {activeVoiceOption?.label ?? selectedVoice}
                     </span>
                   </div>
                 </div>
 
-                <div className="p-5 border-b border-[#EFEFE9]">
+                <div className="p-5 border-b border-[#EFEFE9] dark:border-[#222A30]">
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-sm font-semibold text-[#18181B]">
+                    <h2 className="text-sm font-semibold text-[#18181B] dark:text-[#F5F4EF]">
                       Mémoire conversationnelle
                     </h2>
                     <button
@@ -1709,13 +1791,13 @@ export default function App() {
                       className={`px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         memoryEnabled
                           ? 'bg-[#0F766E] text-white border-[#0F766E]'
-                          : 'bg-[#F6F6F3] text-[#3F3F46] border-[#DCDCD5]'
+                          : 'bg-[#F6F6F3] dark:bg-[#1B2227] text-[#3F3F46] dark:text-[#CBD5E1] border-[#DCDCD5] dark:border-[#2C353C]'
                       }`}
                     >
                       {memoryEnabled ? 'Active' : 'En pause'}
                     </button>
                   </div>
-                  <p className="mt-1.5 text-xs text-[#52525B] leading-relaxed">
+                  <p className="mt-1.5 text-xs text-[#52525B] dark:text-[#9CA3AF] leading-relaxed">
                     {memoryEnabled
                       ? 'Sora retient vos préférences et projets utiles avec votre accord.'
                       : 'Activez la mémoire pour que Sora garde le fil entre vos sessions.'}
@@ -1730,13 +1812,13 @@ export default function App() {
                       value={quickNote}
                       onChange={(e) => setQuickNote(e.target.value)}
                       placeholder="Ajouter un repère rapide..."
-                      className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white border border-[#DCDCD5] rounded-lg text-[#18181B] placeholder:text-[#71717A] focus:outline-none focus:border-[#0F766E]"
+                      className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white dark:bg-[#1A2025] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F1F0EA] placeholder:text-[#71717A] dark:placeholder:text-[#7E8790] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF]"
                     />
                     <button
                       type="submit"
                       disabled={!quickNote.trim()}
                       aria-label="Ajouter un repère en mémoire"
-                      className="p-1.5 rounded-lg bg-[#18181B] text-white hover:bg-[#27272A] disabled:opacity-35 transition-colors shrink-0 cursor-pointer"
+                      className="p-1.5 rounded-lg bg-[#18181B] dark:bg-[#0F766E] text-white hover:bg-[#27272A] dark:hover:bg-[#115E59] disabled:opacity-35 transition-colors shrink-0 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                     </button>
@@ -1745,31 +1827,31 @@ export default function App() {
 
                 <div className="flex-1 overflow-y-auto sora-scroll p-5 space-y-6">
                   <div>
-                    <div className="flex items-center justify-between text-xs text-[#71717A] mb-3">
+                    <div className="flex items-center justify-between text-xs text-[#71717A] dark:text-[#9CA3AF] mb-3">
                       <span className="tabular-nums">
                         Éléments mémorisés ({memories.length})
                       </span>
                       <button
                         type="button"
                         onClick={() => setActiveView('memory')}
-                        className="text-[#0F766E] hover:underline font-medium cursor-pointer"
+                        className="text-[#0F766E] dark:text-[#2DD4BF] hover:underline font-medium cursor-pointer"
                       >
                         Gérer
                       </button>
                     </div>
 
                     {memories.length === 0 ? (
-                      <p className="text-xs text-[#71717A] leading-relaxed">
+                      <p className="text-xs text-[#71717A] dark:text-[#8A9199] leading-relaxed">
                         Aucun élément enregistré. Ajoutez un repère ci-dessus ou demandez directement à Sora de retenir une préférence.
                       </p>
                     ) : (
-                      <ul className="divide-y divide-[#EFEFE9]">
+                      <ul className="divide-y divide-[#EFEFE9] dark:divide-[#222A30]">
                         {memories.slice(0, 8).map((m) => (
                           <li key={m.id} className="py-2.5">
-                            <div className="text-[11px] font-medium text-[#0F766E]">
+                            <div className="text-[11px] font-medium text-[#0F766E] dark:text-[#2DD4BF]">
                               {MEMORY_CATEGORY_LABELS[m.category]}
                             </div>
-                            <p className="mt-0.5 text-xs text-[#18181B] leading-relaxed">
+                            <p className="mt-0.5 text-xs text-[#18181B] dark:text-[#E5E7EB] leading-relaxed">
                               {m.content}
                             </p>
                           </li>
@@ -1779,20 +1861,20 @@ export default function App() {
                   </div>
 
                   {shares.length > 0 && (
-                    <div className="pt-5 border-t border-[#EFEFE9]">
-                      <div className="flex items-center justify-between text-xs text-[#71717A] mb-3">
+                    <div className="pt-5 border-t border-[#EFEFE9] dark:border-[#222A30]">
+                      <div className="flex items-center justify-between text-xs text-[#71717A] dark:text-[#9CA3AF] mb-3">
                         <span className="tabular-nums">
-                          Partages & liens ({shares.length})
+                          Partages &amp; liens ({shares.length})
                         </span>
                         <button
                           type="button"
                           onClick={() => setActiveView('shares')}
-                          className="text-[#0F766E] hover:underline font-medium cursor-pointer"
+                          className="text-[#0F766E] dark:text-[#2DD4BF] hover:underline font-medium cursor-pointer"
                         >
                           Tout voir
                         </button>
                       </div>
-                      <ul className="divide-y divide-[#EFEFE9]">
+                      <ul className="divide-y divide-[#EFEFE9] dark:divide-[#222A30]">
                         {shares.slice(0, 4).map((s) => (
                           <li key={s.id} className="py-2.5">
                             <button
@@ -1801,12 +1883,12 @@ export default function App() {
                               className="w-full text-left group cursor-pointer"
                             >
                               <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-medium text-[#18181B] group-hover:text-[#0F766E] truncate transition-colors">
+                                <span className="text-xs font-medium text-[#18181B] dark:text-[#F1F0EA] group-hover:text-[#0F766E] dark:group-hover:text-[#2DD4BF] truncate transition-colors">
                                   {s.title}
                                 </span>
-                                <ArrowUpRight className="w-3 h-3 text-[#A1A1AA] group-hover:text-[#0F766E] shrink-0" />
+                                <ArrowUpRight className="w-3 h-3 text-[#A1A1AA] dark:text-[#64748B] group-hover:text-[#0F766E] dark:group-hover:text-[#2DD4BF] shrink-0" />
                               </div>
-                              <div className="mt-0.5 font-mono text-[11px] text-[#52525B] truncate">
+                              <div className="mt-0.5 font-mono text-[11px] text-[#52525B] dark:text-[#9CA3AF] truncate">
                                 {s.publicUrl}
                               </div>
                             </button>
@@ -1817,18 +1899,18 @@ export default function App() {
                   )}
 
                   {osintFindings.length > 0 && (
-                    <div className="pt-5 border-t border-[#EFEFE9]">
-                      <div className="flex items-center justify-between text-xs text-[#71717A] mb-3">
+                    <div className="pt-5 border-t border-[#EFEFE9] dark:border-[#222A30]">
+                      <div className="flex items-center justify-between text-xs text-[#71717A] dark:text-[#9CA3AF] mb-3">
                         <span>Vérifications récentes</span>
                         <button
                           type="button"
                           onClick={() => setActiveView('osint')}
-                          className="text-[#0F766E] hover:underline font-medium cursor-pointer"
+                          className="text-[#0F766E] dark:text-[#2DD4BF] hover:underline font-medium cursor-pointer"
                         >
                           Tout voir
                         </button>
                       </div>
-                      <ul className="divide-y divide-[#EFEFE9]">
+                      <ul className="divide-y divide-[#EFEFE9] dark:divide-[#222A30]">
                         {osintFindings.slice(0, 4).map((f) => (
                           <li key={f.id} className="py-2.5">
                             <button
@@ -1837,12 +1919,12 @@ export default function App() {
                               className="w-full text-left group cursor-pointer"
                             >
                               <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-medium text-[#18181B] group-hover:text-[#0F766E] truncate transition-colors">
+                                <span className="text-xs font-medium text-[#18181B] dark:text-[#F1F0EA] group-hover:text-[#0F766E] dark:group-hover:text-[#2DD4BF] truncate transition-colors">
                                   {f.target}
                                 </span>
-                                <ArrowUpRight className="w-3 h-3 text-[#A1A1AA] group-hover:text-[#0F766E] shrink-0" />
+                                <ArrowUpRight className="w-3 h-3 text-[#A1A1AA] dark:text-[#64748B] group-hover:text-[#0F766E] dark:group-hover:text-[#2DD4BF] shrink-0" />
                               </div>
-                              <div className="mt-0.5 text-[11px] text-[#52525B] leading-relaxed">
+                              <div className="mt-0.5 text-[11px] text-[#52525B] dark:text-[#9CA3AF] leading-relaxed">
                                 {f.summary}
                               </div>
                             </button>
@@ -1858,10 +1940,10 @@ export default function App() {
         </main>
       )}
 
-      {/* Mobile Navigation Bottom Sheet */}
+      {/* Mobile & Tablet Navigation Bottom Sheet */}
       {mobileNavOpen && (
         <div
-          className="fixed inset-0 z-50 md:hidden flex items-end bg-black/40 backdrop-blur-xs"
+          className="fixed inset-0 z-50 lg:hidden flex items-end bg-black/40 dark:bg-black/65 backdrop-blur-xs"
           onClick={() => setMobileNavOpen(false)}
         >
           <div
@@ -1869,27 +1951,27 @@ export default function App() {
             aria-modal="true"
             aria-label="Navigation"
             onClick={(e) => e.stopPropagation()}
-            className="w-full bg-white rounded-t-3xl border-t border-[#E5E4DE] px-5 pt-3 pb-safe"
+            className="w-full bg-white dark:bg-[#151A1E] rounded-t-3xl border-t border-[#E5E4DE] dark:border-[#252D33] px-5 pt-3 pb-safe"
           >
             <div
               aria-hidden="true"
-              className="w-10 h-1.5 bg-[#D4D4CE] rounded-full mx-auto mb-3"
+              className="w-10 h-1.5 bg-[#D4D4CE] dark:bg-[#333D45] rounded-full mx-auto mb-3"
             />
-            <div className="flex items-center justify-between pb-3 border-b border-[#EFEFE9]">
-              <span className="text-sm font-semibold text-[#18181B]">
+            <div className="flex items-center justify-between pb-3 border-b border-[#EFEFE9] dark:border-[#222A30]">
+              <span className="text-sm font-semibold text-[#18181B] dark:text-[#F5F4EF]">
                 Espaces Sora
               </span>
               <button
                 type="button"
                 onClick={() => setMobileNavOpen(false)}
                 aria-label="Fermer"
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#52525B] rounded-lg cursor-pointer"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#52525B] dark:text-[#9CA3AF] rounded-lg cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <nav className="py-2 divide-y divide-[#EFEFE9]">
+            <nav className="py-2 divide-y divide-[#EFEFE9] dark:divide-[#222A30]">
               {(
                 [
                   {
@@ -1937,7 +2019,7 @@ export default function App() {
                         className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
                           active
                             ? 'bg-[#0F766E] text-white'
-                            : 'bg-[#F6F6F3] text-[#3F3F46]'
+                            : 'bg-[#F6F6F3] dark:bg-[#1C2328] text-[#3F3F46] dark:text-[#CBD5E1]'
                         }`}
                       >
                         <Icon className="w-4 h-4" />
@@ -1945,17 +2027,17 @@ export default function App() {
                       <div className="min-w-0">
                         <div
                           className={`text-sm font-medium ${
-                            active ? 'text-[#0F766E]' : 'text-[#18181B]'
+                            active ? 'text-[#0F766E] dark:text-[#2DD4BF]' : 'text-[#18181B] dark:text-[#F1F0EA]'
                           }`}
                         >
                           {label}
                         </div>
-                        <div className="text-xs text-[#71717A] truncate">
+                        <div className="text-xs text-[#71717A] dark:text-[#9CA3AF] truncate">
                           {desc}
                         </div>
                       </div>
                     </div>
-                    {active && <Check className="w-4 h-4 text-[#0F766E] shrink-0" />}
+                    {active && <Check className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF] shrink-0" />}
                   </button>
                 );
               })}
@@ -1967,7 +2049,7 @@ export default function App() {
       {/* Mobile Context & Memory Bottom Sheet */}
       {mobileContextOpen && (
         <div
-          className="fixed inset-0 z-50 lg:hidden flex items-end bg-black/40 backdrop-blur-xs"
+          className="fixed inset-0 z-50 lg:hidden flex items-end bg-black/40 dark:bg-black/65 backdrop-blur-xs"
           onClick={() => setMobileContextOpen(false)}
         >
           <div
@@ -1975,19 +2057,19 @@ export default function App() {
             aria-modal="true"
             aria-label="Contexte et mémoire"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-h-[82dvh] bg-white rounded-t-3xl border-t border-[#E5E4DE] flex flex-col"
+            className="w-full max-h-[82dvh] bg-white dark:bg-[#151A1E] rounded-t-3xl border-t border-[#E5E4DE] dark:border-[#252D33] flex flex-col"
           >
-            <div className="px-5 pt-3 pb-4 border-b border-[#EFEFE9] shrink-0">
+            <div className="px-5 pt-3 pb-4 border-b border-[#EFEFE9] dark:border-[#222A30] shrink-0">
               <div
                 aria-hidden="true"
-                className="w-10 h-1.5 bg-[#D4D4CE] rounded-full mx-auto mb-3"
+                className="w-10 h-1.5 bg-[#D4D4CE] dark:bg-[#333D45] rounded-full mx-auto mb-3"
               />
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-base font-semibold text-[#18181B]">
-                    Repères & Mémoire
+                  <h2 className="text-base font-semibold text-[#18181B] dark:text-[#F5F4EF]">
+                    Repères &amp; Mémoire
                   </h2>
-                  <p className="text-xs text-[#71717A]">
+                  <p className="text-xs text-[#71717A] dark:text-[#9CA3AF]">
                     Mode {MODE_LABELS[mode]} · Voix {activeVoiceOption?.label ?? selectedVoice}
                   </p>
                 </div>
@@ -1995,7 +2077,7 @@ export default function App() {
                   type="button"
                   onClick={() => setMobileContextOpen(false)}
                   aria-label="Fermer"
-                  className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#52525B] rounded-lg cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#52525B] dark:text-[#9CA3AF] rounded-lg cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -2005,7 +2087,7 @@ export default function App() {
             <div className="flex-1 overflow-y-auto px-5 py-4 pb-safe space-y-6">
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-medium text-[#18181B]">
+                  <span className="text-sm font-medium text-[#18181B] dark:text-[#F1F0EA]">
                     Mémoire conversationnelle
                   </span>
                   <button
@@ -2014,7 +2096,7 @@ export default function App() {
                     className={`min-h-[40px] px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       memoryEnabled
                         ? 'bg-[#0F766E] text-white border-[#0F766E]'
-                        : 'bg-[#F6F6F3] text-[#3F3F46] border-[#DCDCD5]'
+                        : 'bg-[#F6F6F3] dark:bg-[#1C2328] text-[#3F3F46] dark:text-[#CBD5E1] border-[#DCDCD5] dark:border-[#2C353C]'
                     }`}
                   >
                     {memoryEnabled ? 'Active' : 'En pause'}
@@ -2030,13 +2112,13 @@ export default function App() {
                     value={quickNote}
                     onChange={(e) => setQuickNote(e.target.value)}
                     placeholder="Ajouter un repère rapide..."
-                    className="min-h-[44px] flex-1 min-w-0 px-3 py-2 text-base bg-[#F6F6F3] border border-[#DCDCD5] rounded-xl text-[#18181B] placeholder:text-[#71717A] focus:outline-none focus:border-[#0F766E]"
+                    className="min-h-[44px] flex-1 min-w-0 px-3 py-2 text-base bg-[#F6F6F3] dark:bg-[#1A2025] border border-[#DCDCD5] dark:border-[#2C353C] rounded-xl text-[#18181B] dark:text-[#F1F0EA] placeholder:text-[#71717A] dark:placeholder:text-[#7E8790] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF]"
                   />
                   <button
                     type="submit"
                     disabled={!quickNote.trim()}
                     aria-label="Ajouter un repère"
-                    className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-[#18181B] text-white hover:bg-[#27272A] disabled:opacity-35 transition-colors shrink-0 cursor-pointer"
+                    className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-[#18181B] dark:bg-[#0F766E] text-white hover:bg-[#27272A] dark:hover:bg-[#115E59] disabled:opacity-35 transition-colors shrink-0 cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                   </button>
@@ -2044,31 +2126,31 @@ export default function App() {
               </div>
 
               <div>
-                <div className="flex items-center justify-between text-xs text-[#71717A] mb-2">
+                <div className="flex items-center justify-between text-xs text-[#71717A] dark:text-[#9CA3AF] mb-2">
                   <span className="tabular-nums">
                     Éléments mémorisés ({memories.length})
                   </span>
                   <button
                     type="button"
                     onClick={() => selectView('memory')}
-                    className="min-h-[36px] px-2 text-[#0F766E] font-medium cursor-pointer"
+                    className="min-h-[36px] px-2 text-[#0F766E] dark:text-[#2DD4BF] font-medium cursor-pointer"
                   >
                     Gérer
                   </button>
                 </div>
 
                 {memories.length === 0 ? (
-                  <p className="text-xs text-[#71717A] leading-relaxed">
+                  <p className="text-xs text-[#71717A] dark:text-[#8A9199] leading-relaxed">
                     Aucun élément enregistré. Ajoutez un repère ci-dessus ou demandez directement à Sora de retenir une préférence.
                   </p>
                 ) : (
-                  <ul className="divide-y divide-[#EFEFE9]">
+                  <ul className="divide-y divide-[#EFEFE9] dark:divide-[#222A30]">
                     {memories.slice(0, 8).map((m) => (
                       <li key={m.id} className="py-3">
-                        <div className="text-[11px] font-medium text-[#0F766E]">
+                        <div className="text-[11px] font-medium text-[#0F766E] dark:text-[#2DD4BF]">
                           {MEMORY_CATEGORY_LABELS[m.category]}
                         </div>
-                        <p className="mt-0.5 text-sm text-[#18181B] leading-relaxed">
+                        <p className="mt-0.5 text-sm text-[#18181B] dark:text-[#E5E7EB] leading-relaxed">
                           {m.content}
                         </p>
                       </li>
@@ -2078,20 +2160,20 @@ export default function App() {
               </div>
 
               {shares.length > 0 && (
-                <div className="pt-4 border-t border-[#EFEFE9]">
-                  <div className="flex items-center justify-between text-xs text-[#71717A] mb-2">
+                <div className="pt-4 border-t border-[#EFEFE9] dark:border-[#222A30]">
+                  <div className="flex items-center justify-between text-xs text-[#71717A] dark:text-[#9CA3AF] mb-2">
                     <span className="tabular-nums">
-                      Partages & liens ({shares.length})
+                      Partages &amp; liens ({shares.length})
                     </span>
                     <button
                       type="button"
                       onClick={() => selectView('shares')}
-                      className="min-h-[36px] px-2 text-[#0F766E] font-medium cursor-pointer"
+                      className="min-h-[36px] px-2 text-[#0F766E] dark:text-[#2DD4BF] font-medium cursor-pointer"
                     >
                       Tout voir
                     </button>
                   </div>
-                  <ul className="divide-y divide-[#EFEFE9]">
+                  <ul className="divide-y divide-[#EFEFE9] dark:divide-[#222A30]">
                     {shares.slice(0, 4).map((s) => (
                       <li key={s.id} className="py-2.5">
                         <button
@@ -2100,14 +2182,14 @@ export default function App() {
                           className="w-full min-h-[44px] text-left flex items-center justify-between gap-2 cursor-pointer"
                         >
                           <div className="min-w-0">
-                            <div className="text-sm font-medium text-[#18181B] truncate">
+                            <div className="text-sm font-medium text-[#18181B] dark:text-[#F1F0EA] truncate">
                               {s.title}
                             </div>
-                            <div className="font-mono text-xs text-[#52525B] truncate">
+                            <div className="font-mono text-xs text-[#52525B] dark:text-[#9CA3AF] truncate">
                               {s.publicUrl}
                             </div>
                           </div>
-                          <ArrowUpRight className="w-4 h-4 text-[#A1A1AA] shrink-0" />
+                          <ArrowUpRight className="w-4 h-4 text-[#A1A1AA] dark:text-[#64748B] shrink-0" />
                         </button>
                       </li>
                     ))}
@@ -2116,18 +2198,18 @@ export default function App() {
               )}
 
               {osintFindings.length > 0 && (
-                <div className="pt-4 border-t border-[#EFEFE9]">
-                  <div className="flex items-center justify-between text-xs text-[#71717A] mb-2">
+                <div className="pt-4 border-t border-[#EFEFE9] dark:border-[#222A30]">
+                  <div className="flex items-center justify-between text-xs text-[#71717A] dark:text-[#9CA3AF] mb-2">
                     <span>Vérifications récentes</span>
                     <button
                       type="button"
                       onClick={() => selectView('osint')}
-                      className="min-h-[36px] px-2 text-[#0F766E] font-medium cursor-pointer"
+                      className="min-h-[36px] px-2 text-[#0F766E] dark:text-[#2DD4BF] font-medium cursor-pointer"
                     >
                       Tout voir
                     </button>
                   </div>
-                  <ul className="divide-y divide-[#EFEFE9]">
+                  <ul className="divide-y divide-[#EFEFE9] dark:divide-[#222A30]">
                     {osintFindings.slice(0, 4).map((f) => (
                       <li key={f.id} className="py-2.5">
                         <button
@@ -2139,14 +2221,14 @@ export default function App() {
                           className="w-full min-h-[44px] text-left flex items-center justify-between gap-2 cursor-pointer"
                         >
                           <div className="min-w-0">
-                            <div className="text-sm font-medium text-[#18181B] truncate">
+                            <div className="text-sm font-medium text-[#18181B] dark:text-[#F1F0EA] truncate">
                               {f.target}
                             </div>
-                            <div className="text-xs text-[#52525B] truncate">
+                            <div className="text-xs text-[#52525B] dark:text-[#9CA3AF] truncate">
                               {f.summary}
                             </div>
                           </div>
-                          <ArrowUpRight className="w-4 h-4 text-[#A1A1AA] shrink-0" />
+                          <ArrowUpRight className="w-4 h-4 text-[#A1A1AA] dark:text-[#64748B] shrink-0" />
                         </button>
                       </li>
                     ))}

@@ -81,12 +81,12 @@ export function MemoryPanel({
 
   return (
     <div className={compact ? 'flex flex-col h-full' : 'max-w-4xl mx-auto py-6 sm:py-8 px-4 sm:px-6'}>
-      <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-[#E6E5DF]">
+      <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-[#E6E5DF] dark:border-[#242C32]">
         <div>
-          <h2 className="text-lg font-semibold text-[#18181B]">
+          <h2 className="text-lg font-semibold text-[#18181B] dark:text-[#F5F4EF]">
             Mémoire conversationnelle
           </h2>
-          <p className="mt-1 text-sm text-[#52525B] max-w-xl">
+          <p className="mt-1 text-sm text-[#52525B] dark:text-[#A1A8B0] max-w-xl">
             Avec votre accord, Sora retient vos préférences, projets et décisions utiles. Aucune donnée sensible n’est jamais conservée.
           </p>
         </div>
@@ -98,7 +98,7 @@ export function MemoryPanel({
           className={`min-h-[44px] sm:min-h-0 px-4 py-2 text-sm font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             memoryEnabled
               ? 'bg-[#0F766E] text-white border-[#0F766E] hover:bg-[#115E59]'
-              : 'bg-white text-[#18181B] border-[#D4D4CE] hover:bg-[#EFEFE9]'
+              : 'bg-white dark:bg-[#161B1F] text-[#18181B] dark:text-[#F1F0EA] border-[#D4D4CE] dark:border-[#2A3339] hover:bg-[#EFEFE9] dark:hover:bg-[#1E252B]'
           }`}
         >
           {memoryEnabled ? 'Mémoire autorisée' : 'Autoriser la mémoire'}
@@ -106,7 +106,7 @@ export function MemoryPanel({
       </div>
 
       {!memoryEnabled && (
-        <div className="mt-4 p-4 rounded-lg bg-[#EFEFE9] border border-[#E2E1DA] text-sm text-[#3F3F46]">
+        <div className="mt-4 p-4 rounded-lg bg-[#EFEFE9] dark:bg-[#171D22] border border-[#E2E1DA] dark:border-[#273036] text-sm text-[#3F3F46] dark:text-[#CBD5E1]">
           La mémoire est actuellement en pause. Vous pouvez consulter ou supprimer vos notes existantes, ou autoriser Sora à mémoriser de nouveaux éléments quand vous le souhaitez.
         </div>
       )}
@@ -117,7 +117,7 @@ export function MemoryPanel({
             aria-label="Catégorie"
             value={newCategory}
             onChange={(e) => setNewCategory(e.target.value as MemoryCategory)}
-            className="min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-sm bg-white border border-[#DCDCD5] rounded-lg text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30"
+            className="min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-sm bg-white dark:bg-[#161B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 dark:focus:ring-[#2DD4BF]/30"
           >
             {CATEGORIES.map((cat) => (
               <option key={cat} value={cat}>
@@ -131,33 +131,33 @@ export function MemoryPanel({
             value={newContent}
             onChange={(e) => setNewContent(e.target.value)}
             placeholder="Ajouter une information à retenir..."
-            className="min-h-[44px] sm:min-h-0 flex-1 px-3 py-2 text-base sm:text-sm bg-white border border-[#DCDCD5] rounded-lg text-[#18181B] placeholder:text-[#71717A] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30"
+            className="min-h-[44px] sm:min-h-0 flex-1 px-3 py-2 text-base sm:text-sm bg-white dark:bg-[#161B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] placeholder:text-[#71717A] dark:placeholder:text-[#7E8790] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 dark:focus:ring-[#2DD4BF]/30"
           />
 
           <button
             type="submit"
-            className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg bg-[#18181B] text-white hover:bg-[#27272A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg bg-[#18181B] dark:bg-[#0F766E] text-white hover:bg-[#27272A] dark:hover:bg-[#115E59] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>Ajouter</span>
           </button>
         </div>
         {formError && (
-          <p className="text-xs text-[#B91C1C]" role="alert">
+          <p className="text-xs text-[#B91C1C] dark:text-[#FCA5A5]" role="alert">
             {formError}
           </p>
         )}
       </form>
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-[#EFEFE9] rounded-lg">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-[#EFEFE9] dark:bg-[#161B1F] rounded-lg">
           <button
             type="button"
             onClick={() => setFilter('all')}
             className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               filter === 'all'
-                ? 'bg-white text-[#18181B] shadow-xs'
-                : 'text-[#52525B] hover:text-[#18181B]'
+                ? 'bg-white dark:bg-[#232B31] text-[#18181B] dark:text-white shadow-xs'
+                : 'text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-white'
             }`}
           >
             Tout ({memories.length})
@@ -169,8 +169,8 @@ export function MemoryPanel({
               onClick={() => setFilter(cat)}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 filter === cat
-                  ? 'bg-white text-[#18181B] shadow-xs'
-                  : 'text-[#52525B] hover:text-[#18181B]'
+                  ? 'bg-white dark:bg-[#232B31] text-[#18181B] dark:text-white shadow-xs'
+                  : 'text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-white'
               }`}
             >
               {cat === 'preferences'
@@ -192,27 +192,27 @@ export function MemoryPanel({
               <button
                 type="button"
                 onClick={() => setConfirmClear(true)}
-                className="text-xs font-medium text-[#71717A] hover:text-[#B91C1C] transition-colors cursor-pointer"
+                className="text-xs font-medium text-[#71717A] dark:text-[#9CA3AF] hover:text-[#B91C1C] dark:hover:text-[#FCA5A5] transition-colors cursor-pointer"
               >
                 Tout effacer
               </button>
             ) : (
               <div className="flex items-center gap-2 text-xs">
-                <span className="text-[#52525B]">Confirmer ?</span>
+                <span className="text-[#52525B] dark:text-[#A1A8B0]">Confirmer ?</span>
                 <button
                   type="button"
                   onClick={() => {
                     onClearAll();
                     setConfirmClear(false);
                   }}
-                  className="font-medium text-[#B91C1C] hover:underline cursor-pointer"
+                  className="font-medium text-[#B91C1C] dark:text-[#FCA5A5] hover:underline cursor-pointer"
                 >
                   Effacer
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmClear(false)}
-                  className="text-[#52525B] hover:underline cursor-pointer"
+                  className="text-[#52525B] dark:text-[#A1A8B0] hover:underline cursor-pointer"
                 >
                   Annuler
                 </button>
@@ -222,17 +222,17 @@ export function MemoryPanel({
         )}
       </div>
 
-      <div className="mt-4 divide-y divide-[#E6E5DF] border-t border-[#E6E5DF]">
+      <div className="mt-4 divide-y divide-[#E6E5DF] dark:divide-[#222A30] border-t border-[#E6E5DF] dark:border-[#222A30]">
         {filtered.length === 0 ? (
-          <div className="py-10 text-center text-sm text-[#71717A]">
+          <div className="py-10 text-center text-sm text-[#71717A] dark:text-[#9CA3AF]">
             Aucune information mémorisée dans cette catégorie.
           </div>
         ) : (
           filtered.map((item) => (
             <div key={item.id} className="py-3.5 flex items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2 text-xs text-[#71717A]">
-                  <span className="font-medium text-[#0F766E]">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[#71717A] dark:text-[#9CA3AF]">
+                  <span className="font-medium text-[#0F766E] dark:text-[#2DD4BF]">
                     {MEMORY_CATEGORY_LABELS[item.category]}
                   </span>
                   <span aria-hidden="true">·</span>
@@ -247,13 +247,13 @@ export function MemoryPanel({
                       type="text"
                       value={editingText}
                       onChange={(e) => setEditingText(e.target.value)}
-                      className="flex-1 px-2.5 py-1.5 text-sm bg-white border border-[#0F766E] rounded-md text-[#18181B] focus:outline-none"
+                      className="flex-1 min-w-0 px-2.5 py-1.5 text-sm bg-white dark:bg-[#161B1F] border border-[#0F766E] dark:border-[#2DD4BF] rounded-md text-[#18181B] dark:text-[#F1F0EA] focus:outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => saveEdit(item.id)}
                       aria-label="Enregistrer"
-                      className="p-1.5 text-[#0F766E] hover:bg-[#EFEFE9] rounded-md cursor-pointer"
+                      className="p-1.5 text-[#0F766E] dark:text-[#2DD4BF] hover:bg-[#EFEFE9] dark:hover:bg-[#1E252B] rounded-md cursor-pointer"
                     >
                       <Check className="w-4 h-4" />
                     </button>
@@ -261,13 +261,13 @@ export function MemoryPanel({
                       type="button"
                       onClick={() => setEditingId(null)}
                       aria-label="Annuler"
-                      className="p-1.5 text-[#71717A] hover:bg-[#EFEFE9] rounded-md cursor-pointer"
+                      className="p-1.5 text-[#71717A] dark:text-[#9CA3AF] hover:bg-[#EFEFE9] dark:hover:bg-[#1E252B] rounded-md cursor-pointer"
                     >
                       <X className="w-4 h-4" />
                     </button>
                   </div>
                 ) : (
-                  <p className="mt-1 text-sm text-[#18181B] leading-relaxed">
+                  <p className="mt-1 text-sm text-[#18181B] dark:text-[#F1F0EA] leading-relaxed">
                     {item.content}
                   </p>
                 )}
@@ -279,7 +279,7 @@ export function MemoryPanel({
                     type="button"
                     onClick={() => startEdit(item)}
                     aria-label="Modifier cette information"
-                    className="p-2 text-[#71717A] hover:text-[#18181B] hover:bg-[#EFEFE9] rounded-md transition-colors cursor-pointer"
+                    className="p-2 text-[#71717A] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-white hover:bg-[#EFEFE9] dark:hover:bg-[#1E252B] rounded-md transition-colors cursor-pointer"
                   >
                     <Pencil className="w-4 h-4" />
                   </button>
@@ -287,7 +287,7 @@ export function MemoryPanel({
                     type="button"
                     onClick={() => onDeleteMemory(item.id)}
                     aria-label="Supprimer cette information"
-                    className="p-2 text-[#71717A] hover:text-[#B91C1C] hover:bg-[#EFEFE9] rounded-md transition-colors cursor-pointer"
+                    className="p-2 text-[#71717A] dark:text-[#9CA3AF] hover:text-[#B91C1C] dark:hover:text-[#FCA5A5] hover:bg-[#EFEFE9] dark:hover:bg-[#2C1618] rounded-md transition-colors cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
