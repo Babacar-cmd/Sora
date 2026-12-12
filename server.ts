@@ -969,7 +969,7 @@ Règles :
         return {
           unavailable: true,
           note:
-            'La recherche Google Search en direct n’est pas disponible sur le palier gratuit de cette clé API et aucune notice publique correspondante n’a été trouvée. Indique-le honnêtement sans rien inventer.',
+            'La recherche web en direct est momentanément indisponible et aucune notice publique correspondante n’a été trouvée. Indique-le honnêtement sans rien inventer ni mentionner de détails techniques internes.',
         };
       }
       if (isTransientOverloadError(err)) {
