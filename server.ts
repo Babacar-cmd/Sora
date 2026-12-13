@@ -94,18 +94,31 @@ const ttsAi = new GoogleGenAI({
 });
 
 let googleSearchQuotaCooldownUntil = 0;
+let liveQuotaCooldownUntil = 0;
+let hydrogenQuotaCooldownUntil = 0;
 
 function isQuotaExhaustedError(err: unknown): boolean {
   const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
   return (
     msg.includes('429') ||
     msg.includes('resource_exhausted') ||
-    msg.includes('exceeded your current quota')
+    msg.includes('exceeded your current quota') ||
+    msg.includes('quota') ||
+    msg.includes('too many requests') ||
+    msg.includes('rate limit')
   );
 }
 
 function markGoogleSearchQuotaCooldown() {
   googleSearchQuotaCooldownUntil = Date.now() + 10 * 60 * 1000;
+}
+
+function markLiveQuotaCooldown() {
+  liveQuotaCooldownUntil = Date.now() + 5 * 60 * 1000;
+}
+
+function markHydrogenQuotaCooldown() {
+  hydrogenQuotaCooldownUntil = Date.now() + 5 * 60 * 1000;
 }
 
 const VALID_MEMORY_CATEGORIES = new Set<MemoryCategory>([
@@ -2063,12 +2076,17 @@ async function startServer() {
           args: Record<string, unknown>;
         }> = [];
 
-        const modelAttempts = [
-          { model: 'gemini-4-hydrogen', delayMs: 0 },
-          { model: 'gemini-3.5-flash-lite', delayMs: 500 },
-          { model: 'gemini-4-hydrogen', delayMs: 1100 },
-          { model: 'gemini-3.5-flash-lite', delayMs: 1600 },
-        ];
+        const modelAttempts =
+          Date.now() < hydrogenQuotaCooldownUntil
+            ? [
+                { model: 'gemini-3.5-flash-lite', delayMs: 0 },
+                { model: 'gemini-3.5-flash-lite', delayMs: 700 },
+              ]
+            : [
+                { model: 'gemini-4-hydrogen', delayMs: 0 },
+                { model: 'gemini-3.5-flash-lite', delayMs: 300 },
+                { model: 'gemini-3.5-flash-lite', delayMs: 900 },
+              ];
 
         let streamSucceeded = false;
         let lastErr: unknown = null;
@@ -2210,6 +2228,17 @@ async function startServer() {
                   err instanceof Error ? err.message : String(err)
                 );
                 continue;
+              }
+              if (
+                turnParts.length === 0 &&
+                tier === 'functions_only' &&
+                isQuotaExhaustedError(err)
+              ) {
+                if (attempt.model === 'gemini-4-hydrogen') {
+                  markHydrogenQuotaCooldown();
+                }
+                overloadHit = true;
+                break;
               }
               if (turnParts.length === 0 && isTransientOverloadError(err)) {
                 overloadHit = true;
@@ -2610,9 +2639,9 @@ async function startServer() {
       const cleanSpeech = cleanTextForSpeech(text);
       if (!cleanSpeech || closed || myToken !== relayCancelToken) return false;
 
-      const tryStream = async (voiceName: string) => {
+      const tryStream = async (ttsModel: string, voiceName: string) => {
         return ttsAi.models.generateContentStream({
-          model: 'gemini-3.8-flash-lite-tts',
+          model: ttsModel,
           contents: [
             {
               role: 'user',
@@ -2638,14 +2667,18 @@ async function startServer() {
         });
       };
 
-      const voiceCandidates =
-        currentVoiceName === 'Kore'
-          ? ['Kore', 'Aoede']
-          : [currentVoiceName, 'Kore'];
+      const ttsAttempts: Array<{ model: string; voice: string }> = [
+        { model: 'gemini-3.8-flash-lite-tts', voice: currentVoiceName },
+        { model: 'gemini-3.8-flash-tts', voice: currentVoiceName },
+        {
+          model: 'gemini-3.8-flash-lite-tts',
+          voice: currentVoiceName === 'Kore' ? 'Aoede' : 'Kore',
+        },
+      ];
 
-      for (const candidateVoice of voiceCandidates) {
+      for (const candidate of ttsAttempts) {
         try {
-          const responseStream = await tryStream(candidateVoice);
+          const responseStream = await tryStream(candidate.model, candidate.voice);
           let sentAny = false;
           for await (const chunk of responseStream) {
             if (closed || myToken !== relayCancelToken) return sentAny;
@@ -2659,11 +2692,13 @@ async function startServer() {
           if (sentAny) return true;
         } catch (err) {
           console.warn(
-            `Relay TTS stream failed for voice ${candidateVoice}:`,
+            `Relay TTS stream failed (${candidate.model} / ${candidate.voice}):`,
             err instanceof Error ? err.message : err
           );
         }
       }
+      // Last-resort client speech synthesis fallback if all cloud TTS models are temporarily throttled
+      safeSend({ type: 'speakFallback', text: cleanSpeech });
       return false;
     };
 
@@ -2715,11 +2750,17 @@ async function startServer() {
         rounds += 1;
         let response: Awaited<ReturnType<typeof ai.models.generateContent>> | null =
           null;
-        const modelCandidates = [
-          { model: 'gemini-4-hydrogen', delayMs: 0 },
-          { model: 'gemini-3.5-flash-lite', delayMs: 350 },
-          { model: 'gemini-3.5-flash-lite', delayMs: 900 },
-        ];
+        const modelCandidates =
+          Date.now() < hydrogenQuotaCooldownUntil
+            ? [
+                { model: 'gemini-3.5-flash-lite', delayMs: 0 },
+                { model: 'gemini-3.5-flash-lite', delayMs: 600 },
+              ]
+            : [
+                { model: 'gemini-4-hydrogen', delayMs: 0 },
+                { model: 'gemini-3.5-flash-lite', delayMs: 250 },
+                { model: 'gemini-3.5-flash-lite', delayMs: 800 },
+              ];
 
         for (const attempt of modelCandidates) {
           if (attempt.delayMs > 0) await waitMs(attempt.delayMs);
@@ -2763,6 +2804,13 @@ async function startServer() {
             }
             break;
           } catch (err) {
+            if (isQuotaExhaustedError(err)) {
+              if (attempt.model === 'gemini-4-hydrogen') {
+                markHydrogenQuotaCooldown();
+                continue;
+              }
+              continue;
+            }
             if (!isTransientOverloadError(err)) throw err;
           }
         }
@@ -2922,11 +2970,10 @@ async function startServer() {
         text: 'Transcris fidèlement cette courte prise de parole (français, wolof ou anglais). Réponds uniquement par la transcription exacte, sans guillemets ni commentaire. S’il n’y a que du bruit de fond ou aucune parole intelligible, réponds exactement : [SILENCE].',
       };
 
-      const transcribeModels = [
-        'gemini-3.5-transcribe',
-        'gemini-3.5-flash-lite',
-        'gemini-4-hydrogen',
-      ];
+      const transcribeModels =
+        Date.now() < hydrogenQuotaCooldownUntil
+          ? ['gemini-3.5-transcribe', 'gemini-3.5-flash-lite']
+          : ['gemini-3.5-transcribe', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
       for (const model of transcribeModels) {
         try {
           const res = await ai.models.generateContent({
@@ -3037,7 +3084,7 @@ async function startServer() {
     };
 
     const activateRelayFallback = () => {
-      if (closed || hangupRequested) return;
+      if (closed || hangupRequested || transportMode === 'relay') return;
       clearTimers();
       closeLiveSessionQuietly();
       transportMode = 'relay';
@@ -3054,6 +3101,12 @@ async function startServer() {
 
     const startLiveConnection = async (attemptEpoch: number) => {
       if (closed || hangupRequested || attemptEpoch !== sessionEpoch) return;
+
+      // If gemini-4-live recently hit a temporary quota limit, connect immediately via Voice Relay
+      if (Date.now() < liveQuotaCooldownUntil) {
+        activateRelayFallback();
+        return;
+      }
 
       const systemInstruction = buildCurrentSystemInstruction();
       let readySentForSession = false;
@@ -3077,6 +3130,15 @@ async function startServer() {
 
       const scheduleRecovery = (reason?: string, code?: number) => {
         if (closed || hangupRequested || attemptEpoch !== sessionEpoch) return;
+
+        // If gemini-4-live hits quota (429 / RESOURCE_EXHAUSTED / quota exceeded),
+        // switch immediately to Voice Relay (transcribe + flash-lite + neural TTS) with zero interruption
+        if (reason && isQuotaExhaustedError(reason)) {
+          markLiveQuotaCooldown();
+          activateRelayFallback();
+          return;
+        }
+
         const transient = isTransientLiveClose(code, reason);
 
         if (transient && liveRetryCount < MAX_LIVE_RETRIES) {
@@ -3333,6 +3395,11 @@ async function startServer() {
               if (attemptEpoch !== sessionEpoch || closed) return;
               console.error('Gemini Live error:', err);
               const errMsg = err instanceof Error ? err.message : String(err);
+              if (isQuotaExhaustedError(errMsg)) {
+                markLiveQuotaCooldown();
+                activateRelayFallback();
+                return;
+              }
               if (!isTransientOverloadError(errMsg)) {
                 safeSend({
                   type: 'error',
@@ -3398,7 +3465,10 @@ async function startServer() {
         try {
           liveSession = await connectSession(currentVoiceName);
         } catch (firstErr) {
-          if (isTransientOverloadError(firstErr)) {
+          if (
+            isTransientOverloadError(firstErr) ||
+            isQuotaExhaustedError(firstErr)
+          ) {
             throw firstErr;
           }
           liveSession = await connectSession('Kore');
@@ -3408,7 +3478,10 @@ async function startServer() {
       } catch (err) {
         console.error('Gemini Live connect failed:', err);
         const errMsg = err instanceof Error ? err.message : String(err);
-        if (isTransientOverloadError(errMsg)) {
+        if (isQuotaExhaustedError(errMsg)) {
+          markLiveQuotaCooldown();
+          activateRelayFallback();
+        } else if (isTransientOverloadError(errMsg)) {
           scheduleRecovery(errMsg, 1013);
         } else {
           const formatted = formatErrorMessage(err);

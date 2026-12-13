@@ -325,6 +325,13 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
     }
     activeSourcesRef.current.clear();
     nextStartTimeRef.current = 0;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore synthesis cancel errors
+      }
+    }
     setIsSoraSpeaking(false);
   }, []);
 
@@ -781,6 +788,35 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           }
         } else if (msg.type === 'audio' && msg.data) {
           playPcmChunk(msg.data);
+        } else if (msg.type === 'speakFallback' && msg.text) {
+          if (
+            soraVoiceEnabledRef.current &&
+            typeof window !== 'undefined' &&
+            'speechSynthesis' in window
+          ) {
+            try {
+              window.speechSynthesis.cancel();
+              const utterance = new SpeechSynthesisUtterance(msg.text);
+              utterance.lang = 'fr-FR';
+              utterance.rate = 0.98;
+              const voices = window.speechSynthesis.getVoices();
+              const frVoice =
+                voices.find(
+                  (v) =>
+                    v.lang.toLowerCase().startsWith('fr') &&
+                    /female|femme|amelie|audrey|denise|julie|hortense|marie|google français/i.test(
+                      v.name
+                    )
+                ) || voices.find((v) => v.lang.toLowerCase().startsWith('fr'));
+              if (frVoice) utterance.voice = frVoice;
+              utterance.onstart = () => setIsSoraSpeaking(true);
+              utterance.onend = () => setIsSoraSpeaking(false);
+              utterance.onerror = () => setIsSoraSpeaking(false);
+              window.speechSynthesis.speak(utterance);
+            } catch {
+              setIsSoraSpeaking(false);
+            }
+          }
         } else if (msg.type === 'inputTranscript' && msg.text) {
           callbacksRef.current.onUserTranscript(msg.text, false);
         } else if (msg.type === 'outputTranscript' && msg.text) {
