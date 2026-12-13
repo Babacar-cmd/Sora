@@ -24,6 +24,7 @@ interface VoiceStageProps {
   onToggleTheme?: () => void;
   connectionState: LiveConnectionState;
   liveError: string | null;
+  statusNotice?: string | null;
   isSoraSpeaking: boolean;
   micLevel: number;
   micEnabled: boolean;
@@ -58,6 +59,7 @@ export function VoiceStage({
   onToggleTheme,
   connectionState,
   liveError,
+  statusNotice,
   isSoraSpeaking,
   micLevel,
   micEnabled,
@@ -93,7 +95,7 @@ export function VoiceStage({
   }, [isConnected]);
 
   const statusLabel = isConnecting
-    ? 'Établissement de la liaison vocale...'
+    ? statusNotice || 'Établissement de la liaison vocale...'
     : isConnected
     ? isSoraSpeaking
       ? 'Sora vous répond — vous pouvez l’interrompre ou lui demander de raccrocher'
@@ -457,7 +459,13 @@ export function VoiceStage({
                   className="min-h-[48px] inline-flex items-center justify-center gap-2.5 px-7 py-3 text-sm font-medium rounded-2xl bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 shadow-sm cursor-pointer"
                 >
                   <Phone className="w-4 h-4" />
-                  <span>{isConnecting ? 'Connexion...' : 'Démarrer l’appel'}</span>
+                  <span>
+                    {isConnecting
+                      ? 'Connexion...'
+                      : connectionState === 'error'
+                      ? 'Réessayer l’appel'
+                      : 'Démarrer l’appel'}
+                  </span>
                 </button>
               ) : (
                 <>
@@ -689,7 +697,13 @@ export function VoiceStage({
               className="col-span-2 sm:col-span-1 w-full sm:w-auto min-h-[46px] sm:min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium rounded-xl bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Phone className="w-4 h-4" />
-              <span>{isConnecting ? 'Connexion...' : 'Démarrer l’appel'}</span>
+              <span>
+                {isConnecting
+                  ? 'Connexion...'
+                  : connectionState === 'error'
+                  ? 'Réessayer l’appel'
+                  : 'Démarrer l’appel'}
+              </span>
             </button>
           ) : (
             <>

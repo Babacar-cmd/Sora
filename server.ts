@@ -909,7 +909,7 @@ Règles :
         if (!isTransientOverloadError(firstSearchErr)) throw firstSearchErr;
         await waitMs(600);
         searchRes = await ai.models.generateContent({
-          model: 'gemini-3.1-flash-lite',
+          model: 'gemini-3.5-flash-lite',
           contents: searchPrompt,
           config: {
             systemInstruction: searchSystemInstruction,
@@ -1077,16 +1077,64 @@ function waitMs(ms: number): Promise<void> {
 }
 
 function isTransientOverloadError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err);
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
   return (
     msg.includes('503') ||
-    msg.includes('UNAVAILABLE') ||
-    msg.includes('Service Unavailable') ||
+    msg.includes('unavailable') ||
     msg.includes('high demand') ||
     msg.includes('overloaded') ||
+    msg.includes('temporarily') ||
+    msg.includes('try again later') ||
     msg.includes('429') ||
-    msg.includes('RESOURCE_EXHAUSTED')
+    msg.includes('resource_exhausted') ||
+    msg.includes('deadline') ||
+    msg.includes('internal')
   );
+}
+
+function encodePcm16ToWav(pcmBuffer: Buffer, sampleRate = 16000): Buffer {
+  const numChannels = 1;
+  const bitsPerSample = 16;
+  const byteRate = (sampleRate * numChannels * bitsPerSample) / 8;
+  const blockAlign = (numChannels * bitsPerSample) / 8;
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + pcmBuffer.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20); // PCM
+  header.writeUInt16LE(numChannels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(pcmBuffer.length, 40);
+  return Buffer.concat([header, pcmBuffer]);
+}
+
+function computePcm16Rms(pcmBuffer: Buffer): number {
+  const sampleCount = Math.floor(pcmBuffer.length / 2);
+  if (sampleCount === 0) return 0;
+  let sumSq = 0;
+  for (let i = 0; i < sampleCount; i++) {
+    const sample = pcmBuffer.readInt16LE(i * 2) / 32768;
+    sumSq += sample * sample;
+  }
+  return Math.sqrt(sumSq / sampleCount);
+}
+
+function cleanTextForSpeech(text: string): string {
+  return text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/[*_#>-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 1800);
 }
 
 function extractReadableErrorText(raw: string): string {
@@ -1715,9 +1763,9 @@ async function startServer() {
 
         const modelAttempts = [
           { model: 'gemini-4-hydrogen', delayMs: 0 },
-          { model: 'gemini-3.1-flash-lite', delayMs: 500 },
+          { model: 'gemini-3.5-flash-lite', delayMs: 500 },
           { model: 'gemini-4-hydrogen', delayMs: 1100 },
-          { model: 'gemini-3.1-flash-lite', delayMs: 1600 },
+          { model: 'gemini-3.5-flash-lite', delayMs: 1600 },
         ];
 
         let streamSucceeded = false;
@@ -1982,13 +2030,35 @@ async function startServer() {
 
   wss.on('connection', (clientWs: WebSocket) => {
     let liveSession: Awaited<ReturnType<typeof liveAi.live.connect>> | null = null;
+    let transportMode: 'idle' | 'live' | 'relay' = 'idle';
     let currentMemoryEnabled = false;
+    let currentMemories: MemoryItem[] = [];
+    let currentMode: CommunicationMode = 'voice';
+    let currentVoiceName = 'Aoede';
+    let recentTurns: Array<{ role: 'user' | 'sora'; text: string }> = [];
     let closed = false;
     let hangupRequested = false;
     let hangupTimer: ReturnType<typeof setTimeout> | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let readyTimer: ReturnType<typeof setTimeout> | null = null;
+    let sessionEpoch = 0;
+    let liveRetryCount = 0;
     let currentUserTurnText = '';
     let currentSoraTurnText = '';
     const liveSearchSources: GroundingSource[] = [];
+
+    // Voice Relay (high-availability fallback when gemini-4-live is experiencing high demand)
+    let relayPreRoll: Buffer[] = [];
+    let relaySpeechChunks: Buffer[] = [];
+    let relaySpeechActive = false;
+    let relaySpeechStartMs = 0;
+    let relayLastVoiceMs = 0;
+    let relayLoudStreak = 0;
+    let relayProcessing = false;
+    let relayCancelToken = 0;
+
+    const MAX_LIVE_RETRIES = 2;
+    const LIVE_RETRY_DELAYS = [800, 1800];
 
     const isNegativeHangupPhrase = (txt: string) =>
       /\b(ne\s+raccroche\s+pas|raccroche\s+pas|sans\s+raccrocher|ne\s+coupe\s+pas|coupe\s+pas|n'arr[eê]te\s+pas)\b/i.test(
@@ -2009,10 +2079,78 @@ async function startServer() {
       );
     };
 
+    const isTransientLiveClose = (code?: number, reason?: string) => {
+      if (code === 1011 || code === 1013 || code === 1006) return true;
+      if (reason && isTransientOverloadError(reason)) return true;
+      return false;
+    };
+
     const safeSend = (payload: Record<string, unknown>) => {
       if (!closed && clientWs.readyState === WebSocket.OPEN) {
         clientWs.send(JSON.stringify(payload));
       }
+    };
+
+    const pushRecentTurn = (role: 'user' | 'sora', text: string) => {
+      const clean = text.trim();
+      if (!clean) return;
+      recentTurns.push({ role, text: clean });
+      if (recentTurns.length > 14) {
+        recentTurns = recentTurns.slice(-14);
+      }
+    };
+
+    const buildCurrentSystemInstruction = () => {
+      const historySummary =
+        recentTurns.length > 0
+          ? '\n\nCONTEXTE RÉCENT DE LA CONVERSATION EN COURS :\n' +
+            recentTurns
+              .slice(-10)
+              .map((h) => `${h.role === 'user' ? 'Babacar' : 'Sora'} : ${h.text}`)
+              .join('\n')
+          : '';
+      return (
+        buildSoraSystemPrompt({
+          mode: currentMode,
+          memoryEnabled: currentMemoryEnabled,
+          memories: currentMemories,
+        }) + historySummary
+      );
+    };
+
+    const clearTimers = () => {
+      if (hangupTimer) {
+        clearTimeout(hangupTimer);
+        hangupTimer = null;
+      }
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      if (readyTimer) {
+        clearTimeout(readyTimer);
+        readyTimer = null;
+      }
+    };
+
+    const closeLiveSessionQuietly = () => {
+      if (liveSession) {
+        const toClose = liveSession;
+        liveSession = null;
+        try {
+          toClose.close();
+        } catch {
+          // ignore close errors
+        }
+      }
+    };
+
+    const finishHangup = () => {
+      clearTimers();
+      relayCancelToken += 1;
+      closeLiveSessionQuietly();
+      transportMode = 'idle';
+      safeSend({ type: 'closed', code: 1000, reason: '', graceful: true });
     };
 
     const triggerGracefulHangup = (reason: string, delayMs = 4500) => {
@@ -2023,18 +2161,656 @@ async function startServer() {
       hangupTimer = setTimeout(finishHangup, delayMs);
     };
 
-    const finishHangup = () => {
-      if (hangupTimer) {
-        clearTimeout(hangupTimer);
-        hangupTimer = null;
-      }
-      if (liveSession) {
+    const streamRelayTtsAudio = async (
+      text: string,
+      myToken: number
+    ): Promise<boolean> => {
+      const cleanSpeech = cleanTextForSpeech(text);
+      if (!cleanSpeech || closed || myToken !== relayCancelToken) return false;
+
+      const tryStream = async (voiceName: string) => {
+        return ttsAi.models.generateContentStream({
+          model: 'gemini-3.8-flash-lite-tts',
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: cleanSpeech,
+                  speechMetadata: {
+                    style:
+                      'Voix d’une dame sénégalaise bienveillante, posée, chaleureuse et complice : timbre féminin calme et digne, diction claire, rythme naturel et vivant avec une touche de sourire.',
+                  },
+                },
+              ],
+            },
+          ],
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName },
+              },
+            },
+          },
+        });
+      };
+
+      const voiceCandidates =
+        currentVoiceName === 'Kore'
+          ? ['Kore', 'Aoede']
+          : [currentVoiceName, 'Kore'];
+
+      for (const candidateVoice of voiceCandidates) {
         try {
-          liveSession.close();
-        } catch {
-          // ignore close errors
+          const responseStream = await tryStream(candidateVoice);
+          let sentAny = false;
+          for await (const chunk of responseStream) {
+            if (closed || myToken !== relayCancelToken) return sentAny;
+            const audioData =
+              chunk.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+            if (audioData) {
+              sentAny = true;
+              safeSend({ type: 'audio', data: audioData });
+            }
+          }
+          if (sentAny) return true;
+        } catch (err) {
+          console.warn(
+            `Relay TTS stream failed for voice ${candidateVoice}:`,
+            err instanceof Error ? err.message : err
+          );
         }
-        liveSession = null;
+      }
+      return false;
+    };
+
+    const runRelaySoraReply = async (userText: string, myToken: number) => {
+      if (closed || myToken !== relayCancelToken) return;
+
+      if (isExplicitUserHangupRequest(userText)) {
+        const goodbye =
+          'Très bien Babacar, je raccroche. Prends soin de toi, à très vite !';
+        triggerGracefulHangup('Demande de l’utilisateur', 5000);
+        safeSend({ type: 'outputTranscript', text: goodbye });
+        pushRecentTurn('sora', goodbye);
+        await streamRelayTtsAudio(goodbye, myToken);
+        safeSend({ type: 'turnComplete' });
+        if (hangupTimer) clearTimeout(hangupTimer);
+        hangupTimer = setTimeout(finishHangup, 600);
+        return;
+      }
+
+      const systemInstruction = buildCurrentSystemInstruction();
+      const relayTools = [
+        {
+          functionDeclarations: [
+            ...soraFunctionDeclarations,
+            searchWebTool,
+            liveWebSearchTool,
+            liveEndCallTool,
+          ],
+        },
+      ];
+
+      const loopContents: Content[] = [
+        ...recentTurns.slice(-10, -1).map((t) => ({
+          role: (t.role === 'user' ? 'user' : 'model') as 'user' | 'model',
+          parts: [{ text: t.text }],
+        })),
+        { role: 'user', parts: [{ text: userText }] },
+      ];
+
+      let finalReplyText = '';
+      let rounds = 0;
+
+      while (rounds < 2 && !closed && myToken === relayCancelToken) {
+        rounds += 1;
+        let response: Awaited<ReturnType<typeof ai.models.generateContent>> | null =
+          null;
+        const modelCandidates = [
+          { model: 'gemini-4-hydrogen', delayMs: 0 },
+          { model: 'gemini-3.5-flash-lite', delayMs: 350 },
+          { model: 'gemini-3.5-flash-lite', delayMs: 900 },
+        ];
+
+        for (const attempt of modelCandidates) {
+          if (attempt.delayMs > 0) await waitMs(attempt.delayMs);
+          if (closed || myToken !== relayCancelToken) return;
+          try {
+            response = await ai.models.generateContent({
+              model: attempt.model,
+              contents: loopContents,
+              config: {
+                systemInstruction,
+                tools: relayTools,
+              },
+            });
+            break;
+          } catch (err) {
+            if (!isTransientOverloadError(err)) throw err;
+          }
+        }
+
+        if (!response || closed || myToken !== relayCancelToken) break;
+
+        const parts = response.candidates?.[0]?.content?.parts ?? [];
+        const calls = parts
+          .filter((p) => p.functionCall?.name)
+          .map((p) => p.functionCall!);
+
+        if (response.text?.trim()) {
+          finalReplyText = response.text.trim();
+        }
+
+        if (calls.length === 0) break;
+
+        loopContents.push({ role: 'model', parts });
+        const fnParts: Part[] = [];
+        for (const call of calls) {
+          if (!call.name) continue;
+          if (call.name === 'end_voice_call') {
+            const callArgs = (call.args as Record<string, unknown>) ?? {};
+            const reason =
+              typeof callArgs.reason === 'string' && callArgs.reason.trim()
+                ? callArgs.reason.trim()
+                : 'Demande de l’utilisateur';
+            triggerGracefulHangup(reason, 5000);
+            fnParts.push({
+              functionResponse: {
+                id: call.id,
+                name: call.name,
+                response: {
+                  result: {
+                    ended: true,
+                    reason,
+                    instruction:
+                      'L’appel va être raccroché. Prononce uniquement un très bref au revoir poli et chaleureux.',
+                  },
+                },
+              },
+            });
+            continue;
+          }
+
+          const toolResult = await executeSoraTool(
+            call.name,
+            (call.args as Record<string, unknown>) ?? {},
+            {
+              memoryEnabled: currentMemoryEnabled,
+              recentSearchSources: liveSearchSources,
+              onMemoryMutation: (ev) =>
+                safeSend({ type: 'memoryAction', event: ev }),
+              onOsintFinding: (finding) =>
+                safeSend({ type: 'osintFinding', finding }),
+              onSourcesFound: (sources) => {
+                for (const src of sources) {
+                  if (!liveSearchSources.some((s) => s.uri === src.uri)) {
+                    liveSearchSources.push(src);
+                  }
+                }
+                safeSend({ type: 'sources', sources });
+              },
+              onShareCreated: (resource) =>
+                safeSend({ type: 'shareCreated', resource }),
+              onShareUpdated: (resource) =>
+                safeSend({ type: 'shareUpdated', resource }),
+            }
+          );
+          fnParts.push({
+            functionResponse: {
+              id: call.id,
+              name: call.name,
+              response: { result: toolResult },
+            },
+          });
+        }
+        loopContents.push({ role: 'user', parts: fnParts });
+      }
+
+      if (closed || myToken !== relayCancelToken) return;
+
+      const spokenText =
+        finalReplyText || 'Je t’écoute Babacar, tu peux poursuivre.';
+      safeSend({ type: 'outputTranscript', text: spokenText });
+      pushRecentTurn('sora', spokenText);
+      if (!hangupRequested && isSoraHangupConfirmation(spokenText)) {
+        triggerGracefulHangup('Fin d’appel demandée', 5000);
+      }
+
+      await streamRelayTtsAudio(spokenText, myToken);
+      if (closed || myToken !== relayCancelToken) return;
+      safeSend({ type: 'turnComplete' });
+      if (hangupRequested) {
+        if (hangupTimer) clearTimeout(hangupTimer);
+        hangupTimer = setTimeout(finishHangup, 600);
+      }
+    };
+
+    const transcribeRelayAudio = async (pcmBuffer: Buffer): Promise<string> => {
+      const wavBase64 = encodePcm16ToWav(pcmBuffer, 16000).toString('base64');
+      const audioPart: Part = {
+        inlineData: { mimeType: 'audio/wav', data: wavBase64 },
+      };
+      const promptPart: Part = {
+        text: 'Transcris fidèlement cette courte prise de parole (français, wolof ou anglais). Réponds uniquement par la transcription exacte, sans guillemets ni commentaire. S’il n’y a que du bruit de fond ou aucune parole intelligible, réponds exactement : [SILENCE].',
+      };
+
+      const transcribeModels = [
+        'gemini-3.5-transcribe',
+        'gemini-3.5-flash-lite',
+        'gemini-4-hydrogen',
+      ];
+      for (const model of transcribeModels) {
+        try {
+          const res = await ai.models.generateContent({
+            model,
+            contents: { parts: [audioPart, promptPart] },
+          });
+          const text = (res.text ?? '').trim();
+          if (!text || text.includes('[SILENCE]') || text.length < 2) {
+            return '';
+          }
+          return text;
+        } catch (err) {
+          if (!isTransientOverloadError(err)) {
+            console.warn(`Relay transcribe error (${model}):`, err);
+          }
+        }
+      }
+      return '';
+    };
+
+    const processRelayAudioTurn = async (pcmBuffer: Buffer) => {
+      if (closed || hangupRequested || pcmBuffer.length < 16000 * 2 * 0.32) {
+        return;
+      }
+      const myToken = ++relayCancelToken;
+      relayProcessing = true;
+      try {
+        const transcript = await transcribeRelayAudio(pcmBuffer);
+        if (closed || myToken !== relayCancelToken || !transcript) return;
+        safeSend({ type: 'inputTranscript', text: transcript });
+        pushRecentTurn('user', transcript);
+        await runRelaySoraReply(transcript, myToken);
+      } catch (err) {
+        console.error('Relay audio turn failed:', err);
+        if (!closed && myToken === relayCancelToken) {
+          const formatted = formatErrorMessage(err);
+          safeSend({ type: 'error', message: formatted.message });
+        }
+      } finally {
+        if (myToken === relayCancelToken) {
+          relayProcessing = false;
+        }
+      }
+    };
+
+    const handleRelayAudioChunk = (base64Pcm: string) => {
+      if (closed || hangupRequested) return;
+      const chunk = Buffer.from(base64Pcm, 'base64');
+      if (chunk.length < 4) return;
+      const rms = computePcm16Rms(chunk);
+      const now = Date.now();
+
+      // Keep ~350ms pre-roll so the first syllable is never clipped
+      relayPreRoll.push(chunk);
+      if (relayPreRoll.length > 6) relayPreRoll.shift();
+
+      if (relayProcessing) {
+        // Allow intentional barge-in if Babacar speaks clearly while Sora talks
+        if (rms >= 0.045) {
+          relayLoudStreak += 1;
+          if (relayLoudStreak >= 4) {
+            relayCancelToken += 1;
+            relayProcessing = false;
+            relayLoudStreak = 0;
+            safeSend({ type: 'interrupted' });
+            relaySpeechActive = true;
+            relaySpeechStartMs = now;
+            relayLastVoiceMs = now;
+            relaySpeechChunks = [...relayPreRoll];
+          }
+        } else {
+          relayLoudStreak = 0;
+        }
+        return;
+      }
+
+      if (!relaySpeechActive) {
+        if (rms >= 0.018) {
+          relayLoudStreak += 1;
+          if (relayLoudStreak >= 2) {
+            relaySpeechActive = true;
+            relaySpeechStartMs = now;
+            relayLastVoiceMs = now;
+            relaySpeechChunks = [...relayPreRoll];
+            relayLoudStreak = 0;
+          }
+        } else {
+          relayLoudStreak = 0;
+        }
+        return;
+      }
+
+      // Currently capturing an utterance
+      relaySpeechChunks.push(chunk);
+      if (rms >= 0.014) {
+        relayLastVoiceMs = now;
+      }
+
+      const elapsedMs = now - relaySpeechStartMs;
+      const silenceMs = now - relayLastVoiceMs;
+      if ((silenceMs >= 900 && elapsedMs >= 350) || elapsedMs >= 16000) {
+        const utterance = Buffer.concat(relaySpeechChunks);
+        relaySpeechActive = false;
+        relaySpeechChunks = [];
+        relayPreRoll = [];
+        void processRelayAudioTurn(utterance);
+      }
+    };
+
+    const activateRelayFallback = () => {
+      if (closed || hangupRequested) return;
+      clearTimers();
+      closeLiveSessionQuietly();
+      transportMode = 'relay';
+      relayPreRoll = [];
+      relaySpeechChunks = [];
+      relaySpeechActive = false;
+      relayLoudStreak = 0;
+      relayProcessing = false;
+      console.info(
+        'Switched /ws/live session to high-availability Voice Relay fallback.'
+      );
+      safeSend({ type: 'ready', transport: 'relay' });
+    };
+
+    const startLiveConnection = async (attemptEpoch: number) => {
+      if (closed || hangupRequested || attemptEpoch !== sessionEpoch) return;
+
+      const systemInstruction = buildCurrentSystemInstruction();
+      let readySentForSession = false;
+      let sessionClosedLocally = false;
+
+      const markReady = () => {
+        if (
+          readySentForSession ||
+          sessionClosedLocally ||
+          closed ||
+          attemptEpoch !== sessionEpoch ||
+          !liveSession
+        ) {
+          return;
+        }
+        readySentForSession = true;
+        liveRetryCount = 0;
+        transportMode = 'live';
+        safeSend({ type: 'ready', transport: 'live' });
+      };
+
+      const scheduleRecovery = (reason?: string, code?: number) => {
+        if (closed || hangupRequested || attemptEpoch !== sessionEpoch) return;
+        const transient = isTransientLiveClose(code, reason);
+
+        if (transient && liveRetryCount < MAX_LIVE_RETRIES) {
+          const delayMs = LIVE_RETRY_DELAYS[liveRetryCount] ?? 1800;
+          liveRetryCount += 1;
+          safeSend({
+            type: 'reconnecting',
+            attempt: liveRetryCount,
+            maxAttempts: MAX_LIVE_RETRIES,
+            message:
+              'Pic d’affluence vocal détecté — reconnexion automatique en cours...',
+          });
+          if (reconnectTimer) clearTimeout(reconnectTimer);
+          reconnectTimer = setTimeout(() => {
+            void startLiveConnection(attemptEpoch);
+          }, delayMs);
+          return;
+        }
+
+        if (transient) {
+          // Live model is still experiencing high demand -> seamless Voice Relay fallback
+          activateRelayFallback();
+          return;
+        }
+
+        // Non-transient error (e.g. invalid API key): report clearly in French
+        const formatted = formatErrorMessage(reason || 'Session vocale fermée.');
+        safeSend({
+          type: 'closed',
+          code,
+          reason: formatted.message,
+          graceful: false,
+        });
+      };
+
+      const connectSession = async (chosenVoice: string) => {
+        return liveAi.live.connect({
+          model: 'gemini-4-live',
+          config: {
+            responseModalities: [Modality.AUDIO],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: chosenVoice },
+              },
+            },
+            realtimeInputConfig: {
+              automaticActivityDetection: {
+                startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
+                endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
+                prefixPaddingMs: 240,
+                silenceDurationMs: 650,
+              },
+            },
+            inputAudioTranscription: {},
+            outputAudioTranscription: {},
+            tools: [
+              {
+                functionDeclarations: [
+                  ...soraFunctionDeclarations,
+                  searchWebTool,
+                  liveWebSearchTool,
+                  liveEndCallTool,
+                ],
+              },
+            ],
+            systemInstruction,
+          },
+          callbacks: {
+            onmessage: async (message: LiveServerMessage) => {
+              if (attemptEpoch !== sessionEpoch || closed) return;
+              if (message.setupComplete) {
+                markReady();
+              }
+
+              const content = message.serverContent;
+
+              if (content?.inputTranscription?.text) {
+                currentUserTurnText += ` ${content.inputTranscription.text}`;
+                safeSend({
+                  type: 'inputTranscript',
+                  text: content.inputTranscription.text,
+                });
+              }
+
+              if (content?.outputTranscription?.text) {
+                currentSoraTurnText += ` ${content.outputTranscription.text}`;
+                safeSend({
+                  type: 'outputTranscript',
+                  text: content.outputTranscription.text,
+                });
+                if (
+                  !hangupRequested &&
+                  isSoraHangupConfirmation(currentSoraTurnText)
+                ) {
+                  triggerGracefulHangup('Fin d’appel demandée', 4500);
+                }
+              }
+
+              for (const part of content?.modelTurn?.parts ?? []) {
+                if (part.inlineData?.data) {
+                  safeSend({ type: 'audio', data: part.inlineData.data });
+                }
+              }
+
+              if (content?.interrupted) {
+                currentSoraTurnText = '';
+                safeSend({ type: 'interrupted' });
+              }
+
+              if (content?.turnComplete) {
+                if (currentUserTurnText.trim()) {
+                  pushRecentTurn('user', currentUserTurnText);
+                }
+                if (currentSoraTurnText.trim()) {
+                  pushRecentTurn('sora', currentSoraTurnText);
+                }
+                if (
+                  !hangupRequested &&
+                  isExplicitUserHangupRequest(currentUserTurnText)
+                ) {
+                  triggerGracefulHangup('Demande de l’utilisateur', 1800);
+                }
+                currentUserTurnText = '';
+                currentSoraTurnText = '';
+                safeSend({ type: 'turnComplete' });
+                if (hangupRequested) {
+                  if (hangupTimer) clearTimeout(hangupTimer);
+                  hangupTimer = setTimeout(finishHangup, 550);
+                }
+              }
+
+              const calls = message.toolCall?.functionCalls ?? [];
+              if (calls.length > 0 && liveSession) {
+                const responses = [];
+                for (const call of calls) {
+                  if (!call.name) continue;
+                  if (call.name === 'end_voice_call') {
+                    const callArgs = (call.args as Record<string, unknown>) ?? {};
+                    const reason =
+                      typeof callArgs.reason === 'string' &&
+                      callArgs.reason.trim()
+                        ? callArgs.reason.trim()
+                        : 'Demande de l’utilisateur';
+                    triggerGracefulHangup(reason, 4500);
+                    responses.push({
+                      id: call.id,
+                      name: call.name,
+                      response: {
+                        result: {
+                          ended: true,
+                          reason,
+                          instruction:
+                            'L’appel va être raccroché. Prononce uniquement un très bref au revoir poli et chaleureux.',
+                        },
+                      },
+                    });
+                    continue;
+                  }
+                  const toolResult = await executeSoraTool(
+                    call.name,
+                    (call.args as Record<string, unknown>) ?? {},
+                    {
+                      memoryEnabled: currentMemoryEnabled,
+                      recentSearchSources: liveSearchSources,
+                      onMemoryMutation: (ev) =>
+                        safeSend({ type: 'memoryAction', event: ev }),
+                      onOsintFinding: (finding) =>
+                        safeSend({ type: 'osintFinding', finding }),
+                      onSourcesFound: (sources) => {
+                        for (const src of sources) {
+                          if (!liveSearchSources.some((s) => s.uri === src.uri)) {
+                            liveSearchSources.push(src);
+                          }
+                        }
+                        safeSend({ type: 'sources', sources });
+                      },
+                      onShareCreated: (resource) =>
+                        safeSend({ type: 'shareCreated', resource }),
+                      onShareUpdated: (resource) =>
+                        safeSend({ type: 'shareUpdated', resource }),
+                    }
+                  );
+                  responses.push({
+                    id: call.id,
+                    name: call.name,
+                    response: { result: toolResult },
+                  });
+                }
+                if (responses.length > 0 && liveSession) {
+                  try {
+                    liveSession.sendToolResponse({
+                      functionResponses: responses,
+                    });
+                  } catch {
+                    // ignore if session closed mid-tool
+                  }
+                }
+              }
+            },
+            onerror: (err) => {
+              if (attemptEpoch !== sessionEpoch || closed) return;
+              console.error('Gemini Live error:', err);
+              const errMsg = err instanceof Error ? err.message : String(err);
+              if (!isTransientOverloadError(errMsg)) {
+                safeSend({
+                  type: 'error',
+                  message: formatErrorMessage(err).message,
+                });
+              }
+            },
+            onclose: (ev) => {
+              sessionClosedLocally = true;
+              if (readyTimer) {
+                clearTimeout(readyTimer);
+                readyTimer = null;
+              }
+              if (attemptEpoch !== sessionEpoch) return;
+              console.warn('Gemini Live closed:', ev?.code, ev?.reason);
+              liveSession = null;
+
+              if (hangupRequested || closed) {
+                if (hangupTimer) {
+                  clearTimeout(hangupTimer);
+                  hangupTimer = null;
+                }
+                safeSend({
+                  type: 'closed',
+                  code: ev?.code,
+                  reason: ev?.reason || '',
+                  graceful: true,
+                });
+                return;
+              }
+
+              scheduleRecovery(ev?.reason || '', ev?.code);
+            },
+          },
+        });
+      };
+
+      try {
+        try {
+          liveSession = await connectSession(currentVoiceName);
+        } catch (firstErr) {
+          if (isTransientOverloadError(firstErr)) {
+            throw firstErr;
+          }
+          liveSession = await connectSession('Kore');
+        }
+        if (readyTimer) clearTimeout(readyTimer);
+        readyTimer = setTimeout(markReady, 650);
+      } catch (err) {
+        console.error('Gemini Live connect failed:', err);
+        const errMsg = err instanceof Error ? err.message : String(err);
+        if (isTransientOverloadError(errMsg)) {
+          scheduleRecovery(errMsg, 1013);
+        } else {
+          const formatted = formatErrorMessage(err);
+          safeSend({ type: 'error', message: formatted.message });
+        }
       }
     };
 
@@ -2066,267 +2842,89 @@ async function startServer() {
           return;
         }
 
+        clearTimers();
+        closeLiveSessionQuietly();
+        sessionEpoch += 1;
+        relayCancelToken += 1;
+        hangupRequested = false;
+        liveRetryCount = 0;
+        transportMode = 'idle';
+        currentUserTurnText = '';
+        currentSoraTurnText = '';
+
         currentMemoryEnabled = Boolean(parsed.memoryEnabled);
-        const memories = Array.isArray(parsed.memories) ? parsed.memories : [];
-        const mode: CommunicationMode =
-          parsed.mode === 'mixed' ? 'mixed' : 'voice';
-        const voiceName = parsed.voiceName || 'Aoede';
+        currentMemories = Array.isArray(parsed.memories) ? parsed.memories : [];
+        currentMode = parsed.mode === 'mixed' ? 'mixed' : 'voice';
+        currentVoiceName = parsed.voiceName || 'Aoede';
+        recentTurns = Array.isArray(parsed.recentHistory)
+          ? parsed.recentHistory
+              .slice(-10)
+              .filter(
+                (h) =>
+                  (h.role === 'user' || h.role === 'sora') &&
+                  typeof h.text === 'string' &&
+                  h.text.trim().length > 0
+              )
+          : [];
 
-        const historySummary =
-          Array.isArray(parsed.recentHistory) && parsed.recentHistory.length > 0
-            ? '\n\nCONTEXTE RÉCENT DE LA CONVERSATION EN COURS :\n' +
-              parsed.recentHistory
-                .slice(-10)
-                .map((h) => `${h.role === 'user' ? 'Utilisateur' : 'Sora'} : ${h.text}`)
-                .join('\n')
-            : '';
-
-        const systemInstruction =
-          buildSoraSystemPrompt({
-            mode,
-            memoryEnabled: currentMemoryEnabled,
-            memories,
-          }) + historySummary;
-
-        let readySent = false;
-        const markReady = () => {
-          if (!readySent) {
-            readySent = true;
-            safeSend({ type: 'ready' });
-          }
-        };
-
-        const connectSession = async (chosenVoice: string) => {
-          return liveAi.live.connect({
-            model: 'gemini-4-live',
-            config: {
-              responseModalities: [Modality.AUDIO],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: { voiceName: chosenVoice },
-                },
-              },
-              realtimeInputConfig: {
-                automaticActivityDetection: {
-                  startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
-                  endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
-                  prefixPaddingMs: 240,
-                  silenceDurationMs: 650,
-                },
-              },
-              inputAudioTranscription: {},
-              outputAudioTranscription: {},
-              tools: [
-                {
-                  functionDeclarations: [
-                    ...soraFunctionDeclarations,
-                    searchWebTool,
-                    liveWebSearchTool,
-                    liveEndCallTool,
-                  ],
-                },
-              ],
-              systemInstruction,
-            },
-            callbacks: {
-              onmessage: async (message: LiveServerMessage) => {
-                if (message.setupComplete) {
-                  markReady();
-                }
-
-                const content = message.serverContent;
-
-                if (content?.inputTranscription?.text) {
-                  currentUserTurnText += ` ${content.inputTranscription.text}`;
-                  safeSend({
-                    type: 'inputTranscript',
-                    text: content.inputTranscription.text,
-                  });
-                }
-
-                if (content?.outputTranscription?.text) {
-                  currentSoraTurnText += ` ${content.outputTranscription.text}`;
-                  safeSend({
-                    type: 'outputTranscript',
-                    text: content.outputTranscription.text,
-                  });
-                  if (!hangupRequested && isSoraHangupConfirmation(currentSoraTurnText)) {
-                    triggerGracefulHangup('Fin d’appel demandée', 4500);
-                  }
-                }
-
-                for (const part of content?.modelTurn?.parts ?? []) {
-                  if (part.inlineData?.data) {
-                    safeSend({ type: 'audio', data: part.inlineData.data });
-                  }
-                }
-
-                if (content?.interrupted) {
-                  currentSoraTurnText = '';
-                  safeSend({ type: 'interrupted' });
-                }
-
-                if (content?.turnComplete) {
-                  if (!hangupRequested && isExplicitUserHangupRequest(currentUserTurnText)) {
-                    triggerGracefulHangup('Demande de l’utilisateur', 1800);
-                  }
-                  currentUserTurnText = '';
-                  currentSoraTurnText = '';
-                  safeSend({ type: 'turnComplete' });
-                  if (hangupRequested) {
-                    if (hangupTimer) clearTimeout(hangupTimer);
-                    hangupTimer = setTimeout(finishHangup, 550);
-                  }
-                }
-
-                const calls = message.toolCall?.functionCalls ?? [];
-                if (calls.length > 0 && liveSession) {
-                  const responses = [];
-                  for (const call of calls) {
-                    if (!call.name) continue;
-                    if (call.name === 'end_voice_call') {
-                      const callArgs = (call.args as Record<string, unknown>) ?? {};
-                      const reason =
-                        typeof callArgs.reason === 'string' && callArgs.reason.trim()
-                          ? callArgs.reason.trim()
-                          : 'Demande de l’utilisateur';
-                      triggerGracefulHangup(reason, 4500);
-                      responses.push({
-                        id: call.id,
-                        name: call.name,
-                        response: {
-                          result: {
-                            ended: true,
-                            reason,
-                            instruction:
-                              'L’appel va être raccroché. Prononce uniquement un très bref au revoir poli et chaleureux.',
-                          },
-                        },
-                      });
-                      continue;
-                    }
-                    const toolResult = await executeSoraTool(
-                      call.name,
-                      (call.args as Record<string, unknown>) ?? {},
-                      {
-                        memoryEnabled: currentMemoryEnabled,
-                        recentSearchSources: liveSearchSources,
-                        onMemoryMutation: (ev) =>
-                          safeSend({ type: 'memoryAction', event: ev }),
-                        onOsintFinding: (finding) =>
-                          safeSend({ type: 'osintFinding', finding }),
-                        onSourcesFound: (sources) => {
-                          for (const src of sources) {
-                            if (!liveSearchSources.some((s) => s.uri === src.uri)) {
-                              liveSearchSources.push(src);
-                            }
-                          }
-                          safeSend({ type: 'sources', sources });
-                        },
-                        onShareCreated: (resource) =>
-                          safeSend({ type: 'shareCreated', resource }),
-                        onShareUpdated: (resource) =>
-                          safeSend({ type: 'shareUpdated', resource }),
-                      }
-                    );
-                    responses.push({
-                      id: call.id,
-                      name: call.name,
-                      response: { result: toolResult },
-                    });
-                  }
-                  if (responses.length > 0 && liveSession) {
-                    liveSession.sendToolResponse({
-                      functionResponses: responses,
-                    });
-                  }
-                }
-              },
-              onerror: (err) => {
-                console.error('Gemini Live error:', err);
-                safeSend({
-                  type: 'error',
-                  message:
-                    err instanceof Error
-                      ? err.message
-                      : 'Erreur de session vocale temps réel.',
-                });
-              },
-              onclose: (ev) => {
-                if (hangupTimer) {
-                  clearTimeout(hangupTimer);
-                  hangupTimer = null;
-                }
-                console.warn('Gemini Live closed:', ev?.code, ev?.reason);
-                liveSession = null;
-                safeSend({
-                  type: 'closed',
-                  code: ev?.code,
-                  reason: ev?.reason || '',
-                  graceful: hangupRequested,
-                });
-              },
-            },
-          });
-        };
-
-        try {
-          try {
-            liveSession = await connectSession(voiceName);
-          } catch {
-            liveSession = await connectSession('Kore');
-          }
-          // Fallback ready signal if setupComplete arrived before assignment or omitted
-          setTimeout(markReady, 400);
-        } catch (err) {
-          console.error('Gemini Live connect failed:', err);
-          const formatted = formatErrorMessage(err);
-          safeSend({ type: 'error', message: formatted.message });
-        }
+        void startLiveConnection(sessionEpoch);
         return;
       }
 
-      if (!liveSession) return;
-
       if (parsed.type === 'audio' && typeof parsed.data === 'string') {
-        liveSession.sendRealtimeInput({
-          audio: { data: parsed.data, mimeType: 'audio/pcm;rate=16000' },
-        });
+        if (transportMode === 'live' && liveSession) {
+          try {
+            liveSession.sendRealtimeInput({
+              audio: { data: parsed.data, mimeType: 'audio/pcm;rate=16000' },
+            });
+          } catch {
+            // ignore transient send error while reconnecting
+          }
+        } else if (transportMode === 'relay') {
+          handleRelayAudioChunk(parsed.data);
+        }
       } else if (parsed.type === 'text' && typeof parsed.text === 'string') {
         const cleanText = parsed.text.trim();
-        if (cleanText) {
+        if (!cleanText) return;
+        if (transportMode === 'live' && liveSession) {
           currentUserTurnText += ` ${cleanText}`;
-          liveSession.sendRealtimeInput({ text: cleanText });
+          try {
+            liveSession.sendRealtimeInput({ text: cleanText });
+          } catch {
+            // ignore transient send error
+          }
+        } else if (transportMode === 'relay') {
+          const myToken = ++relayCancelToken;
+          relayProcessing = true;
+          pushRecentTurn('user', cleanText);
+          void runRelaySoraReply(cleanText, myToken).finally(() => {
+            if (myToken === relayCancelToken) {
+              relayProcessing = false;
+            }
+          });
         }
       } else if (parsed.type === 'context') {
         currentMemoryEnabled = Boolean(parsed.memoryEnabled);
-        const memories = Array.isArray(parsed.memories) ? parsed.memories : [];
-        const mode: CommunicationMode =
-          parsed.mode === 'mixed' ? 'mixed' : 'voice';
-        liveSession.sendContextUpdate({
-          systemInstruction: buildSoraSystemPrompt({
-            mode,
-            memoryEnabled: currentMemoryEnabled,
-            memories,
-          }),
-        });
+        currentMemories = Array.isArray(parsed.memories) ? parsed.memories : [];
+        currentMode = parsed.mode === 'mixed' ? 'mixed' : 'voice';
+        if (transportMode === 'live' && liveSession) {
+          try {
+            liveSession.sendContextUpdate({
+              systemInstruction: buildCurrentSystemInstruction(),
+            });
+          } catch {
+            // ignore if reconnecting
+          }
+        }
       }
     });
 
     clientWs.on('close', () => {
       closed = true;
-      if (hangupTimer) {
-        clearTimeout(hangupTimer);
-        hangupTimer = null;
-      }
-      if (liveSession) {
-        try {
-          liveSession.close();
-        } catch {
-          // ignore close errors
-        }
-        liveSession = null;
-      }
+      sessionEpoch += 1;
+      relayCancelToken += 1;
+      clearTimers();
+      closeLiveSessionQuietly();
     });
   });
 

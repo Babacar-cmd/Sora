@@ -1131,6 +1131,7 @@ export default function App() {
                       onToggleTheme={toggleTheme}
                       connectionState={liveAudio.connectionState}
                       liveError={liveAudio.liveError}
+                      statusNotice={liveAudio.statusNotice}
                       isSoraSpeaking={liveAudio.isSoraSpeaking}
                       micLevel={liveAudio.micLevel}
                       micEnabled={micEnabled}
