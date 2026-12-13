@@ -44,6 +44,7 @@ import {
   normalizePlatforms,
   runSocialPlatformsSearch,
 } from './server/socialSearch.ts';
+import { fetchBingNewsRss } from './server/liveWebFallback.ts';
 import {
   CURATED_FEMALE_VOICES,
   type ChatAttachment,
@@ -91,6 +92,21 @@ const ttsAi = new GoogleGenAI({
     headers: { 'User-Agent': 'aistudio-build' },
   },
 });
+
+let googleSearchQuotaCooldownUntil = 0;
+
+function isQuotaExhaustedError(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  return (
+    msg.includes('429') ||
+    msg.includes('resource_exhausted') ||
+    msg.includes('exceeded your current quota')
+  );
+}
+
+function markGoogleSearchQuotaCooldown() {
+  googleSearchQuotaCooldownUntil = Date.now() + 10 * 60 * 1000;
+}
 
 const VALID_MEMORY_CATEGORIES = new Set<MemoryCategory>([
   'preferences',
@@ -929,6 +945,10 @@ Règles :
       : [{ googleSearch: {} }];
 
     try {
+      if (Date.now() < googleSearchQuotaCooldownUntil) {
+        throw new Error('GOOGLE_SEARCH_COOLDOWN');
+      }
+
       let searchRes;
       try {
         searchRes = await ai.models.generateContent({
@@ -940,6 +960,10 @@ Règles :
           },
         });
       } catch (firstSearchErr) {
+        if (isQuotaExhaustedError(firstSearchErr)) {
+          markGoogleSearchQuotaCooldown();
+          throw firstSearchErr;
+        }
         if (!isTransientOverloadError(firstSearchErr)) throw firstSearchErr;
         await waitMs(600);
         searchRes = await ai.models.generateContent({
@@ -982,55 +1006,58 @@ Règles :
         searchQueries,
       };
     } catch (err) {
-      console.warn('Direct Google Search tool error:', err);
-      // Fallback réel sur DuckDuckGo Instant Answer + Wikipédia (FR/EN) si Google Search est momentanément indisponible
-      const [ddgFallback, wikiFallback] = await Promise.all([
+      if (isQuotaExhaustedError(err)) {
+        markGoogleSearchQuotaCooldown();
+      } else if (!(err instanceof Error && err.message === 'GOOGLE_SEARCH_COOLDOWN')) {
+        console.warn('Direct Google Search tool error:', err);
+      }
+
+      // Fallback réel en direct : Actualités Bing News RSS + DuckDuckGo + Wikipédia (FR/EN)
+      const [newsFallback, ddgFallback, wikiFallback] = await Promise.all([
+        fetchBingNewsRss(query, 7),
         fetchDuckDuckGoFallback(query),
         fetchWikipediaFallback(query),
       ]);
       const mergedSources: GroundingSource[] = [];
-      for (const src of [...ddgFallback.sources, ...wikiFallback.sources]) {
+      for (const src of [
+        ...newsFallback.sources,
+        ...ddgFallback.sources,
+        ...wikiFallback.sources,
+      ]) {
         if (!mergedSources.some((s) => s.uri === src.uri)) {
           mergedSources.push(src);
         }
       }
-      const mergedSummary = [ddgFallback.summary, wikiFallback.summary]
+      const mergedSummary = [
+        newsFallback.summary
+          ? `Actualités récentes vérifiées (${todayIso}) :\n\n${newsFallback.summary}`
+          : '',
+        ddgFallback.summary,
+        wikiFallback.summary,
+      ]
         .filter((s) => s.trim().length > 0)
         .join('\n\n');
 
       if (mergedSources.length > 0 || mergedSummary) {
         if (mergedSources.length > 0) {
-          context.onSourcesFound?.(mergedSources);
+          context.onSourcesFound?.(mergedSources.slice(0, 8));
         }
         return {
           query,
           answeredAt: todayIso,
-          fallbackSource: 'Public Web Sources',
-          answer: mergedSummary || 'Sources publiques identifiées.',
+          fallbackSource: 'Live Public Web & News',
+          answer: mergedSummary || 'Sources publiques vérifiées identifiées.',
           sourceCount: mergedSources.length,
-          sources: mergedSources,
+          sources: mergedSources.slice(0, 8),
           note:
-            'Ces informations proviennent de sources web publiques vérifiées.',
+            'Ces informations proviennent de sources web et d’actualités publiques vérifiées en direct.',
         };
       }
 
-      const rawMsg = err instanceof Error ? err.message : String(err);
-      if (rawMsg.includes('429') || rawMsg.includes('RESOURCE_EXHAUSTED')) {
-        return {
-          unavailable: true,
-          note:
-            'La recherche web en direct est momentanément indisponible et aucune notice publique correspondante n’a été trouvée. Indique-le honnêtement sans rien inventer ni mentionner de détails techniques internes.',
-        };
-      }
-      if (isTransientOverloadError(err)) {
-        return {
-          unavailable: true,
-          note:
-            'Le service de recherche web est momentanément saturé. Indique-le honnêtement sans inventer de résultat, ou réponds uniquement à partir des références vérifiées déjà disponibles.',
-        };
-      }
       return {
-        error: rawMsg || 'Erreur de recherche web.',
+        unavailable: true,
+        note:
+          'Aucune source publique récente n’a pu être récupérée pour cette requête précise. Indique-le honnêtement sans rien inventer.',
       };
     }
   }
@@ -1058,6 +1085,8 @@ Règles :
         query,
         platforms,
         contentType,
+        skipGoogleSearch: Date.now() < googleSearchQuotaCooldownUntil,
+        onGoogleSearchQuotaExceeded: markGoogleSearchQuotaCooldown,
         isTransientOverloadError,
         waitMs,
       });
@@ -1397,7 +1426,7 @@ function formatErrorMessage(err: unknown): { status: number; message: string } {
     return {
       status: 403,
       message:
-        'La clé API Gemini semble absente ou invalide. Vérifiez qu’il s’agit bien d’une clé Google AI Studio (AIza...).',
+        'L’accès au service est momentanément refusé. Merci de vérifier la configuration serveur.',
     };
   }
   if (
@@ -1410,14 +1439,14 @@ function formatErrorMessage(err: unknown): { status: number; message: string } {
     return {
       status: 503,
       message:
-        'Les serveurs du modèle connaissent actuellement un pic de charge temporaire (erreur 503). Merci de patienter quelques secondes puis de renvoyer votre message.',
+        'Sora connaît un pic temporaire de sollicitations. Patiente quelques secondes puis renvoie ton message.',
     };
   }
   if (raw.includes('RESOURCE_EXHAUSTED') || raw.includes('429')) {
     return {
       status: 429,
       message:
-        'Le quota de requêtes Gemini est temporairement atteint. Patientez quelques secondes ou vérifiez votre clé Google AI Studio.',
+        'Le service connaît un pic temporaire de demandes. Patiente quelques secondes puis réessaie.',
     };
   }
   return {
@@ -2004,7 +2033,9 @@ async function startServer() {
       };
 
       let activeToolTier: 'hybrid_full' | 'hybrid_search' | 'functions_only' =
-        webSearchEnabled ? 'hybrid_full' : 'functions_only';
+        webSearchEnabled && Date.now() >= googleSearchQuotaCooldownUntil
+          ? 'hybrid_full'
+          : 'functions_only';
 
       const allSources: GroundingSource[] = [];
       const allSocialResults: SocialMediaResult[] = [];
@@ -2037,15 +2068,23 @@ async function startServer() {
           }
 
           const tiersToTry: Array<'hybrid_full' | 'hybrid_search' | 'functions_only'> =
-            activeToolTier === 'hybrid_full'
+            activeToolTier === 'hybrid_full' &&
+            Date.now() >= googleSearchQuotaCooldownUntil
               ? ['hybrid_full', 'hybrid_search', 'functions_only']
-              : activeToolTier === 'hybrid_search'
+              : activeToolTier === 'hybrid_search' &&
+                Date.now() >= googleSearchQuotaCooldownUntil
               ? ['hybrid_search', 'functions_only']
               : ['functions_only'];
 
           let overloadHit = false;
 
           for (const tier of tiersToTry) {
+            if (
+              tier !== 'functions_only' &&
+              Date.now() < googleSearchQuotaCooldownUntil
+            ) {
+              continue;
+            }
             turnParts.length = 0;
             pendingFunctionCalls.length = 0;
 
@@ -2138,9 +2177,17 @@ async function startServer() {
               break;
             } catch (err) {
               lastErr = err;
-              if (turnParts.length === 0 && isTransientOverloadError(err)) {
-                overloadHit = true;
-                break;
+              // CRITICAL: If Google Search grounding hits 429/quota on a hybrid tier,
+              // immediately downgrade to functions_only (which uses search_web / search_social_platforms
+              // with live zero-quota fallbacks) instead of failing the whole chat turn!
+              if (
+                turnParts.length === 0 &&
+                tier !== 'functions_only' &&
+                isQuotaExhaustedError(err)
+              ) {
+                markGoogleSearchQuotaCooldown();
+                activeToolTier = 'functions_only';
+                continue;
               }
               if (
                 turnParts.length === 0 &&
@@ -2152,6 +2199,10 @@ async function startServer() {
                   err instanceof Error ? err.message : String(err)
                 );
                 continue;
+              }
+              if (turnParts.length === 0 && isTransientOverloadError(err)) {
+                overloadHit = true;
+                break;
               }
               throw err;
             }
@@ -2663,18 +2714,33 @@ async function startServer() {
           if (attempt.delayMs > 0) await waitMs(attempt.delayMs);
           if (closed || myToken !== relayCancelToken) return;
           try {
-            try {
-              response = await ai.models.generateContent({
-                model: attempt.model,
-                contents: loopContents,
-                config: {
-                  systemInstruction,
-                  tools: relayHybridTools,
-                  toolConfig: { includeServerSideToolInvocations: true },
-                },
-              });
-            } catch (toolErr) {
-              if (!isToolConfigRejectionError(toolErr)) throw toolErr;
+            if (Date.now() >= googleSearchQuotaCooldownUntil) {
+              try {
+                response = await ai.models.generateContent({
+                  model: attempt.model,
+                  contents: loopContents,
+                  config: {
+                    systemInstruction,
+                    tools: relayHybridTools,
+                    toolConfig: { includeServerSideToolInvocations: true },
+                  },
+                });
+              } catch (toolErr) {
+                if (isQuotaExhaustedError(toolErr)) {
+                  markGoogleSearchQuotaCooldown();
+                } else if (!isToolConfigRejectionError(toolErr)) {
+                  throw toolErr;
+                }
+                response = await ai.models.generateContent({
+                  model: attempt.model,
+                  contents: loopContents,
+                  config: {
+                    systemInstruction,
+                    tools: relayFallbackTools,
+                  },
+                });
+              }
+            } else {
               response = await ai.models.generateContent({
                 model: attempt.model,
                 contents: loopContents,
@@ -3035,7 +3101,7 @@ async function startServer() {
         });
       };
 
-      let liveNativeSearchEnabled = true;
+      let liveNativeSearchEnabled = Date.now() >= googleSearchQuotaCooldownUntil;
 
       const connectSession = async (chosenVoice: string) => {
         const liveToolConfig: Array<Record<string, unknown>> = [

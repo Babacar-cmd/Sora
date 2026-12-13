@@ -20,7 +20,12 @@ export interface GroundingSource {
   uri: string;
 }
 
-export type SocialPlatform = 'facebook' | 'instagram' | 'tiktok' | 'snapchat';
+export type SocialPlatform =
+  | 'facebook'
+  | 'instagram'
+  | 'tiktok'
+  | 'snapchat'
+  | 'video_web';
 
 export interface SocialMediaResult {
   id: string;

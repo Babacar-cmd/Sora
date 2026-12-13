@@ -50,12 +50,21 @@ const PLATFORM_META: Record<
     accentBorder: 'hover:border-[#CA8A04]/45 dark:hover:border-[#FACC15]/50',
     openLabel: 'Voir sur Snapchat',
   },
+  video_web: {
+    label: 'Vidéo · Actu',
+    badgeBg: 'bg-[#0F766E] dark:bg-[#14B8A6]',
+    badgeText: 'text-white dark:text-[#08201E]',
+    accentBorder: 'hover:border-[#0F766E]/45 dark:hover:border-[#2DD4BF]/45',
+    openLabel: 'Voir la vidéo',
+  },
 };
 
 const ALLOWED_EMBED_HOSTS = [
   'www.tiktok.com',
   'www.instagram.com',
   'www.facebook.com',
+  'geo.dailymotion.com',
+  'www.dailymotion.com',
 ];
 
 function isSafeHttpsUrl(raw?: string): boolean {

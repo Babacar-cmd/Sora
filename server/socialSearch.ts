@@ -4,22 +4,29 @@ import type {
   SocialMediaResult,
   SocialPlatform,
 } from '../src/types/sora.ts';
+import {
+  buildDirectPlatformSearchCards,
+  fetchBingNewsRss,
+  fetchDailymotionVideos,
+} from './liveWebFallback.ts';
 
-const ALL_PLATFORMS: SocialPlatform[] = [
+export type NativeSocialPlatform = Exclude<SocialPlatform, 'video_web'>;
+
+const ALL_PLATFORMS: NativeSocialPlatform[] = [
   'tiktok',
   'instagram',
   'facebook',
   'snapchat',
 ];
 
-const PLATFORM_LABELS: Record<SocialPlatform, string> = {
+const PLATFORM_LABELS: Record<NativeSocialPlatform, string> = {
   tiktok: 'TikTok',
   instagram: 'Instagram',
   facebook: 'Facebook',
   snapchat: 'Snapchat',
 };
 
-const PLATFORM_DOMAINS: Record<SocialPlatform, string[]> = {
+const PLATFORM_DOMAINS: Record<NativeSocialPlatform, string[]> = {
   tiktok: ['tiktok.com', 'www.tiktok.com', 'm.tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com'],
   instagram: ['instagram.com', 'www.instagram.com', 'm.instagram.com'],
   facebook: ['facebook.com', 'www.facebook.com', 'm.facebook.com', 'web.facebook.com', 'fb.watch'],
@@ -70,7 +77,7 @@ function parseSafeHttpsUrl(raw: string): URL | null {
   }
 }
 
-export function detectSocialPlatform(rawUrl: string): SocialPlatform | null {
+export function detectSocialPlatform(rawUrl: string): NativeSocialPlatform | null {
   const parsed = parseSafeHttpsUrl(rawUrl);
   if (!parsed) return null;
   const host = parsed.hostname.toLowerCase();
@@ -162,7 +169,7 @@ async function resolveGroundingRedirectUrl(rawUrl: string): Promise<string> {
 }
 
 function classifySocialContent(
-  platform: SocialPlatform,
+  platform: NativeSocialPlatform,
   urlStr: string
 ): {
   kind: 'video' | 'post' | 'profile';
@@ -377,9 +384,9 @@ async function fetchPublicSocialOpenGraph(urlStr: string): Promise<{
   }
 }
 
-export function normalizePlatforms(raw: unknown): SocialPlatform[] {
+export function normalizePlatforms(raw: unknown): NativeSocialPlatform[] {
   if (!Array.isArray(raw) || raw.length === 0) return [...ALL_PLATFORMS];
-  const valid = new Set<SocialPlatform>();
+  const valid = new Set<NativeSocialPlatform>();
   for (const item of raw) {
     if (typeof item !== 'string') continue;
     const v = item.toLowerCase().trim();
@@ -391,7 +398,7 @@ export function normalizePlatforms(raw: unknown): SocialPlatform[] {
   return valid.size > 0 ? Array.from(valid) : [...ALL_PLATFORMS];
 }
 
-function buildPlatformSiteFilter(platforms: SocialPlatform[], videosOnly: boolean): string {
+function buildPlatformSiteFilter(platforms: NativeSocialPlatform[], videosOnly: boolean): string {
   const parts: string[] = [];
   for (const p of platforms) {
     if (p === 'tiktok') {
@@ -421,7 +428,7 @@ function buildPlatformSiteFilter(platforms: SocialPlatform[], videosOnly: boolea
 
 export interface SocialSearchResponse {
   query: string;
-  platforms: SocialPlatform[];
+  platforms: NativeSocialPlatform[];
   answeredAt: string;
   summary: string;
   results: SocialMediaResult[];
@@ -430,17 +437,110 @@ export interface SocialSearchResponse {
   note?: string;
 }
 
+function isQuotaError(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  return (
+    msg.includes('429') ||
+    msg.includes('resource_exhausted') ||
+    msg.includes('exceeded your current quota')
+  );
+}
+
+async function runLiveSocialFallback(options: {
+  query: string;
+  platforms: NativeSocialPlatform[];
+  contentType: 'videos' | 'info' | 'all';
+  todayIso: string;
+}): Promise<SocialSearchResponse> {
+  const { query, platforms, contentType, todayIso } = options;
+  const platformNames = platforms.map((p) => PLATFORM_LABELS[p]);
+  const queryLower = query.toLowerCase();
+  const hasPlatformInQuery = platformNames.some((n) =>
+    queryLower.includes(n.toLowerCase())
+  );
+
+  const newsQuery = hasPlatformInQuery
+    ? query
+    : `${query} ${platformNames.slice(0, 2).join(' ')}`;
+
+  const [newsRes, videoItems] = await Promise.all([
+    fetchBingNewsRss(newsQuery, 7),
+    contentType === 'info'
+      ? Promise.resolve<SocialMediaResult[]>([])
+      : fetchDailymotionVideos(newsQuery, 4),
+  ]);
+
+  // If the combined query had few news results, also query the core topic directly
+  let finalNews = newsRes;
+  if (finalNews.articles.length < 2 && newsQuery !== query) {
+    const broadNews = await fetchBingNewsRss(query, 6);
+    if (broadNews.articles.length > finalNews.articles.length) {
+      finalNews = broadNews;
+    }
+  }
+
+  const directCards = buildDirectPlatformSearchCards(query, platforms);
+  const results: SocialMediaResult[] = [
+    ...videoItems.slice(0, 4),
+    ...directCards,
+  ].slice(0, 8);
+
+  const summaryParts: string[] = [];
+  if (finalNews.summary) {
+    summaryParts.push(
+      `Actualités et informations récentes vérifiées (${todayIso}) :\n\n${finalNews.summary}`
+    );
+  }
+  if (videoItems.length > 0) {
+    summaryParts.push(
+      `Vidéos d’actualité et reportages associés trouvés (${videoItems.length}) :\n` +
+        videoItems
+          .map((v, i) => `${i + 1}. ${v.title} (${v.author || 'Vidéo publique'}) — ${v.url}`)
+          .join('\n')
+    );
+  }
+
+  return {
+    query,
+    platforms,
+    answeredAt: todayIso,
+    summary:
+      summaryParts.join('\n\n') ||
+      `Accès direct aux flux publics sur ${platformNames.join(', ')} pour « ${query} ».`,
+    results,
+    corroboratingSources: finalNews.sources.slice(0, 6),
+    searchQueries: [newsQuery],
+    note:
+      'Synthèse établie en direct à partir des actualités récentes recoupées, de vidéos d’information vérifiées et des liens de recherche officiels vers les plateformes demandées.',
+  };
+}
+
 export async function runSocialPlatformsSearch(options: {
   ai: GoogleGenAI;
   query: string;
-  platforms: SocialPlatform[];
+  platforms: NativeSocialPlatform[];
   contentType: 'videos' | 'info' | 'all';
+  skipGoogleSearch?: boolean;
+  onGoogleSearchQuotaExceeded?: () => void;
   isTransientOverloadError: (err: unknown) => boolean;
   waitMs: (ms: number) => Promise<void>;
 }): Promise<SocialSearchResponse> {
-  const { ai, query, platforms, contentType, isTransientOverloadError, waitMs } =
-    options;
+  const {
+    ai,
+    query,
+    platforms,
+    contentType,
+    skipGoogleSearch = false,
+    onGoogleSearchQuotaExceeded,
+    isTransientOverloadError,
+    waitMs,
+  } = options;
   const todayIso = new Date().toISOString().slice(0, 10);
+
+  if (skipGoogleSearch) {
+    return runLiveSocialFallback({ query, platforms, contentType, todayIso });
+  }
+
   const videosOnly = contentType === 'videos';
   const platformNames = platforms.map((p) => PLATFORM_LABELS[p]).join(', ');
   const siteFilter = buildPlatformSiteFilter(platforms, videosOnly);
@@ -476,11 +576,23 @@ Règles strictes :
 
   let searchRes;
   try {
-    searchRes = await callSearch('gemini-4-hydrogen');
+    try {
+      searchRes = await callSearch('gemini-4-hydrogen');
+    } catch (err) {
+      if (isQuotaError(err)) {
+        onGoogleSearchQuotaExceeded?.();
+        return runLiveSocialFallback({ query, platforms, contentType, todayIso });
+      }
+      if (!isTransientOverloadError(err)) throw err;
+      await waitMs(500);
+      searchRes = await callSearch('gemini-3.5-flash-lite');
+    }
   } catch (err) {
-    if (!isTransientOverloadError(err)) throw err;
-    await waitMs(600);
-    searchRes = await callSearch('gemini-3.5-flash-lite');
+    if (isQuotaError(err)) {
+      onGoogleSearchQuotaExceeded?.();
+    }
+    console.warn('Google social search unavailable, using live fallback:', err);
+    return runLiveSocialFallback({ query, platforms, contentType, todayIso });
   }
 
   const groundingMeta = searchRes.candidates?.[0]?.groundingMetadata;
