@@ -6,11 +6,17 @@ import type {
 } from '../src/types/sora.ts';
 import {
   buildDirectPlatformSearchCards,
+  extractCleanPublicFigureQuery,
   fetchBingNewsRss,
   fetchDailymotionVideos,
+  fetchPublicFigurePhotos,
 } from './liveWebFallback.ts';
 
-export type NativeSocialPlatform = Exclude<SocialPlatform, 'video_web'>;
+export type NativeSocialPlatform = Exclude<
+  SocialPlatform,
+  'video_web' | 'photo_web'
+>;
+export type SocialContentType = 'videos' | 'photos' | 'info' | 'all';
 
 const ALL_PLATFORMS: NativeSocialPlatform[] = [
   'tiktok',
@@ -172,7 +178,7 @@ function classifySocialContent(
   platform: NativeSocialPlatform,
   urlStr: string
 ): {
-  kind: 'video' | 'post' | 'profile';
+  kind: 'video' | 'photo' | 'post' | 'profile';
   embedUrl?: string;
   authorFromUrl?: string;
 } {
@@ -182,11 +188,17 @@ function classifySocialContent(
 
   if (platform === 'tiktok') {
     const authorMatch = p.match(/^\/@([^/?#]+)/i);
-    const videoMatch = p.match(/\/(?:video|photo)\/(\d{6,25})/i);
-    if (videoMatch && p.toLowerCase().includes('/video/')) {
+    const mediaMatch = p.match(/\/(?:video|photo)\/(\d{6,25})/i);
+    if (mediaMatch && p.toLowerCase().includes('/video/')) {
       return {
         kind: 'video',
-        embedUrl: `https://www.tiktok.com/embed/v2/${videoMatch[1]}`,
+        embedUrl: `https://www.tiktok.com/embed/v2/${mediaMatch[1]}`,
+        authorFromUrl: authorMatch ? `@${authorMatch[1]}` : undefined,
+      };
+    }
+    if (mediaMatch && p.toLowerCase().includes('/photo/')) {
+      return {
+        kind: 'photo',
         authorFromUrl: authorMatch ? `@${authorMatch[1]}` : undefined,
       };
     }
@@ -210,8 +222,10 @@ function classifySocialContent(
     const postMatch = p.match(/^\/(?:p|tv)\/([A-Za-z0-9_-]{5,32})/i);
     if (postMatch) {
       return {
-        kind: p.toLowerCase().startsWith('/tv/') ? 'video' : 'post',
-        embedUrl: `https://www.instagram.com/p/${postMatch[1]}/embed`,
+        kind: p.toLowerCase().startsWith('/tv/') ? 'video' : 'photo',
+        embedUrl: p.toLowerCase().startsWith('/tv/')
+          ? `https://www.instagram.com/p/${postMatch[1]}/embed`
+          : undefined,
       };
     }
     const profileMatch = p.match(/^\/([A-Za-z0-9._]{2,40})\/?$/);
@@ -233,6 +247,9 @@ function classifySocialContent(
           parsed.toString()
         )}&show_text=false&width=500`,
       };
+    }
+    if (/\/(?:photo|photos)\b/i.test(p) || parsed.searchParams.has('fbid')) {
+      return { kind: 'photo' };
     }
     return { kind: 'post' };
   }
@@ -398,21 +415,36 @@ export function normalizePlatforms(raw: unknown): NativeSocialPlatform[] {
   return valid.size > 0 ? Array.from(valid) : [...ALL_PLATFORMS];
 }
 
-function buildPlatformSiteFilter(platforms: NativeSocialPlatform[], videosOnly: boolean): string {
+function buildPlatformSiteFilter(
+  platforms: NativeSocialPlatform[],
+  contentType: SocialContentType
+): string {
+  const videosOnly = contentType === 'videos';
+  const photosOnly = contentType === 'photos';
   const parts: string[] = [];
   for (const p of platforms) {
     if (p === 'tiktok') {
-      parts.push(videosOnly ? 'site:tiktok.com/*/video' : 'site:tiktok.com');
+      parts.push(
+        videosOnly
+          ? 'site:tiktok.com/*/video'
+          : photosOnly
+          ? '(site:tiktok.com/*/photo OR site:tiktok.com/@)'
+          : 'site:tiktok.com'
+      );
     } else if (p === 'instagram') {
       parts.push(
         videosOnly
           ? '(site:instagram.com/reel OR site:instagram.com/p)'
+          : photosOnly
+          ? '(site:instagram.com/p OR site:instagram.com)'
           : 'site:instagram.com'
       );
     } else if (p === 'facebook') {
       parts.push(
         videosOnly
           ? '(site:facebook.com/watch OR site:facebook.com/reel OR site:facebook.com/*/videos OR site:fb.watch)'
+          : photosOnly
+          ? '(site:facebook.com/photo OR site:facebook.com/*/photos OR site:facebook.com)'
           : '(site:facebook.com OR site:fb.watch)'
       );
     } else if (p === 'snapchat') {
@@ -449,43 +481,82 @@ function isQuotaError(err: unknown): boolean {
 async function runLiveSocialFallback(options: {
   query: string;
   platforms: NativeSocialPlatform[];
-  contentType: 'videos' | 'info' | 'all';
+  contentType: SocialContentType;
   todayIso: string;
 }): Promise<SocialSearchResponse> {
   const { query, platforms, contentType, todayIso } = options;
   const platformNames = platforms.map((p) => PLATFORM_LABELS[p]);
+  const cleanPersonQuery = extractCleanPublicFigureQuery(query);
   const queryLower = query.toLowerCase();
   const hasPlatformInQuery = platformNames.some((n) =>
     queryLower.includes(n.toLowerCase())
   );
 
-  const newsQuery = hasPlatformInQuery
-    ? query
-    : `${query} ${platformNames.slice(0, 2).join(' ')}`;
+  const wantsPhotos = contentType === 'photos' || contentType === 'all';
+  const wantsVideos = contentType === 'videos' || contentType === 'all';
+
+  const newsQuery =
+    contentType === 'photos'
+      ? cleanPersonQuery
+      : hasPlatformInQuery
+      ? query
+      : `${query} ${platformNames.slice(0, 2).join(' ')}`;
 
   const [newsRes, videoItems] = await Promise.all([
     fetchBingNewsRss(newsQuery, 7),
-    contentType === 'info'
-      ? Promise.resolve<SocialMediaResult[]>([])
-      : fetchDailymotionVideos(newsQuery, 4),
+    wantsVideos
+      ? fetchDailymotionVideos(
+          contentType === 'all' ? cleanPersonQuery || newsQuery : newsQuery,
+          4
+        )
+      : Promise.resolve<SocialMediaResult[]>([]),
   ]);
 
-  // If the combined query had few news results, also query the core topic directly
+  // If the combined query had few news results, also query the core topic/person directly
   let finalNews = newsRes;
-  if (finalNews.articles.length < 2 && newsQuery !== query) {
-    const broadNews = await fetchBingNewsRss(query, 6);
+  if (finalNews.articles.length < 2 && newsQuery !== cleanPersonQuery) {
+    const broadNews = await fetchBingNewsRss(cleanPersonQuery, 6);
     if (broadNews.articles.length > finalNews.articles.length) {
       finalNews = broadNews;
     }
   }
 
-  const directCards = buildDirectPlatformSearchCards(query, platforms);
-  const results: SocialMediaResult[] = [
-    ...videoItems.slice(0, 4),
-    ...directCards,
-  ].slice(0, 8);
+  const photoBundle = wantsPhotos
+    ? await fetchPublicFigurePhotos(cleanPersonQuery, {
+        limit: contentType === 'photos' ? 6 : 4,
+        newsArticles: finalNews.articles,
+      })
+    : { photos: [], bio: undefined };
+
+  const directCards = buildDirectPlatformSearchCards(
+    cleanPersonQuery || query,
+    platforms,
+    contentType
+  );
+
+  const results: SocialMediaResult[] =
+    contentType === 'photos'
+      ? [...photoBundle.photos, ...directCards].slice(0, 10)
+      : [...photoBundle.photos, ...videoItems.slice(0, 4), ...directCards].slice(
+          0,
+          12
+        );
 
   const summaryParts: string[] = [];
+  if (photoBundle.bio) {
+    summaryParts.push(`Repère biographique vérifié : ${photoBundle.bio}`);
+  }
+  if (photoBundle.photos.length > 0) {
+    summaryParts.push(
+      `Photos publiques vérifiées trouvées (${photoBundle.photos.length}) :\n` +
+        photoBundle.photos
+          .map(
+            (p, i) =>
+              `${i + 1}. ${p.title} (${p.author || 'Source publique'}) — ${p.url}`
+          )
+          .join('\n')
+    );
+  }
   if (finalNews.summary) {
     summaryParts.push(
       `Actualités et informations récentes vérifiées (${todayIso}) :\n\n${finalNews.summary}`
@@ -495,7 +566,10 @@ async function runLiveSocialFallback(options: {
     summaryParts.push(
       `Vidéos d’actualité et reportages associés trouvés (${videoItems.length}) :\n` +
         videoItems
-          .map((v, i) => `${i + 1}. ${v.title} (${v.author || 'Vidéo publique'}) — ${v.url}`)
+          .map(
+            (v, i) =>
+              `${i + 1}. ${v.title} (${v.author || 'Vidéo publique'}) — ${v.url}`
+          )
           .join('\n')
     );
   }
@@ -511,7 +585,9 @@ async function runLiveSocialFallback(options: {
     corroboratingSources: finalNews.sources.slice(0, 6),
     searchQueries: [newsQuery],
     note:
-      'Synthèse établie en direct à partir des actualités récentes recoupées, de vidéos d’information vérifiées et des liens de recherche officiels vers les plateformes demandées.',
+      contentType === 'photos'
+        ? 'Photos publiques vérifiées rassemblées à partir de sources encyclopédiques, médias d’actualité et accès directs vers les plateformes sociales demandées.'
+        : 'Synthèse établie en direct à partir de photos publiques vérifiées, d’actualités récentes recoupées, de vidéos d’information et des liens officiels vers les plateformes demandées.',
   };
 }
 
@@ -519,7 +595,7 @@ export async function runSocialPlatformsSearch(options: {
   ai: GoogleGenAI;
   query: string;
   platforms: NativeSocialPlatform[];
-  contentType: 'videos' | 'info' | 'all';
+  contentType: SocialContentType;
   skipGoogleSearch?: boolean;
   onGoogleSearchQuotaExceeded?: () => void;
   isTransientOverloadError: (err: unknown) => boolean;
@@ -541,20 +617,21 @@ export async function runSocialPlatformsSearch(options: {
     return runLiveSocialFallback({ query, platforms, contentType, todayIso });
   }
 
-  const videosOnly = contentType === 'videos';
   const platformNames = platforms.map((p) => PLATFORM_LABELS[p]).join(', ');
-  const siteFilter = buildPlatformSiteFilter(platforms, videosOnly);
+  const siteFilter = buildPlatformSiteFilter(platforms, contentType);
 
   const searchPrompt = `Recherche publique sur les plateformes sociales (${platformNames}) pour : "${query}".
 Filtres prioritaires : ${siteFilter}
 ${
-  videosOnly
+  contentType === 'videos'
     ? 'Objectif principal : trouver des vidéos publiques réelles, Reels, TikToks, Facebook Watch/Reels ou Snapchat Spotlight pertinents et fiables sur ce sujet.'
-    : 'Objectif : trouver des vidéos publiques réelles (TikTok, Instagram Reels, Facebook Watch/Reels, Snapchat Spotlight) ET des informations publiques fiables et recoupées sur ce sujet.'
+    : contentType === 'photos'
+    ? 'Objectif principal : trouver des photos publiques réelles, portraits officiels et comptes publics vérifiés de cette personnalité publique sur ces plateformes.'
+    : 'Objectif : trouver des photos et vidéos publiques réelles (TikTok, Instagram, Facebook, Snapchat) ET des informations publiques fiables et recoupées sur ce sujet.'
 }
 Donne une synthèse claire, datée et structurée en précisant :
 1. Les informations fiables et vérifiées (en distinguant les comptes officiels/médias crédibles des simples rumeurs virales).
-2. Les vidéos ou publications publiques pertinentes trouvées par plateforme (titre/sujet, créateur/compte si connu, ce qu'on y voit).
+2. Les photos, vidéos ou publications publiques pertinentes trouvées par plateforme (titre/sujet, créateur/compte si connu).
 3. Toute limite éventuelle si une plateforme ou un compte privé n'est pas indexé publiquement.`;
 
   const systemInstruction = `Tu es le module de recherche sociale et de vérification factuelle de Sora. Date du jour : ${todayIso}.
@@ -680,16 +757,58 @@ Règles strictes :
     })
   );
 
-  // Prioritize videos first when user asked for videos or mixed content
+  // Enrich with verified public figure photos whenever photos are requested or social items lack thumbnails
+  const cleanPersonQuery = extractCleanPublicFigureQuery(query);
+  const existingPhotoCount = socialItems.filter(
+    (s) => s.kind === 'photo' && Boolean(s.thumbnailUrl)
+  ).length;
+  if (
+    contentType === 'photos' ||
+    (contentType === 'all' && existingPhotoCount < 2)
+  ) {
+    const [photoRes, newsForPhotos] = await Promise.all([
+      fetchPublicFigurePhotos(cleanPersonQuery, {
+        limit: contentType === 'photos' ? 6 : 3,
+      }),
+      contentType === 'photos'
+        ? fetchBingNewsRss(cleanPersonQuery, 5)
+        : Promise.resolve(null),
+    ]);
+    const supplemented =
+      photoRes.photos.length < 4 && newsForPhotos?.articles.length
+        ? await fetchPublicFigurePhotos(cleanPersonQuery, {
+            limit: contentType === 'photos' ? 6 : 3,
+            newsArticles: newsForPhotos.articles,
+          })
+        : photoRes;
+
+    for (const p of supplemented.photos) {
+      if (!socialItems.some((s) => s.url === p.url || s.thumbnailUrl === p.thumbnailUrl)) {
+        socialItems.push(p);
+      }
+    }
+  }
+
+  // Prioritize requested media type first
   socialItems.sort((a, b) => {
-    const score = (item: SocialMediaResult) =>
-      (item.kind === 'video' ? 4 : item.kind === 'post' ? 2 : 1) +
-      (item.embedUrl ? 2 : 0) +
-      (item.thumbnailUrl ? 1 : 0);
+    const score = (item: SocialMediaResult) => {
+      if (contentType === 'photos') {
+        return (
+          (item.kind === 'photo' && item.thumbnailUrl ? 6 : 0) +
+          (item.thumbnailUrl ? 2 : 0) +
+          (item.kind === 'profile' ? 1 : 0)
+        );
+      }
+      return (
+        (item.kind === 'video' ? 4 : item.kind === 'photo' ? 3 : item.kind === 'post' ? 2 : 1) +
+        (item.embedUrl ? 2 : 0) +
+        (item.thumbnailUrl ? 1 : 0)
+      );
+    };
     return score(b) - score(a);
   });
 
-  const finalResults = socialItems.slice(0, 8);
+  const finalResults = socialItems.slice(0, 10);
 
   return {
     query,
@@ -703,7 +822,7 @@ Règles strictes :
     searchQueries,
     note:
       finalResults.length === 0
-        ? 'Aucun lien vidéo ou publication publique directe n’a été indexé pour cette requête précise (certains comptes privés ou contenus Snapchat/Instagram nécessitent une connexion). Présente la synthèse vérifiée sans inventer de lien.'
+        ? 'Aucun lien photo, vidéo ou publication publique directe n’a été indexé pour cette requête précise (certains comptes privés ou contenus Snapchat/Instagram nécessitent une connexion). Présente la synthèse vérifiée sans inventer de lien.'
         : undefined,
   };
 }

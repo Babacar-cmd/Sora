@@ -25,18 +25,21 @@ export type SocialPlatform =
   | 'instagram'
   | 'tiktok'
   | 'snapchat'
-  | 'video_web';
+  | 'video_web'
+  | 'photo_web';
 
 export interface SocialMediaResult {
   id: string;
   platform: SocialPlatform;
-  kind: 'video' | 'post' | 'profile';
+  kind: 'video' | 'photo' | 'post' | 'profile';
   title: string;
   url: string;
   embedUrl?: string;
   thumbnailUrl?: string;
   author?: string;
   description?: string;
+  durationSeconds?: number;
+  aspectRatio?: number;
   verifiedSource?: boolean;
 }
 

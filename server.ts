@@ -510,14 +510,14 @@ const searchWebTool: FunctionDeclaration = {
 const searchSocialPlatformsTool: FunctionDeclaration = {
   name: 'search_social_platforms',
   description:
-    'Effectue une recherche publique ciblée sur Facebook, Instagram, TikTok et Snapchat afin de trouver des vidéos publiques (TikTok, Reels, Facebook Watch/Reels, Snapchat Spotlight), des publications et des informations fiables et recoupées.',
+    'Effectue une recherche publique ciblée sur Facebook, Instagram, TikTok, Snapchat et les archives médiatiques publiques afin de trouver des photos vérifiées de personnes publiques, des vidéos publiques (TikTok, Reels, Facebook Watch/Reels, Snapchat Spotlight), des publications et des informations fiables et recoupées.',
   parameters: {
     type: Type.OBJECT,
     properties: {
       query: {
         type: Type.STRING,
         description:
-          'Sujet, mot-clé, événement, créateur ou thème précis à rechercher sur les réseaux sociaux.',
+          'Nom exact de la personnalité publique (ex: "Sadio Mané", "Bassirou Diomaye Faye") ou sujet précis à rechercher, sans ajouter de mots parasites comme "official", "photos" ou le nom de la plateforme.',
       },
       platforms: {
         type: Type.ARRAY,
@@ -528,7 +528,7 @@ const searchSocialPlatformsTool: FunctionDeclaration = {
       contentType: {
         type: Type.STRING,
         description:
-          'Type de résultat souhaité : "videos" (priorité aux vidéos/Reels/TikToks/Spotlight), "info" (informations fiables et actualités) ou "all" (vidéos + infos, par défaut).',
+          'Type de résultat souhaité : "photos" (photos et portraits publics vérifiés d’une personnalité publique), "videos" (priorité aux vidéos/Reels/TikToks/Spotlight), "info" (informations fiables et actualités) ou "all" (photos + vidéos + infos, par défaut).',
       },
     },
     required: ['query'],
@@ -1072,8 +1072,13 @@ Règles :
       typeof args.contentType === 'string'
         ? args.contentType.toLowerCase().trim()
         : 'all';
-    const contentType: 'videos' | 'info' | 'all' =
-      rawContentType === 'videos' || rawContentType === 'video'
+    const contentType: 'videos' | 'photos' | 'info' | 'all' =
+      rawContentType === 'photos' ||
+      rawContentType === 'photo' ||
+      rawContentType === 'images' ||
+      rawContentType === 'image'
+        ? 'photos'
+        : rawContentType === 'videos' || rawContentType === 'video'
         ? 'videos'
         : rawContentType === 'info'
         ? 'info'
@@ -1106,11 +1111,16 @@ Règles :
         context.onSourcesFound?.(combinedSources);
       }
 
+      const photoCount = socialRes.results.filter(
+        (r) => r.kind === 'photo' && Boolean(r.thumbnailUrl)
+      ).length;
+
       return {
         query: socialRes.query,
         platforms: socialRes.platforms,
         answeredAt: socialRes.answeredAt,
         summary: socialRes.summary,
+        photoCount,
         videoAndPostCount: socialRes.results.length,
         results: socialRes.results.map((r) => ({
           platform: r.platform,
@@ -1118,6 +1128,7 @@ Règles :
           title: r.title,
           author: r.author,
           url: r.url,
+          hasPhoto: r.kind === 'photo' && Boolean(r.thumbnailUrl),
           playableInline: Boolean(r.embedUrl),
         })),
         corroboratingSources: socialRes.corroboratingSources,
