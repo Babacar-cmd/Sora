@@ -97,7 +97,9 @@ export function VoiceStage({
   const statusLabel = isConnecting
     ? statusNotice || 'Établissement de la liaison vocale...'
     : isConnected
-    ? isSoraSpeaking
+    ? statusNotice
+      ? statusNotice
+      : isSoraSpeaking
       ? 'Sora vous répond — vous pouvez l’interrompre ou lui demander de raccrocher'
       : micEnabled
       ? 'À l’écoute — parlez naturellement, dites « raccroche » quand vous voulez terminer'

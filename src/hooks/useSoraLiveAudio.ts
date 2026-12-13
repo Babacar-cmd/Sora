@@ -737,6 +737,8 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           reason?: string;
           code?: number;
           graceful?: boolean;
+          active?: boolean;
+          query?: string;
           event?: MemoryMutationEvent;
           finding?: OsintFinding;
           sources?: GroundingSource[];
@@ -767,6 +769,13 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           );
           setConnectionState('connecting');
           connectionStateRef.current = 'connecting';
+        } else if (msg.type === 'searchStatus') {
+          if (msg.active) {
+            const q = typeof msg.query === 'string' && msg.query.trim() ? ` : ${msg.query.trim()}` : '';
+            setStatusNotice(`Recherche web en direct${q}...`);
+          } else {
+            setStatusNotice(null);
+          }
         } else if (msg.type === 'audio' && msg.data) {
           playPcmChunk(msg.data);
         } else if (msg.type === 'inputTranscript' && msg.text) {
@@ -777,6 +786,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           stopPlayback();
           callbacksRef.current.onSoraTranscript('', true);
         } else if (msg.type === 'turnComplete') {
+          setStatusNotice(null);
           callbacksRef.current.onUserTranscript('', true);
           callbacksRef.current.onSoraTranscript('', true);
           if (hangupPendingRef.current && activeSourcesRef.current.size === 0) {

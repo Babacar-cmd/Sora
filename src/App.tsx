@@ -147,6 +147,14 @@ export default function App() {
   const [quickNote, setQuickNote] = useState('');
   const [showScrollDown, setShowScrollDown] = useState(false);
   const [isDraggingMedia, setIsDraggingMedia] = useState(false);
+  const [webSearchEnabled, setWebSearchEnabled] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem('sora-web-search');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
 
   const {
     memoryEnabled,
@@ -205,6 +213,18 @@ export default function App() {
 
   const toggleTheme = useCallback(() => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
+
+  const toggleWebSearch = useCallback(() => {
+    setWebSearchEnabled((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('sora-web-search', String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
   }, []);
 
   useEffect(() => {
@@ -610,6 +630,7 @@ export default function App() {
     const turnFindings: OsintFinding[] = [];
     const turnSharedResources: SharedResource[] = [];
     let turnSources: GroundingSource[] = [];
+    let turnSearchQueries: string[] = [];
 
     try {
       const response = await fetch('/api/chat', {
@@ -620,6 +641,7 @@ export default function App() {
           mode,
           memoryEnabled,
           memories,
+          webSearchEnabled,
         }),
       });
 
@@ -650,6 +672,8 @@ export default function App() {
             type?: string;
             text?: string;
             message?: string;
+            active?: boolean;
+            queries?: string[];
             sources?: GroundingSource[];
             finding?: OsintFinding;
             event?: MemoryMutationEvent;
@@ -665,11 +689,37 @@ export default function App() {
             fullReply += evt.text;
             setMessages((prev) =>
               prev.map((m) =>
-                m.id === soraPlaceholderId ? { ...m, text: fullReply } : m
+                m.id === soraPlaceholderId
+                  ? { ...m, text: fullReply, isSearchingWeb: false }
+                  : m
+              )
+            );
+          } else if (evt.type === 'searchStatus') {
+            if (Array.isArray(evt.queries) && evt.queries.length > 0) {
+              turnSearchQueries = evt.queries;
+            }
+            const isSearching = Boolean(evt.active);
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? {
+                      ...m,
+                      isSearchingWeb: isSearching,
+                      searchQueries:
+                        turnSearchQueries.length > 0 ? turnSearchQueries : m.searchQueries,
+                    }
+                  : m
               )
             );
           } else if (evt.type === 'sources' && Array.isArray(evt.sources)) {
             turnSources = evt.sources;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? { ...m, sources: turnSources }
+                  : m
+              )
+            );
           } else if (evt.type === 'osint' && evt.finding) {
             turnFindings.push(evt.finding);
             setOsintFindings((prev) => [evt.finding!, ...prev]);
@@ -701,6 +751,9 @@ export default function App() {
                 ...m,
                 text: fullReply || 'Je suis là. Tu voulais ajouter quelque chose ?',
                 sources: turnSources.length > 0 ? turnSources : undefined,
+                searchQueries:
+                  turnSearchQueries.length > 0 ? turnSearchQueries : undefined,
+                isSearchingWeb: false,
                 osintFindings: turnFindings.length > 0 ? turnFindings : undefined,
                 sharedResources:
                   turnSharedResources.length > 0 ? turnSharedResources : undefined,
@@ -1462,21 +1515,35 @@ export default function App() {
                                   </Markdown>
                                 ) : (
                                   <div className="flex items-center gap-2.5 py-1 text-sm text-[#71717A] dark:text-[#9CA3AF]">
-                                    <span
-                                      className="inline-flex items-end gap-1 h-4"
-                                      aria-hidden="true"
-                                    >
-                                      <span className="w-1 h-3.5 rounded-full bg-[#0F766E] dark:bg-[#2DD4BF] animate-sora-cadence" />
-                                      <span
-                                        className="w-1 h-3.5 rounded-full bg-[#0F766E] dark:bg-[#2DD4BF] animate-sora-cadence"
-                                        style={{ animationDelay: '150ms' }}
-                                      />
-                                      <span
-                                        className="w-1 h-3.5 rounded-full bg-[#0F766E] dark:bg-[#2DD4BF] animate-sora-cadence"
-                                        style={{ animationDelay: '300ms' }}
-                                      />
-                                    </span>
-                                    <span>Sora rédige sa réponse...</span>
+                                    {msg.isSearchingWeb ? (
+                                      <>
+                                        <Globe className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF] animate-spin shrink-0" />
+                                        <span className="truncate">
+                                          Recherche web en direct
+                                          {msg.searchQueries && msg.searchQueries.length > 0
+                                            ? ` : « ${msg.searchQueries[msg.searchQueries.length - 1]} »`
+                                            : '...'}
+                                        </span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <span
+                                          className="inline-flex items-end gap-1 h-4"
+                                          aria-hidden="true"
+                                        >
+                                          <span className="w-1 h-3.5 rounded-full bg-[#0F766E] dark:bg-[#2DD4BF] animate-sora-cadence" />
+                                          <span
+                                            className="w-1 h-3.5 rounded-full bg-[#0F766E] dark:bg-[#2DD4BF] animate-sora-cadence"
+                                            style={{ animationDelay: '150ms' }}
+                                          />
+                                          <span
+                                            className="w-1 h-3.5 rounded-full bg-[#0F766E] dark:bg-[#2DD4BF] animate-sora-cadence"
+                                            style={{ animationDelay: '300ms' }}
+                                          />
+                                        </span>
+                                        <span>Sora rédige sa réponse...</span>
+                                      </>
+                                    )}
                                   </div>
                                 )}
                               </div>
@@ -1531,31 +1598,46 @@ export default function App() {
                                 </div>
                               )}
 
-                              {/* Clickable Grounding Sources */}
-                              {msg.sources && msg.sources.length > 0 && (
+                              {/* Clickable Grounding Sources & Web Search Queries */}
+                              {((msg.sources && msg.sources.length > 0) ||
+                                (msg.searchQueries && msg.searchQueries.length > 0)) && (
                                 <div className="mt-4 pt-3.5 border-t border-[#EFEFE9] dark:border-[#222A30] space-y-2 text-xs">
-                                  <p className="text-[11px] font-medium text-[#71717A] dark:text-[#9CA3AF]">
-                                    Sources vérifiées :
-                                  </p>
-                                  <div className="flex flex-wrap gap-2">
-                                    {msg.sources
-                                      .filter((s) => isSafeHttpUrl(s.uri))
-                                      .map((src) => (
-                                        <a
-                                          key={src.uri}
-                                          href={src.uri}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FAF9F6] dark:bg-[#1A2025] border border-[#E6E5DF] dark:border-[#262F35] hover:border-[#0F766E]/45 dark:hover:border-[#2DD4BF]/45 hover:bg-[#F3F8F6] dark:hover:bg-[#1E2A2A] text-[#18181B] dark:text-[#E5E7EB] hover:text-[#0F766E] dark:hover:text-[#2DD4BF] transition-colors"
-                                        >
-                                          <Globe className="w-3 h-3 text-[#0F766E] dark:text-[#2DD4BF] shrink-0" />
-                                          <span className="truncate max-w-[230px] font-medium">
-                                            {src.title}
-                                          </span>
-                                          <ExternalLink className="w-3 h-3 text-[#71717A] dark:text-[#9CA3AF] shrink-0" />
-                                        </a>
-                                      ))}
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#0F766E] dark:text-[#2DD4BF]">
+                                      <Globe className="w-3.5 h-3.5 shrink-0" />
+                                      <span>
+                                        {msg.sources && msg.sources.length > 0
+                                          ? 'Recherche web directe · Sources vérifiées'
+                                          : 'Recherche web directe'}
+                                      </span>
+                                    </p>
+                                    {msg.searchQueries && msg.searchQueries.length > 0 && (
+                                      <span className="text-[11px] text-[#71717A] dark:text-[#9CA3AF] truncate max-w-full sm:max-w-[340px]">
+                                        Requête : {msg.searchQueries.slice(0, 2).join(' · ')}
+                                      </span>
+                                    )}
                                   </div>
+                                  {msg.sources && msg.sources.length > 0 && (
+                                    <div className="flex flex-wrap gap-2">
+                                      {msg.sources
+                                        .filter((s) => isSafeHttpUrl(s.uri))
+                                        .map((src) => (
+                                          <a
+                                            key={src.uri}
+                                            href={src.uri}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FAF9F6] dark:bg-[#1A2025] border border-[#E6E5DF] dark:border-[#262F35] hover:border-[#0F766E]/45 dark:hover:border-[#2DD4BF]/45 hover:bg-[#F3F8F6] dark:hover:bg-[#1E2A2A] text-[#18181B] dark:text-[#E5E7EB] hover:text-[#0F766E] dark:hover:text-[#2DD4BF] transition-colors"
+                                          >
+                                            <Globe className="w-3 h-3 text-[#0F766E] dark:text-[#2DD4BF] shrink-0" />
+                                            <span className="truncate max-w-[230px] font-medium">
+                                              {src.title}
+                                            </span>
+                                            <ExternalLink className="w-3 h-3 text-[#71717A] dark:text-[#9CA3AF] shrink-0" />
+                                          </a>
+                                        ))}
+                                    </div>
+                                  )}
                                 </div>
                               )}
 
@@ -1741,6 +1823,26 @@ export default function App() {
                         <Paperclip className="w-5 h-5 sm:w-4 sm:h-4" />
                       </button>
 
+                      <button
+                        type="button"
+                        disabled={isSending}
+                        onClick={toggleWebSearch}
+                        aria-pressed={webSearchEnabled}
+                        title={
+                          webSearchEnabled
+                            ? 'Recherche web directe activée (cliquez pour mettre en pause)'
+                            : 'Recherche web directe en pause (cliquez pour activer)'
+                        }
+                        className={`min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-2 sm:py-2 rounded-xl text-xs font-medium border transition-all shrink-0 cursor-pointer disabled:opacity-40 ${
+                          webSearchEnabled
+                            ? 'bg-[#EEF6F4] dark:bg-[#132927] border-[#0F766E]/30 dark:border-[#2DD4BF]/35 text-[#0F766E] dark:text-[#2DD4BF]'
+                            : 'bg-transparent border-transparent text-[#71717A] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-[#F1F0EA] hover:bg-[#F4F3EE] dark:hover:bg-[#1B2227]'
+                        }`}
+                      >
+                        <Globe className="w-4 h-4 shrink-0" />
+                        <span className="hidden sm:inline">Web</span>
+                      </button>
+
                       <textarea
                         ref={textareaRef}
                         rows={1}
@@ -1753,7 +1855,9 @@ export default function App() {
                             : isUploadingMedia
                             ? 'Envoi du média en cours...'
                             : mode === 'mixed'
-                            ? 'Écris, joins un média ou parle à Sora...'
+                            ? 'Écris, colle un lien ou parle à Sora...'
+                            : webSearchEnabled
+                            ? 'Pose une question, demande une recherche web ou colle un lien...'
                             : 'Écris à Sora, joins un média ou demande une présentation...'
                         }
                         className="flex-1 min-w-0 resize-none px-1.5 sm:px-2 py-2 text-base sm:text-[15px] text-[#18181B] dark:text-[#F1F0EA] placeholder:text-[#71717A] dark:placeholder:text-[#7E8790] bg-transparent focus:outline-none max-h-36 sm:max-h-40 leading-relaxed"

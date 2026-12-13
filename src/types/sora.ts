@@ -91,6 +91,8 @@ export interface ChatMessage {
   timestamp: number;
   mode: CommunicationMode;
   sources?: GroundingSource[];
+  searchQueries?: string[];
+  isSearchingWeb?: boolean;
   osintFindings?: OsintFinding[];
   attachments?: ChatAttachment[];
   sharedResources?: SharedResource[];

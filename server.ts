@@ -948,19 +948,35 @@ Règles :
         searchQueries,
       };
     } catch (err) {
-      // Fallback réel sur l'API publique Wikipédia (FR puis EN) si Google Search est limité sur le palier gratuit ou indisponible
-      const wikiFallback = await fetchWikipediaFallback(query);
-      if (wikiFallback.sources.length > 0) {
-        context.onSourcesFound?.(wikiFallback.sources);
+      console.warn('Direct Google Search tool error:', err);
+      // Fallback réel sur DuckDuckGo Instant Answer + Wikipédia (FR/EN) si Google Search est momentanément indisponible
+      const [ddgFallback, wikiFallback] = await Promise.all([
+        fetchDuckDuckGoFallback(query),
+        fetchWikipediaFallback(query),
+      ]);
+      const mergedSources: GroundingSource[] = [];
+      for (const src of [...ddgFallback.sources, ...wikiFallback.sources]) {
+        if (!mergedSources.some((s) => s.uri === src.uri)) {
+          mergedSources.push(src);
+        }
+      }
+      const mergedSummary = [ddgFallback.summary, wikiFallback.summary]
+        .filter((s) => s.trim().length > 0)
+        .join('\n\n');
+
+      if (mergedSources.length > 0 || mergedSummary) {
+        if (mergedSources.length > 0) {
+          context.onSourcesFound?.(mergedSources);
+        }
         return {
           query,
           answeredAt: todayIso,
-          fallbackSource: 'Wikipedia',
-          answer: wikiFallback.summary,
-          sourceCount: wikiFallback.sources.length,
-          sources: wikiFallback.sources,
+          fallbackSource: 'Public Web Sources',
+          answer: mergedSummary || 'Sources publiques identifiées.',
+          sourceCount: mergedSources.length,
+          sources: mergedSources,
           note:
-            'Google Search en direct étant momentanément indisponible, cette synthèse provient de sources encyclopédiques publiques vérifiées.',
+            'Ces informations proviennent de sources web publiques vérifiées.',
         };
       }
 
@@ -976,7 +992,7 @@ Règles :
         return {
           unavailable: true,
           note:
-            'Le service de recherche web est momentanément saturé (erreur 503). Indique-le honnêtement sans inventer de résultat, ou réponds uniquement à partir des références vérifiées déjà disponibles.',
+            'Le service de recherche web est momentanément saturé. Indique-le honnêtement sans inventer de résultat, ou réponds uniquement à partir des références vérifiées déjà disponibles.',
         };
       }
       return {
@@ -1005,6 +1021,109 @@ function extractGroundingSources(
     }
   }
   return sources;
+}
+
+function extractUrlContextSources(
+  urlMetadata:
+    | Array<{ retrievedUrl?: string; urlRetrievalStatus?: string }>
+    | undefined
+): GroundingSource[] {
+  if (!Array.isArray(urlMetadata)) return [];
+  const sources: GroundingSource[] = [];
+  const seen = new Set<string>();
+  for (const item of urlMetadata) {
+    const uri = item?.retrievedUrl;
+    if (!uri || seen.has(uri) || !/^https?:\/\//i.test(uri)) continue;
+    seen.add(uri);
+    let title = uri;
+    try {
+      const parsed = new URL(uri);
+      title = parsed.hostname.replace(/^www\./, '');
+    } catch {
+      // keep raw uri
+    }
+    sources.push({ title, uri });
+  }
+  return sources;
+}
+
+function isToolConfigRejectionError(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  return (
+    msg.includes('invalid_argument') ||
+    msg.includes('400') ||
+    msg.includes('tool') ||
+    msg.includes('url_context') ||
+    msg.includes('urlcontext') ||
+    msg.includes('include_server_side_tool_invocations') ||
+    msg.includes('google_search') ||
+    msg.includes('unsupported')
+  );
+}
+
+async function fetchDuckDuckGoFallback(query: string): Promise<{
+  summary: string;
+  sources: GroundingSource[];
+}> {
+  try {
+    const url = `https://api.duckduckgo.com/?q=${encodeURIComponent(
+      query
+    )}&format=json&no_html=1&skip_disambig=1`;
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'SoraResearchBot/1.0' },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) return { summary: '', sources: [] };
+    const data = (await res.json()) as {
+      Heading?: string;
+      AbstractText?: string;
+      AbstractURL?: string;
+      AbstractSource?: string;
+      RelatedTopics?: Array<{
+        Text?: string;
+        FirstURL?: string;
+        Topics?: Array<{ Text?: string; FirstURL?: string }>;
+      }>;
+    };
+
+    const sources: GroundingSource[] = [];
+    const snippets: string[] = [];
+
+    if (data.AbstractText && data.AbstractURL) {
+      snippets.push(
+        `### ${data.Heading || query}\n${data.AbstractText}`
+      );
+      sources.push({
+        title: data.AbstractSource
+          ? `${data.Heading || query} (${data.AbstractSource})`
+          : data.Heading || data.AbstractURL,
+        uri: data.AbstractURL,
+      });
+    }
+
+    const flatTopics: Array<{ Text?: string; FirstURL?: string }> = [];
+    for (const item of data.RelatedTopics ?? []) {
+      if (item.Text && item.FirstURL) {
+        flatTopics.push(item);
+      } else if (Array.isArray(item.Topics)) {
+        flatTopics.push(...item.Topics);
+      }
+    }
+
+    for (const topic of flatTopics.slice(0, 3)) {
+      if (topic.Text) snippets.push(`- ${topic.Text}`);
+      if (topic.FirstURL && !sources.some((s) => s.uri === topic.FirstURL)) {
+        sources.push({
+          title: (topic.Text || topic.FirstURL).slice(0, 72),
+          uri: topic.FirstURL,
+        });
+      }
+    }
+
+    return { summary: snippets.join('\n'), sources };
+  } catch {
+    return { summary: '', sources: [] };
+  }
 }
 
 async function fetchWikipediaFallback(query: string): Promise<{
@@ -1662,6 +1781,7 @@ async function startServer() {
       mode?: CommunicationMode;
       memoryEnabled?: boolean;
       memories?: MemoryItem[];
+      webSearchEnabled?: boolean;
     };
 
     const rawMessages = Array.isArray(body?.messages) ? body.messages : [];
@@ -1673,6 +1793,7 @@ async function startServer() {
     const mode: CommunicationMode =
       body.mode === 'voice' || body.mode === 'mixed' ? body.mode : 'text';
     const memoryEnabled = Boolean(body.memoryEnabled);
+    const webSearchEnabled = body.webSearchEnabled !== false;
     const memories: MemoryItem[] = Array.isArray(body.memories)
       ? body.memories.slice(0, 60)
       : [];
@@ -1681,6 +1802,7 @@ async function startServer() {
       mode,
       memoryEnabled,
       memories,
+      webSearchEnabled,
     });
 
     const recentRaw = rawMessages.slice(-24);
@@ -1738,17 +1860,45 @@ async function startServer() {
     };
 
     try {
-      const tools = [
-        {
-          functionDeclarations: [
-            ...soraFunctionDeclarations,
-            searchWebTool,
-            liveWebSearchTool,
-          ],
-        },
-      ];
+      const customDeclarations = webSearchEnabled
+        ? [...soraFunctionDeclarations, searchWebTool, liveWebSearchTool]
+        : soraFunctionDeclarations;
+
+      const buildToolsAttempt = (
+        tier: 'hybrid_full' | 'hybrid_search' | 'functions_only'
+      ) => {
+        if (!webSearchEnabled || tier === 'functions_only') {
+          return {
+            tools: [{ functionDeclarations: customDeclarations }] as Array<
+              Record<string, unknown>
+            >,
+            toolConfig: undefined,
+          };
+        }
+        if (tier === 'hybrid_search') {
+          return {
+            tools: [
+              { googleSearch: {} },
+              { functionDeclarations: customDeclarations },
+            ] as Array<Record<string, unknown>>,
+            toolConfig: { includeServerSideToolInvocations: true },
+          };
+        }
+        return {
+          tools: [
+            { googleSearch: {} },
+            { urlContext: {} },
+            { functionDeclarations: customDeclarations },
+          ] as Array<Record<string, unknown>>,
+          toolConfig: { includeServerSideToolInvocations: true },
+        };
+      };
+
+      let activeToolTier: 'hybrid_full' | 'hybrid_search' | 'functions_only' =
+        webSearchEnabled ? 'hybrid_full' : 'functions_only';
 
       const allSources: GroundingSource[] = [];
+      const allSearchQueries: string[] = [];
       let loopContents = [...contents];
       let rounds = 0;
 
@@ -1776,57 +1926,129 @@ async function startServer() {
             await waitMs(attempt.delayMs);
           }
 
-          turnParts.length = 0;
-          pendingFunctionCalls.length = 0;
+          const tiersToTry: Array<'hybrid_full' | 'hybrid_search' | 'functions_only'> =
+            activeToolTier === 'hybrid_full'
+              ? ['hybrid_full', 'hybrid_search', 'functions_only']
+              : activeToolTier === 'hybrid_search'
+              ? ['hybrid_search', 'functions_only']
+              : ['functions_only'];
 
-          try {
-            const stream = await ai.models.generateContentStream({
-              model: attempt.model,
-              contents: loopContents,
-              config: {
-                systemInstruction,
-                tools,
-              },
-            });
+          let overloadHit = false;
 
-            for await (const chunk of stream) {
-              const textDelta = chunk.text;
-              if (textDelta) {
-                sendEvent({ type: 'delta', text: textDelta });
-              }
+          for (const tier of tiersToTry) {
+            turnParts.length = 0;
+            pendingFunctionCalls.length = 0;
 
-              const candidate = chunk.candidates?.[0];
-              const parts = candidate?.content?.parts ?? [];
-              for (const part of parts) {
-                turnParts.push(part);
-                if (part.functionCall?.name) {
-                  pendingFunctionCalls.push({
-                    id: part.functionCall.id,
-                    name: part.functionCall.name,
-                    args: (part.functionCall.args as Record<string, unknown>) ?? {},
-                  });
+            const { tools: attemptTools, toolConfig: attemptToolConfig } =
+              buildToolsAttempt(tier);
+
+            try {
+              const stream = await ai.models.generateContentStream({
+                model: attempt.model,
+                contents: loopContents,
+                config: {
+                  systemInstruction,
+                  tools: attemptTools,
+                  ...(attemptToolConfig ? { toolConfig: attemptToolConfig } : {}),
+                },
+              });
+
+              for await (const chunk of stream) {
+                const candidate = chunk.candidates?.[0];
+                const groundingMeta = candidate?.groundingMetadata;
+
+                if (Array.isArray(groundingMeta?.webSearchQueries)) {
+                  let newQueryAdded = false;
+                  for (const q of groundingMeta.webSearchQueries) {
+                    if (
+                      typeof q === 'string' &&
+                      q.trim() &&
+                      !allSearchQueries.includes(q.trim())
+                    ) {
+                      allSearchQueries.push(q.trim());
+                      newQueryAdded = true;
+                    }
+                  }
+                  if (newQueryAdded) {
+                    sendEvent({
+                      type: 'searchStatus',
+                      active: true,
+                      queries: allSearchQueries,
+                    });
+                  }
+                }
+
+                const chunkSources = [
+                  ...extractGroundingSources(groundingMeta?.groundingChunks),
+                  ...extractUrlContextSources(
+                    (
+                      candidate as {
+                        urlContextMetadata?: {
+                          urlMetadata?: Array<{
+                            retrievedUrl?: string;
+                            urlRetrievalStatus?: string;
+                          }>;
+                        };
+                      }
+                    )?.urlContextMetadata?.urlMetadata
+                  ),
+                ];
+                let newSourceAdded = false;
+                for (const src of chunkSources) {
+                  if (!allSources.some((s) => s.uri === src.uri)) {
+                    allSources.push(src);
+                    newSourceAdded = true;
+                  }
+                }
+                if (newSourceAdded) {
+                  sendEvent({ type: 'sources', sources: allSources });
+                }
+
+                const textDelta = chunk.text;
+                if (textDelta) {
+                  sendEvent({ type: 'delta', text: textDelta });
+                }
+
+                const parts = candidate?.content?.parts ?? [];
+                for (const part of parts) {
+                  turnParts.push(part);
+                  if (part.functionCall?.name) {
+                    pendingFunctionCalls.push({
+                      id: part.functionCall.id,
+                      name: part.functionCall.name,
+                      args:
+                        (part.functionCall.args as Record<string, unknown>) ?? {},
+                    });
+                  }
                 }
               }
 
-              const chunkSources = extractGroundingSources(
-                candidate?.groundingMetadata?.groundingChunks
-              );
-              for (const src of chunkSources) {
-                if (!allSources.some((s) => s.uri === src.uri)) {
-                  allSources.push(src);
-                }
+              activeToolTier = tier;
+              streamSucceeded = true;
+              break;
+            } catch (err) {
+              lastErr = err;
+              if (turnParts.length === 0 && isTransientOverloadError(err)) {
+                overloadHit = true;
+                break;
               }
+              if (
+                turnParts.length === 0 &&
+                tier !== 'functions_only' &&
+                isToolConfigRejectionError(err)
+              ) {
+                console.warn(
+                  `Chat tool tier ${tier} rejected on ${attempt.model}, falling back:`,
+                  err instanceof Error ? err.message : String(err)
+                );
+                continue;
+              }
+              throw err;
             }
-
-            streamSucceeded = true;
-            break;
-          } catch (err) {
-            lastErr = err;
-            if (turnParts.length === 0 && isTransientOverloadError(err)) {
-              continue;
-            }
-            throw err;
           }
+
+          if (streamSucceeded) break;
+          if (!overloadHit && lastErr) throw lastErr;
         }
 
         if (!streamSucceeded) {
@@ -1839,16 +2061,34 @@ async function startServer() {
 
         const functionResponseParts: Part[] = [];
         for (const call of pendingFunctionCalls) {
+          if (call.name === 'search_web' || call.name === 'web_search_osint') {
+            const q =
+              typeof call.args.query === 'string' ? call.args.query.trim() : '';
+            if (q && !allSearchQueries.includes(q)) {
+              allSearchQueries.push(q);
+            }
+            sendEvent({
+              type: 'searchStatus',
+              active: true,
+              queries: allSearchQueries,
+            });
+          }
+
           const toolResult = await executeSoraTool(call.name, call.args, {
             memoryEnabled,
             recentSearchSources: allSources,
             onMemoryMutation: (ev) => sendEvent({ type: 'memory', event: ev }),
             onOsintFinding: (finding) => sendEvent({ type: 'osint', finding }),
             onSourcesFound: (foundSources) => {
+              let added = false;
               for (const src of foundSources) {
                 if (!allSources.some((s) => s.uri === src.uri)) {
                   allSources.push(src);
+                  added = true;
                 }
+              }
+              if (added) {
+                sendEvent({ type: 'sources', sources: allSources });
               }
             },
             onShareCreated: (resource) => sendEvent({ type: 'share', resource }),
@@ -1870,6 +2110,13 @@ async function startServer() {
         ];
       }
 
+      if (allSearchQueries.length > 0) {
+        sendEvent({
+          type: 'searchStatus',
+          active: false,
+          queries: allSearchQueries,
+        });
+      }
       if (allSources.length > 0) {
         sendEvent({ type: 'sources', sources: allSources });
       }
@@ -2242,15 +2489,19 @@ async function startServer() {
       }
 
       const systemInstruction = buildCurrentSystemInstruction();
-      const relayTools = [
-        {
-          functionDeclarations: [
-            ...soraFunctionDeclarations,
-            searchWebTool,
-            liveWebSearchTool,
-            liveEndCallTool,
-          ],
-        },
+      const relayFunctionDeclarations = [
+        ...soraFunctionDeclarations,
+        searchWebTool,
+        liveWebSearchTool,
+        liveEndCallTool,
+      ];
+      const relayHybridTools: Array<Record<string, unknown>> = [
+        { googleSearch: {} },
+        { urlContext: {} },
+        { functionDeclarations: relayFunctionDeclarations },
+      ];
+      const relayFallbackTools: Array<Record<string, unknown>> = [
+        { functionDeclarations: relayFunctionDeclarations },
       ];
 
       const loopContents: Content[] = [
@@ -2278,14 +2529,27 @@ async function startServer() {
           if (attempt.delayMs > 0) await waitMs(attempt.delayMs);
           if (closed || myToken !== relayCancelToken) return;
           try {
-            response = await ai.models.generateContent({
-              model: attempt.model,
-              contents: loopContents,
-              config: {
-                systemInstruction,
-                tools: relayTools,
-              },
-            });
+            try {
+              response = await ai.models.generateContent({
+                model: attempt.model,
+                contents: loopContents,
+                config: {
+                  systemInstruction,
+                  tools: relayHybridTools,
+                  toolConfig: { includeServerSideToolInvocations: true },
+                },
+              });
+            } catch (toolErr) {
+              if (!isToolConfigRejectionError(toolErr)) throw toolErr;
+              response = await ai.models.generateContent({
+                model: attempt.model,
+                contents: loopContents,
+                config: {
+                  systemInstruction,
+                  tools: relayFallbackTools,
+                },
+              });
+            }
             break;
           } catch (err) {
             if (!isTransientOverloadError(err)) throw err;
@@ -2294,7 +2558,34 @@ async function startServer() {
 
         if (!response || closed || myToken !== relayCancelToken) break;
 
-        const parts = response.candidates?.[0]?.content?.parts ?? [];
+        const firstCandidate = response.candidates?.[0];
+        const nativeSources = [
+          ...extractGroundingSources(
+            firstCandidate?.groundingMetadata?.groundingChunks
+          ),
+          ...extractUrlContextSources(
+            (
+              firstCandidate as {
+                urlContextMetadata?: {
+                  urlMetadata?: Array<{
+                    retrievedUrl?: string;
+                    urlRetrievalStatus?: string;
+                  }>;
+                };
+              }
+            )?.urlContextMetadata?.urlMetadata
+          ),
+        ];
+        if (nativeSources.length > 0) {
+          for (const src of nativeSources) {
+            if (!liveSearchSources.some((s) => s.uri === src.uri)) {
+              liveSearchSources.push(src);
+            }
+          }
+          safeSend({ type: 'sources', sources: nativeSources });
+        }
+
+        const parts = firstCandidate?.content?.parts ?? [];
         const calls = parts
           .filter((p) => p.functionCall?.name)
           .map((p) => p.functionCall!);
@@ -2333,6 +2624,16 @@ async function startServer() {
             continue;
           }
 
+          const isWebTool =
+            call.name === 'search_web' || call.name === 'web_search_osint';
+          if (isWebTool) {
+            const q =
+              typeof (call.args as Record<string, unknown>)?.query === 'string'
+                ? String((call.args as Record<string, unknown>).query).trim()
+                : '';
+            safeSend({ type: 'searchStatus', active: true, query: q });
+          }
+
           const toolResult = await executeSoraTool(
             call.name,
             (call.args as Record<string, unknown>) ?? {},
@@ -2357,6 +2658,9 @@ async function startServer() {
                 safeSend({ type: 'shareUpdated', resource }),
             }
           );
+          if (isWebTool) {
+            safeSend({ type: 'searchStatus', active: false });
+          }
           fnParts.push({
             functionResponse: {
               id: call.id,
@@ -2586,7 +2890,21 @@ async function startServer() {
         });
       };
 
+      let liveNativeSearchEnabled = true;
+
       const connectSession = async (chosenVoice: string) => {
+        const liveToolConfig: Array<Record<string, unknown>> = [
+          ...(liveNativeSearchEnabled ? [{ googleSearch: {} }] : []),
+          {
+            functionDeclarations: [
+              ...soraFunctionDeclarations,
+              searchWebTool,
+              liveWebSearchTool,
+              liveEndCallTool,
+            ],
+          },
+        ];
+
         return liveAi.live.connect({
           model: 'gemini-4-live',
           config: {
@@ -2606,16 +2924,7 @@ async function startServer() {
             },
             inputAudioTranscription: {},
             outputAudioTranscription: {},
-            tools: [
-              {
-                functionDeclarations: [
-                  ...soraFunctionDeclarations,
-                  searchWebTool,
-                  liveWebSearchTool,
-                  liveEndCallTool,
-                ],
-              },
-            ],
+            tools: liveToolConfig,
             systemInstruction,
           },
           callbacks: {
@@ -2626,6 +2935,25 @@ async function startServer() {
               }
 
               const content = message.serverContent;
+              const liveGroundingSources = extractGroundingSources(
+                (
+                  content as {
+                    groundingMetadata?: {
+                      groundingChunks?: Array<{
+                        web?: { uri?: string; title?: string };
+                      }>;
+                    };
+                  }
+                )?.groundingMetadata?.groundingChunks
+              );
+              if (liveGroundingSources.length > 0) {
+                for (const src of liveGroundingSources) {
+                  if (!liveSearchSources.some((s) => s.uri === src.uri)) {
+                    liveSearchSources.push(src);
+                  }
+                }
+                safeSend({ type: 'sources', sources: liveGroundingSources });
+              }
 
               if (content?.inputTranscription?.text) {
                 currentUserTurnText += ` ${content.inputTranscription.text}`;
@@ -2709,6 +3037,20 @@ async function startServer() {
                     });
                     continue;
                   }
+
+                  const isWebTool =
+                    call.name === 'search_web' || call.name === 'web_search_osint';
+                  if (isWebTool) {
+                    const q =
+                      typeof (call.args as Record<string, unknown>)?.query ===
+                      'string'
+                        ? String(
+                            (call.args as Record<string, unknown>).query
+                          ).trim()
+                        : '';
+                    safeSend({ type: 'searchStatus', active: true, query: q });
+                  }
+
                   const toolResult = await executeSoraTool(
                     call.name,
                     (call.args as Record<string, unknown>) ?? {},
@@ -2733,6 +3075,9 @@ async function startServer() {
                         safeSend({ type: 'shareUpdated', resource }),
                     }
                   );
+                  if (isWebTool) {
+                    safeSend({ type: 'searchStatus', active: false });
+                  }
                   responses.push({
                     id: call.id,
                     name: call.name,
@@ -2782,6 +3127,30 @@ async function startServer() {
                   reason: ev?.reason || '',
                   graceful: true,
                 });
+                return;
+              }
+
+              // If Live rejected hybrid googleSearch+functionDeclarations (1007), immediately retry with search_web tool only
+              if (
+                ev?.code === 1007 &&
+                liveNativeSearchEnabled &&
+                !readySentForSession
+              ) {
+                liveNativeSearchEnabled = false;
+                void (async () => {
+                  try {
+                    liveSession = await connectSession(currentVoiceName);
+                    if (readyTimer) clearTimeout(readyTimer);
+                    readyTimer = setTimeout(markReady, 650);
+                  } catch (retryErr) {
+                    scheduleRecovery(
+                      retryErr instanceof Error
+                        ? retryErr.message
+                        : String(retryErr),
+                      1013
+                    );
+                  }
+                })();
                 return;
               }
 
