@@ -20,6 +20,21 @@ export interface GroundingSource {
   uri: string;
 }
 
+export type SocialPlatform = 'facebook' | 'instagram' | 'tiktok' | 'snapchat';
+
+export interface SocialMediaResult {
+  id: string;
+  platform: SocialPlatform;
+  kind: 'video' | 'post' | 'profile';
+  title: string;
+  url: string;
+  embedUrl?: string;
+  thumbnailUrl?: string;
+  author?: string;
+  description?: string;
+  verifiedSource?: boolean;
+}
+
 export interface OsintFinding {
   id: string;
   target: string;
@@ -93,6 +108,7 @@ export interface ChatMessage {
   sources?: GroundingSource[];
   searchQueries?: string[];
   isSearchingWeb?: boolean;
+  socialResults?: SocialMediaResult[];
   osintFindings?: OsintFinding[];
   attachments?: ChatAttachment[];
   sharedResources?: SharedResource[];

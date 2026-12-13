@@ -37,6 +37,7 @@ import { BABACAR_AVATAR_SRC, BabacarAvatar } from './components/BabacarAvatar';
 import { MemoryPanel } from './components/MemoryPanel';
 import { OsintPanel } from './components/OsintPanel';
 import { SharedResourceCard, SharesPanel } from './components/SharesPanel';
+import { SocialResultsGrid } from './components/SocialResultsGrid';
 import { SoraAvatar } from './components/SoraAvatar';
 import { VoiceStage } from './components/VoiceStage';
 import { useSoraLiveAudio } from './hooks/useSoraLiveAudio';
@@ -56,6 +57,7 @@ import {
   type MemoryMutationEvent,
   type OsintFinding,
   type SharedResource,
+  type SocialMediaResult,
   type VoiceOption,
 } from './types/sora';
 
@@ -178,6 +180,7 @@ export default function App() {
   const liveUserMsgIdRef = useRef<string | null>(null);
   const liveSoraMsgIdRef = useRef<string | null>(null);
   const pendingLiveSourcesRef = useRef<GroundingSource[]>([]);
+  const pendingLiveSocialResultsRef = useRef<SocialMediaResult[]>([]);
   const pendingLiveSharesRef = useRef<SharedResource[]>([]);
   const modeRef = useRef(mode);
 
@@ -314,6 +317,11 @@ export default function App() {
               ? [...pendingLiveSourcesRef.current]
               : undefined;
           pendingLiveSourcesRef.current = [];
+          const pendingSocial =
+            pendingLiveSocialResultsRef.current.length > 0
+              ? [...pendingLiveSocialResultsRef.current]
+              : undefined;
+          pendingLiveSocialResultsRef.current = [];
           const pendingShares =
             pendingLiveSharesRef.current.length > 0
               ? [...pendingLiveSharesRef.current]
@@ -329,6 +337,7 @@ export default function App() {
               mode: modeRef.current,
               isTranscript: true,
               sources: pendingSources,
+              socialResults: pendingSocial,
               sharedResources: pendingShares,
             },
           ];
@@ -365,6 +374,34 @@ export default function App() {
       }
     }
   }, []);
+
+  const handleLiveSocialResults = useCallback(
+    (incomingResults: SocialMediaResult[]) => {
+      if (!incomingResults.length) return;
+      const currentId = liveSoraMsgIdRef.current;
+      if (currentId) {
+        setMessages((prev) =>
+          prev.map((m) => {
+            if (m.id !== currentId) return m;
+            const merged = [...(m.socialResults ?? [])];
+            for (const item of incomingResults) {
+              if (!merged.some((existing) => existing.url === item.url)) {
+                merged.push(item);
+              }
+            }
+            return { ...m, socialResults: merged };
+          })
+        );
+        return;
+      }
+      for (const item of incomingResults) {
+        if (!pendingLiveSocialResultsRef.current.some((s) => s.url === item.url)) {
+          pendingLiveSocialResultsRef.current.push(item);
+        }
+      }
+    },
+    []
+  );
 
   const handleOsintFinding = useCallback((finding: OsintFinding) => {
     setOsintFindings((prev) => [finding, ...prev]);
@@ -452,6 +489,7 @@ export default function App() {
     onMemoryMutation: (ev: MemoryMutationEvent) => applyMemoryMutation(ev),
     onOsintFinding: handleOsintFinding,
     onSources: handleLiveSources,
+    onSocialResults: handleLiveSocialResults,
     onShareCreated: handleLiveShareCreated,
     onShareUpdated: upsertShare,
   });
@@ -630,6 +668,7 @@ export default function App() {
     const turnFindings: OsintFinding[] = [];
     const turnSharedResources: SharedResource[] = [];
     let turnSources: GroundingSource[] = [];
+    let turnSocialResults: SocialMediaResult[] = [];
     let turnSearchQueries: string[] = [];
 
     try {
@@ -675,6 +714,7 @@ export default function App() {
             active?: boolean;
             queries?: string[];
             sources?: GroundingSource[];
+            results?: SocialMediaResult[];
             finding?: OsintFinding;
             event?: MemoryMutationEvent;
             resource?: SharedResource;
@@ -720,6 +760,15 @@ export default function App() {
                   : m
               )
             );
+          } else if (evt.type === 'socialResults' && Array.isArray(evt.results)) {
+            turnSocialResults = evt.results;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? { ...m, socialResults: turnSocialResults }
+                  : m
+              )
+            );
           } else if (evt.type === 'osint' && evt.finding) {
             turnFindings.push(evt.finding);
             setOsintFindings((prev) => [evt.finding!, ...prev]);
@@ -751,6 +800,8 @@ export default function App() {
                 ...m,
                 text: fullReply || 'Je suis là. Tu voulais ajouter quelque chose ?',
                 sources: turnSources.length > 0 ? turnSources : undefined,
+                socialResults:
+                  turnSocialResults.length > 0 ? turnSocialResults : undefined,
                 searchQueries:
                   turnSearchQueries.length > 0 ? turnSearchQueries : undefined,
                 isSearchingWeb: false,
@@ -782,6 +833,7 @@ export default function App() {
     liveUserMsgIdRef.current = null;
     liveSoraMsgIdRef.current = null;
     pendingLiveSourcesRef.current = [];
+    pendingLiveSocialResultsRef.current = [];
     pendingLiveSharesRef.current = [];
     setMessages([]);
     setPendingAttachments([]);
@@ -1596,6 +1648,11 @@ export default function App() {
                                     />
                                   ))}
                                 </div>
+                              )}
+
+                              {/* Verified Social Media Videos & Public Posts (TikTok, Instagram, Facebook, Snapchat) */}
+                              {msg.socialResults && msg.socialResults.length > 0 && (
+                                <SocialResultsGrid results={msg.socialResults} />
                               )}
 
                               {/* Clickable Grounding Sources & Web Search Queries */}

@@ -41,6 +41,10 @@ import {
   lookupRdap,
 } from './server/osintTools.ts';
 import {
+  normalizePlatforms,
+  runSocialPlatformsSearch,
+} from './server/socialSearch.ts';
+import {
   CURATED_FEMALE_VOICES,
   type ChatAttachment,
   type ChatMessage,
@@ -54,6 +58,7 @@ import {
   type PresentationSlide,
   type ResearchLinkItem,
   type SharedResource,
+  type SocialMediaResult,
 } from './src/types/sora.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -486,6 +491,34 @@ const searchWebTool: FunctionDeclaration = {
   },
 };
 
+const searchSocialPlatformsTool: FunctionDeclaration = {
+  name: 'search_social_platforms',
+  description:
+    'Effectue une recherche publique ciblée sur Facebook, Instagram, TikTok et Snapchat afin de trouver des vidéos publiques (TikTok, Reels, Facebook Watch/Reels, Snapchat Spotlight), des publications et des informations fiables et recoupées.',
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      query: {
+        type: Type.STRING,
+        description:
+          'Sujet, mot-clé, événement, créateur ou thème précis à rechercher sur les réseaux sociaux.',
+      },
+      platforms: {
+        type: Type.ARRAY,
+        items: { type: Type.STRING },
+        description:
+          'Liste optionnelle des plateformes à interroger parmi : "facebook", "instagram", "tiktok", "snapchat". Si omis, recherche sur les quatre plateformes.',
+      },
+      contentType: {
+        type: Type.STRING,
+        description:
+          'Type de résultat souhaité : "videos" (priorité aux vidéos/Reels/TikToks/Spotlight), "info" (informations fiables et actualités) ou "all" (vidéos + infos, par défaut).',
+      },
+    },
+    required: ['query'],
+  },
+};
+
 const liveWebSearchTool: FunctionDeclaration = {
   name: 'web_search_osint',
   description:
@@ -533,6 +566,7 @@ async function executeSoraTool(
     onMemoryMutation: (ev: MemoryMutationEvent) => void;
     onOsintFinding: (finding: OsintFinding) => void;
     onSourcesFound?: (sources: GroundingSource[]) => void;
+    onSocialResultsFound?: (results: SocialMediaResult[]) => void;
     onShareCreated?: (resource: SharedResource) => void;
     onShareUpdated?: (resource: SharedResource) => void;
   }
@@ -997,6 +1031,76 @@ Règles :
       }
       return {
         error: rawMsg || 'Erreur de recherche web.',
+      };
+    }
+  }
+
+  if (name === 'search_social_platforms') {
+    const query = typeof args.query === 'string' ? args.query.trim() : '';
+    if (!query) {
+      return { error: 'Requête de recherche sociale vide.' };
+    }
+    const platforms = normalizePlatforms(args.platforms);
+    const rawContentType =
+      typeof args.contentType === 'string'
+        ? args.contentType.toLowerCase().trim()
+        : 'all';
+    const contentType: 'videos' | 'info' | 'all' =
+      rawContentType === 'videos' || rawContentType === 'video'
+        ? 'videos'
+        : rawContentType === 'info'
+        ? 'info'
+        : 'all';
+
+    try {
+      const socialRes = await runSocialPlatformsSearch({
+        ai,
+        query,
+        platforms,
+        contentType,
+        isTransientOverloadError,
+        waitMs,
+      });
+
+      if (socialRes.results.length > 0) {
+        context.onSocialResultsFound?.(socialRes.results);
+      }
+
+      const combinedSources: GroundingSource[] = [
+        ...socialRes.results.map((r) => ({
+          title: `${r.platform.toUpperCase()} — ${r.title}`,
+          uri: r.url,
+        })),
+        ...socialRes.corroboratingSources,
+      ];
+      if (combinedSources.length > 0) {
+        context.onSourcesFound?.(combinedSources);
+      }
+
+      return {
+        query: socialRes.query,
+        platforms: socialRes.platforms,
+        answeredAt: socialRes.answeredAt,
+        summary: socialRes.summary,
+        videoAndPostCount: socialRes.results.length,
+        results: socialRes.results.map((r) => ({
+          platform: r.platform,
+          kind: r.kind,
+          title: r.title,
+          author: r.author,
+          url: r.url,
+          playableInline: Boolean(r.embedUrl),
+        })),
+        corroboratingSources: socialRes.corroboratingSources,
+        searchQueries: socialRes.searchQueries,
+        note: socialRes.note,
+      };
+    } catch (err) {
+      console.warn('Social platforms search error:', err);
+      return {
+        unavailable: true,
+        note:
+          'La recherche directe sur les plateformes sociales est momentanément indisponible. Indique-le honnêtement sans inventer de lien ni de vidéo.',
       };
     }
   }
@@ -1861,7 +1965,12 @@ async function startServer() {
 
     try {
       const customDeclarations = webSearchEnabled
-        ? [...soraFunctionDeclarations, searchWebTool, liveWebSearchTool]
+        ? [
+            ...soraFunctionDeclarations,
+            searchWebTool,
+            searchSocialPlatformsTool,
+            liveWebSearchTool,
+          ]
         : soraFunctionDeclarations;
 
       const buildToolsAttempt = (
@@ -1898,6 +2007,7 @@ async function startServer() {
         webSearchEnabled ? 'hybrid_full' : 'functions_only';
 
       const allSources: GroundingSource[] = [];
+      const allSocialResults: SocialMediaResult[] = [];
       const allSearchQueries: string[] = [];
       let loopContents = [...contents];
       let rounds = 0;
@@ -2061,11 +2171,19 @@ async function startServer() {
 
         const functionResponseParts: Part[] = [];
         for (const call of pendingFunctionCalls) {
-          if (call.name === 'search_web' || call.name === 'web_search_osint') {
+          if (
+            call.name === 'search_web' ||
+            call.name === 'web_search_osint' ||
+            call.name === 'search_social_platforms'
+          ) {
             const q =
               typeof call.args.query === 'string' ? call.args.query.trim() : '';
-            if (q && !allSearchQueries.includes(q)) {
-              allSearchQueries.push(q);
+            const label =
+              call.name === 'search_social_platforms' && q
+                ? `Réseaux sociaux : ${q}`
+                : q;
+            if (label && !allSearchQueries.includes(label)) {
+              allSearchQueries.push(label);
             }
             sendEvent({
               type: 'searchStatus',
@@ -2089,6 +2207,18 @@ async function startServer() {
               }
               if (added) {
                 sendEvent({ type: 'sources', sources: allSources });
+              }
+            },
+            onSocialResultsFound: (foundSocial) => {
+              let added = false;
+              for (const item of foundSocial) {
+                if (!allSocialResults.some((s) => s.url === item.url)) {
+                  allSocialResults.push(item);
+                  added = true;
+                }
+              }
+              if (added) {
+                sendEvent({ type: 'socialResults', results: allSocialResults });
               }
             },
             onShareCreated: (resource) => sendEvent({ type: 'share', resource }),
@@ -2116,6 +2246,9 @@ async function startServer() {
           active: false,
           queries: allSearchQueries,
         });
+      }
+      if (allSocialResults.length > 0) {
+        sendEvent({ type: 'socialResults', results: allSocialResults });
       }
       if (allSources.length > 0) {
         sendEvent({ type: 'sources', sources: allSources });
@@ -2492,6 +2625,7 @@ async function startServer() {
       const relayFunctionDeclarations = [
         ...soraFunctionDeclarations,
         searchWebTool,
+        searchSocialPlatformsTool,
         liveWebSearchTool,
         liveEndCallTool,
       ];
@@ -2625,13 +2759,22 @@ async function startServer() {
           }
 
           const isWebTool =
-            call.name === 'search_web' || call.name === 'web_search_osint';
+            call.name === 'search_web' ||
+            call.name === 'web_search_osint' ||
+            call.name === 'search_social_platforms';
           if (isWebTool) {
             const q =
               typeof (call.args as Record<string, unknown>)?.query === 'string'
                 ? String((call.args as Record<string, unknown>).query).trim()
                 : '';
-            safeSend({ type: 'searchStatus', active: true, query: q });
+            safeSend({
+              type: 'searchStatus',
+              active: true,
+              query:
+                call.name === 'search_social_platforms' && q
+                  ? `Réseaux sociaux · ${q}`
+                  : q,
+            });
           }
 
           const toolResult = await executeSoraTool(
@@ -2652,6 +2795,8 @@ async function startServer() {
                 }
                 safeSend({ type: 'sources', sources });
               },
+              onSocialResultsFound: (results) =>
+                safeSend({ type: 'socialResults', results }),
               onShareCreated: (resource) =>
                 safeSend({ type: 'shareCreated', resource }),
               onShareUpdated: (resource) =>
@@ -2899,6 +3044,7 @@ async function startServer() {
             functionDeclarations: [
               ...soraFunctionDeclarations,
               searchWebTool,
+              searchSocialPlatformsTool,
               liveWebSearchTool,
               liveEndCallTool,
             ],
@@ -3039,7 +3185,9 @@ async function startServer() {
                   }
 
                   const isWebTool =
-                    call.name === 'search_web' || call.name === 'web_search_osint';
+                    call.name === 'search_web' ||
+                    call.name === 'web_search_osint' ||
+                    call.name === 'search_social_platforms';
                   if (isWebTool) {
                     const q =
                       typeof (call.args as Record<string, unknown>)?.query ===
@@ -3048,7 +3196,14 @@ async function startServer() {
                             (call.args as Record<string, unknown>).query
                           ).trim()
                         : '';
-                    safeSend({ type: 'searchStatus', active: true, query: q });
+                    safeSend({
+                      type: 'searchStatus',
+                      active: true,
+                      query:
+                        call.name === 'search_social_platforms' && q
+                          ? `Réseaux sociaux · ${q}`
+                          : q,
+                    });
                   }
 
                   const toolResult = await executeSoraTool(
@@ -3069,6 +3224,8 @@ async function startServer() {
                         }
                         safeSend({ type: 'sources', sources });
                       },
+                      onSocialResultsFound: (results) =>
+                        safeSend({ type: 'socialResults', results }),
                       onShareCreated: (resource) =>
                         safeSend({ type: 'shareCreated', resource }),
                       onShareUpdated: (resource) =>

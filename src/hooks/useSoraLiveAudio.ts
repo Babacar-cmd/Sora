@@ -6,6 +6,7 @@ import type {
   MemoryMutationEvent,
   OsintFinding,
   SharedResource,
+  SocialMediaResult,
 } from '../types/sora';
 
 export type LiveConnectionState = 'idle' | 'connecting' | 'connected' | 'error';
@@ -29,6 +30,7 @@ interface UseSoraLiveAudioOptions {
   onMemoryMutation: (ev: MemoryMutationEvent) => void;
   onOsintFinding: (finding: OsintFinding) => void;
   onSources?: (sources: GroundingSource[]) => void;
+  onSocialResults?: (results: SocialMediaResult[]) => void;
   onShareCreated?: (resource: SharedResource) => void;
   onShareUpdated?: (resource: SharedResource) => void;
 }
@@ -742,6 +744,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           event?: MemoryMutationEvent;
           finding?: OsintFinding;
           sources?: GroundingSource[];
+          results?: SocialMediaResult[];
           resource?: SharedResource;
         };
         try {
@@ -812,6 +815,8 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           callbacksRef.current.onOsintFinding(msg.finding);
         } else if (msg.type === 'sources' && Array.isArray(msg.sources)) {
           callbacksRef.current.onSources?.(msg.sources);
+        } else if (msg.type === 'socialResults' && Array.isArray(msg.results)) {
+          callbacksRef.current.onSocialResults?.(msg.results);
         } else if (msg.type === 'shareCreated' && msg.resource) {
           callbacksRef.current.onShareCreated?.(msg.resource);
         } else if (msg.type === 'shareUpdated' && msg.resource) {
