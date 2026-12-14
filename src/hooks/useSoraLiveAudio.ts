@@ -129,19 +129,27 @@ function conditionMicBuffer(
 
   const rawRms = Math.sqrt(sumSq / len);
 
-  // Adaptive soft AGC: lift soft speech (0.0045 - 0.12 RMS) toward ~0.16 RMS,
-  // while leaving silent background noise (< 0.0045) unboosted.
+  // Clean noise gate: attenuate quiet ambient room hum (< 0.007 RMS) so VAD detects
+  // end-of-speech promptly instead of waiting on amplified background noise.
+  if (rawRms < 0.007) {
+    gainState.gain = Math.max(1.0, gainState.gain * 0.88);
+    for (let i = 0; i < len; i++) {
+      centered[i] *= 0.25;
+    }
+    return { conditioned: centered, rms: rawRms * 0.25 };
+  }
+
+  // Gentle adaptive AGC: lift genuine soft speech (0.012 - 0.09 RMS) toward ~0.13 RMS
+  // without over-amplifying room noise or speakerphone bleed.
   const targetGain =
-    rawRms > 0.0045 ? Math.min(4.2, Math.max(1.0, 0.16 / rawRms)) : 1.0;
-  // Fast attack down on loud spikes, gentle recovery upward
-  const alpha = targetGain < gainState.gain ? 0.35 : 0.06;
+    rawRms > 0.012 ? Math.min(2.6, Math.max(1.0, 0.13 / rawRms)) : 1.0;
+  const alpha = targetGain < gainState.gain ? 0.35 : 0.08;
   gainState.gain = gainState.gain + (targetGain - gainState.gain) * alpha;
 
   const g = gainState.gain;
   if (g > 1.02) {
     let boostedSq = 0;
     for (let i = 0; i < len; i++) {
-      // Soft-knee saturation prevents harsh clipping
       const scaled = centered[i] * g;
       const limited = Math.abs(scaled) > 0.85 ? Math.tanh(scaled) : scaled;
       centered[i] = limited;
@@ -316,6 +324,13 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
     }
   }, [options.micEnabled]);
 
+  const notifyPlaybackState = useCallback((playing: boolean) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'playbackState', playing }));
+    }
+  }, []);
+
   const stopPlayback = useCallback(() => {
     for (const src of activeSourcesRef.current) {
       try {
@@ -335,7 +350,8 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
       }
     }
     setIsSoraSpeaking(false);
-  }, []);
+    notifyPlaybackState(false);
+  }, [notifyPlaybackState]);
 
   useEffect(() => {
     soraVoiceEnabledRef.current = options.soraVoiceEnabled;
@@ -344,9 +360,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
     }
   }, [options.soraVoiceEnabled, stopPlayback]);
 
-  useEffect(() => {
-    callbacksRef.current = options;
-  }, [options]);
+  callbacksRef.current = options;
 
   const tearDownInputGraph = useCallback(() => {
     if (sourceNodeRef.current) {
@@ -544,13 +558,18 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
     source.start(startTime);
     nextStartTimeRef.current = startTime + audioBuffer.duration;
 
+    const wasEmpty = activeSourcesRef.current.size === 0;
     activeSourcesRef.current.add(source);
     setIsSoraSpeaking(true);
+    if (wasEmpty) {
+      notifyPlaybackState(true);
+    }
 
     source.onended = () => {
       activeSourcesRef.current.delete(source);
       if (activeSourcesRef.current.size === 0) {
         setIsSoraSpeaking(false);
+        notifyPlaybackState(false);
         if (hangupPendingRef.current) {
           if (hangupTimerRef.current !== null) {
             window.clearTimeout(hangupTimerRef.current);
@@ -561,7 +580,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
         }
       }
     };
-  }, []);
+  }, [notifyPlaybackState]);
 
   const releaseMediaAndSocket = useCallback(() => {
     if (hangupTimerRef.current !== null) {
@@ -829,9 +848,18 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
               if (pool.length > 0) {
                 utterance.voice = pool[profile.idx % pool.length];
               }
-              utterance.onstart = () => setIsSoraSpeaking(true);
-              utterance.onend = () => setIsSoraSpeaking(false);
-              utterance.onerror = () => setIsSoraSpeaking(false);
+              utterance.onstart = () => {
+                setIsSoraSpeaking(true);
+                notifyPlaybackState(true);
+              };
+              utterance.onend = () => {
+                setIsSoraSpeaking(false);
+                notifyPlaybackState(false);
+              };
+              utterance.onerror = () => {
+                setIsSoraSpeaking(false);
+                notifyPlaybackState(false);
+              };
               window.speechSynthesis.speak(utterance);
             } catch {
               setIsSoraSpeaking(false);

@@ -548,6 +548,7 @@ export default function App() {
 
   const handlePreviewVoice = useCallback(
     (voiceId: string) => {
+      liveAudio.stopPlayback();
       const chosen = voices.find((v) => v.id === voiceId);
       const label = chosen?.label ?? voiceId;
       void tts.speak(
@@ -556,7 +557,7 @@ export default function App() {
         voiceId
       );
     },
-    [voices, tts]
+    [voices, tts, liveAudio]
   );
 
   const handleModeChange = (nextMode: CommunicationMode) => {
@@ -1329,6 +1330,7 @@ export default function App() {
                         void liveAudio.selectInputDevice(deviceId)
                       }
                       onConnect={() => {
+                        tts.stop();
                         setMicEnabled(true);
                         void liveAudio.connect();
                       }}

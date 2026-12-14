@@ -12,6 +12,7 @@ import {
   GoogleGenAI,
   Modality,
   StartSensitivity,
+  ThinkingLevel,
   Type,
   type Content,
   type FunctionDeclaration,
@@ -105,6 +106,9 @@ const ttsAi = new GoogleGenAI({
 let googleSearchQuotaCooldownUntil = 0;
 let liveQuotaCooldownUntil = 0;
 let hydrogenQuotaCooldownUntil = 0;
+let flashLiteTtsCooldownUntil = 0;
+let flashTtsCooldownUntil = 0;
+let transcribeCooldownUntil = 0;
 
 function isQuotaExhaustedError(err: unknown): boolean {
   const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
@@ -126,8 +130,30 @@ function markLiveQuotaCooldown() {
   liveQuotaCooldownUntil = Date.now() + 5 * 60 * 1000;
 }
 
-function markHydrogenQuotaCooldown() {
-  hydrogenQuotaCooldownUntil = Date.now() + 5 * 60 * 1000;
+function markHydrogenQuotaCooldown(durationMs = 5 * 60 * 1000) {
+  hydrogenQuotaCooldownUntil = Math.max(
+    hydrogenQuotaCooldownUntil,
+    Date.now() + durationMs
+  );
+}
+
+function markFlashLiteTtsCooldown() {
+  flashLiteTtsCooldownUntil = Date.now() + 10 * 60 * 1000;
+}
+
+function markFlashTtsCooldown() {
+  flashTtsCooldownUntil = Date.now() + 10 * 60 * 1000;
+}
+
+function markTranscribeCooldown() {
+  transcribeCooldownUntil = Date.now() + 10 * 60 * 1000;
+}
+
+function buildModelThinkingConfig(model: string): Record<string, unknown> {
+  if (model === 'gemini-4-hydrogen') {
+    return { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } };
+  }
+  return {};
 }
 
 const VALID_MEMORY_CATEGORIES = new Set<MemoryCategory>([
@@ -2381,12 +2407,12 @@ async function startServer() {
           Date.now() < hydrogenQuotaCooldownUntil
             ? [
                 { model: 'gemini-3.5-flash-lite', delayMs: 0 },
-                { model: 'gemini-3.5-flash-lite', delayMs: 700 },
+                { model: 'gemini-3.5-flash-lite', delayMs: 500 },
               ]
             : [
                 { model: 'gemini-4-hydrogen', delayMs: 0 },
-                { model: 'gemini-3.5-flash-lite', delayMs: 300 },
-                { model: 'gemini-3.5-flash-lite', delayMs: 900 },
+                { model: 'gemini-3.5-flash-lite', delayMs: 0 },
+                { model: 'gemini-3.5-flash-lite', delayMs: 600 },
               ];
 
         let streamSucceeded = false;
@@ -2427,6 +2453,7 @@ async function startServer() {
                 contents: loopContents,
                 config: {
                   systemInstruction,
+                  ...buildModelThinkingConfig(attempt.model),
                   tools: attemptTools,
                   ...(attemptToolConfig ? { toolConfig: attemptToolConfig } : {}),
                 },
@@ -2543,6 +2570,9 @@ async function startServer() {
                 break;
               }
               if (turnParts.length === 0 && isTransientOverloadError(err)) {
+                if (attempt.model === 'gemini-4-hydrogen') {
+                  markHydrogenQuotaCooldown(2 * 60 * 1000);
+                }
                 overloadHit = true;
                 break;
               }
@@ -2747,11 +2777,22 @@ async function startServer() {
     };
 
     try {
-      const attempts: Array<{ model: string; voice: string; delayMs: number }> = [
-        { model: 'gemini-3.8-flash-lite-tts', voice: requestedVoice, delayMs: 0 },
-        { model: 'gemini-3.8-flash-tts', voice: requestedVoice, delayMs: 0 },
-        { model: 'gemini-3.8-flash-lite-tts', voice: requestedVoice, delayMs: 450 },
-      ];
+      const now = Date.now();
+      const attempts: Array<{ model: string; voice: string; delayMs: number }> = [];
+      if (now >= flashLiteTtsCooldownUntil) {
+        attempts.push({
+          model: 'gemini-3.8-flash-lite-tts',
+          voice: requestedVoice,
+          delayMs: 0,
+        });
+      }
+      if (now >= flashTtsCooldownUntil) {
+        attempts.push({
+          model: 'gemini-3.8-flash-tts',
+          voice: requestedVoice,
+          delayMs: 0,
+        });
+      }
 
       let response = null;
       let usedVoice = requestedVoice;
@@ -2767,9 +2808,17 @@ async function startServer() {
           break;
         } catch (err) {
           lastErr = err;
+          if (isQuotaExhaustedError(err)) {
+            if (attempt.model === 'gemini-3.8-flash-lite-tts') {
+              markFlashLiteTtsCooldown();
+            } else if (attempt.model === 'gemini-3.8-flash-tts') {
+              markFlashTtsCooldown();
+            }
+            continue;
+          }
           if (isInvalidVoiceError(err) && attempt.voice !== 'Aoede') {
             try {
-              response = await trySynthesize('gemini-3.8-flash-lite-tts', 'Aoede');
+              response = await trySynthesize(attempt.model, 'Aoede');
               usedVoice = 'Aoede';
               break;
             } catch (fallbackErr) {
@@ -2780,6 +2829,14 @@ async function startServer() {
       }
 
       if (!response) {
+        if (attempts.length === 0 || isQuotaExhaustedError(lastErr)) {
+          res.json({
+            fallbackSpeech: true,
+            text: cleanSpeechText,
+            voiceName: requestedVoice,
+          });
+          return;
+        }
         throw lastErr ?? new Error('Audio non généré par le modèle vocal.');
       }
 
@@ -2901,6 +2958,8 @@ async function startServer() {
     let relayLoudStreak = 0;
     let relayProcessing = false;
     let relayCancelToken = 0;
+    let clientPlaybackActive = false;
+    let clientPlaybackEndedAtMs = 0;
 
     const MAX_LIVE_RETRIES = 2;
     const LIVE_RETRY_DELAYS = [800, 1800];
@@ -3053,16 +3112,16 @@ async function startServer() {
       };
 
       const targetVoice = currentVoiceName || 'Aoede';
-      const ttsAttempts: Array<{ model: string; voice: string; delayMs: number }> = [
-        { model: 'gemini-3.8-flash-lite-tts', voice: targetVoice, delayMs: 0 },
-        { model: 'gemini-3.8-flash-tts', voice: targetVoice, delayMs: 0 },
-        { model: 'gemini-3.8-flash-lite-tts', voice: targetVoice, delayMs: 450 },
-      ];
+      const now = Date.now();
+      const ttsAttempts: Array<{ model: string; voice: string }> = [];
+      if (now >= flashLiteTtsCooldownUntil) {
+        ttsAttempts.push({ model: 'gemini-3.8-flash-lite-tts', voice: targetVoice });
+      }
+      if (now >= flashTtsCooldownUntil) {
+        ttsAttempts.push({ model: 'gemini-3.8-flash-tts', voice: targetVoice });
+      }
 
       for (const candidate of ttsAttempts) {
-        if (candidate.delayMs > 0) {
-          await waitMs(candidate.delayMs);
-        }
         if (closed || myToken !== relayCancelToken) return false;
         try {
           const responseStream = await tryStream(candidate.model, candidate.voice);
@@ -3078,6 +3137,13 @@ async function startServer() {
           }
           if (sentAny) return true;
         } catch (err) {
+          if (isQuotaExhaustedError(err)) {
+            if (candidate.model === 'gemini-3.8-flash-lite-tts') {
+              markFlashLiteTtsCooldown();
+            } else if (candidate.model === 'gemini-3.8-flash-tts') {
+              markFlashTtsCooldown();
+            }
+          }
           console.warn(
             `Relay TTS stream failed (${candidate.model} / ${candidate.voice}):`,
             err instanceof Error ? err.message : err
@@ -3117,12 +3183,7 @@ async function startServer() {
         liveWebSearchTool,
         liveEndCallTool,
       ];
-      const relayHybridTools: Array<Record<string, unknown>> = [
-        { googleSearch: {} },
-        { urlContext: {} },
-        { functionDeclarations: relayFunctionDeclarations },
-      ];
-      const relayFallbackTools: Array<Record<string, unknown>> = [
+      const relayTools: Array<Record<string, unknown>> = [
         { functionDeclarations: relayFunctionDeclarations },
       ];
 
@@ -3135,118 +3196,127 @@ async function startServer() {
       ];
 
       let finalReplyText = '';
+      let streamedTranscriptSent = false;
+      let ttsQueue: Promise<unknown> = Promise.resolve();
+      let queuedAnyTts = false;
+      let sentenceBuffer = '';
+
+      const enqueueTtsSentence = (segment: string) => {
+        const cleaned = segment.trim();
+        if (!cleaned || closed || myToken !== relayCancelToken) return;
+        queuedAnyTts = true;
+        ttsQueue = ttsQueue.then(async () => {
+          if (closed || myToken !== relayCancelToken) return;
+          await streamRelayTtsAudio(cleaned, myToken);
+        });
+      };
+
+      const flushCompleteSentences = () => {
+        const match = sentenceBuffer.match(/^([\s\S]*?[.!?…])(?:\s+|$)/);
+        if (!match) return;
+        const sentence = match[1].trim();
+        if (sentence.length >= 18) {
+          sentenceBuffer = sentenceBuffer.slice(match[0].length);
+          enqueueTtsSentence(sentence);
+        }
+      };
+
       let rounds = 0;
 
       while (rounds < 2 && !closed && myToken === relayCancelToken) {
         rounds += 1;
-        let response: Awaited<ReturnType<typeof ai.models.generateContent>> | null =
-          null;
+        // Prioritize sub-second gemini-3.5-flash-lite for conversational voice speed
         const modelCandidates =
           Date.now() < hydrogenQuotaCooldownUntil
             ? [
                 { model: 'gemini-3.5-flash-lite', delayMs: 0 },
-                { model: 'gemini-3.5-flash-lite', delayMs: 600 },
+                { model: 'gemini-3.5-flash-lite', delayMs: 350 },
               ]
             : [
+                { model: 'gemini-3.5-flash-lite', delayMs: 0 },
                 { model: 'gemini-4-hydrogen', delayMs: 0 },
-                { model: 'gemini-3.5-flash-lite', delayMs: 250 },
-                { model: 'gemini-3.5-flash-lite', delayMs: 800 },
               ];
+
+        const turnParts: Part[] = [];
+        const calls: Array<{
+          id?: string;
+          name: string;
+          args: Record<string, unknown>;
+        }> = [];
+        let roundText = '';
+        let roundSucceeded = false;
 
         for (const attempt of modelCandidates) {
           if (attempt.delayMs > 0) await waitMs(attempt.delayMs);
           if (closed || myToken !== relayCancelToken) return;
+          turnParts.length = 0;
+          calls.length = 0;
+          roundText = '';
           try {
-            if (Date.now() >= googleSearchQuotaCooldownUntil) {
-              try {
-                response = await ai.models.generateContent({
-                  model: attempt.model,
-                  contents: loopContents,
-                  config: {
-                    systemInstruction,
-                    tools: relayHybridTools,
-                    toolConfig: { includeServerSideToolInvocations: true },
-                  },
-                });
-              } catch (toolErr) {
-                if (isQuotaExhaustedError(toolErr)) {
-                  markGoogleSearchQuotaCooldown();
-                } else if (!isToolConfigRejectionError(toolErr)) {
-                  throw toolErr;
+            const stream = await ai.models.generateContentStream({
+              model: attempt.model,
+              contents: loopContents,
+              config: {
+                systemInstruction,
+                ...buildModelThinkingConfig(attempt.model),
+                tools: relayTools,
+              },
+            });
+
+            for await (const chunk of stream) {
+              if (closed || myToken !== relayCancelToken) return;
+              const candidate = chunk.candidates?.[0];
+              const parts = candidate?.content?.parts ?? [];
+              for (const part of parts) {
+                turnParts.push(part);
+                if (part.functionCall?.name) {
+                  calls.push({
+                    id: part.functionCall.id,
+                    name: part.functionCall.name,
+                    args:
+                      (part.functionCall.args as Record<string, unknown>) ?? {},
+                  });
                 }
-                response = await ai.models.generateContent({
-                  model: attempt.model,
-                  contents: loopContents,
-                  config: {
-                    systemInstruction,
-                    tools: relayFallbackTools,
-                  },
-                });
               }
-            } else {
-              response = await ai.models.generateContent({
-                model: attempt.model,
-                contents: loopContents,
-                config: {
-                  systemInstruction,
-                  tools: relayFallbackTools,
-                },
-              });
+
+              const delta = chunk.text;
+              if (delta && calls.length === 0) {
+                roundText += delta;
+                streamedTranscriptSent = true;
+                safeSend({ type: 'outputTranscript', text: delta });
+                sentenceBuffer += delta;
+                flushCompleteSentences();
+              }
             }
+
+            roundSucceeded = true;
             break;
           } catch (err) {
             if (isQuotaExhaustedError(err)) {
               if (attempt.model === 'gemini-4-hydrogen') {
                 markHydrogenQuotaCooldown();
-                continue;
               }
               continue;
             }
-            if (!isTransientOverloadError(err)) throw err;
-          }
-        }
-
-        if (!response || closed || myToken !== relayCancelToken) break;
-
-        const firstCandidate = response.candidates?.[0];
-        const nativeSources = [
-          ...extractGroundingSources(
-            firstCandidate?.groundingMetadata?.groundingChunks
-          ),
-          ...extractUrlContextSources(
-            (
-              firstCandidate as {
-                urlContextMetadata?: {
-                  urlMetadata?: Array<{
-                    retrievedUrl?: string;
-                    urlRetrievalStatus?: string;
-                  }>;
-                };
+            if (isTransientOverloadError(err)) {
+              if (attempt.model === 'gemini-4-hydrogen') {
+                markHydrogenQuotaCooldown(2 * 60 * 1000);
               }
-            )?.urlContextMetadata?.urlMetadata
-          ),
-        ];
-        if (nativeSources.length > 0) {
-          for (const src of nativeSources) {
-            if (!liveSearchSources.some((s) => s.uri === src.uri)) {
-              liveSearchSources.push(src);
+              continue;
             }
+            throw err;
           }
-          safeSend({ type: 'sources', sources: nativeSources });
         }
 
-        const parts = firstCandidate?.content?.parts ?? [];
-        const calls = parts
-          .filter((p) => p.functionCall?.name)
-          .map((p) => p.functionCall!);
+        if (!roundSucceeded || closed || myToken !== relayCancelToken) break;
 
-        if (response.text?.trim()) {
-          finalReplyText = response.text.trim();
+        if (roundText.trim()) {
+          finalReplyText += (finalReplyText ? ' ' : '') + roundText.trim();
         }
 
         if (calls.length === 0) break;
 
-        loopContents.push({ role: 'model', parts });
+        loopContents.push({ role: 'model', parts: turnParts });
         const fnParts: Part[] = [];
         for (const call of calls) {
           if (!call.name) continue;
@@ -3344,7 +3414,9 @@ async function startServer() {
 
       const spokenText =
         finalReplyText || 'Je t’écoute Babacar, tu peux poursuivre.';
-      safeSend({ type: 'outputTranscript', text: spokenText });
+      if (!streamedTranscriptSent) {
+        safeSend({ type: 'outputTranscript', text: spokenText });
+      }
       pushRecentTurn('sora', spokenText);
       const relayEndSpeaker = getLiveSessionSpeaker();
       if (relayEndSpeaker.isThirdParty && userText.trim()) {
@@ -3359,7 +3431,13 @@ async function startServer() {
         triggerGracefulHangup('Fin d’appel demandée', 5000);
       }
 
-      await streamRelayTtsAudio(spokenText, myToken);
+      if (sentenceBuffer.trim()) {
+        enqueueTtsSentence(sentenceBuffer.trim());
+        sentenceBuffer = '';
+      } else if (!queuedAnyTts) {
+        enqueueTtsSentence(spokenText);
+      }
+      await ttsQueue;
       if (closed || myToken !== relayCancelToken) return;
       safeSend({ type: 'turnComplete' });
       if (hangupRequested) {
@@ -3377,14 +3455,19 @@ async function startServer() {
         text: 'Transcris fidèlement cette courte prise de parole (français, wolof ou anglais). Réponds uniquement par la transcription exacte, sans guillemets ni commentaire. S’il n’y a que du bruit de fond ou aucune parole intelligible, réponds exactement : [SILENCE].',
       };
 
-      const transcribeModels =
-        Date.now() < hydrogenQuotaCooldownUntil
-          ? ['gemini-3.5-transcribe', 'gemini-3.5-flash-lite']
-          : ['gemini-3.5-transcribe', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
-      for (const model of transcribeModels) {
+      const transcribeAttempts: Array<{
+        client: GoogleGenAI;
+        model: string;
+      }> = [{ client: ai, model: 'gemini-3.5-flash-lite' }];
+
+      if (Date.now() >= transcribeCooldownUntil) {
+        transcribeAttempts.push({ client: ttsAi, model: 'gemini-3.5-transcribe' });
+      }
+
+      for (const attempt of transcribeAttempts) {
         try {
-          const res = await ai.models.generateContent({
-            model,
+          const res = await attempt.client.models.generateContent({
+            model: attempt.model,
             contents: { parts: [audioPart, promptPart] },
           });
           const text = (res.text ?? '').trim();
@@ -3393,8 +3476,11 @@ async function startServer() {
           }
           return text;
         } catch (err) {
+          if (attempt.model === 'gemini-3.5-transcribe') {
+            markTranscribeCooldown();
+          }
           if (!isTransientOverloadError(err)) {
-            console.warn(`Relay transcribe error (${model}):`, err);
+            console.warn(`Relay transcribe error (${attempt.model}):`, err);
           }
         }
       }
@@ -3402,7 +3488,7 @@ async function startServer() {
     };
 
     const processRelayAudioTurn = async (pcmBuffer: Buffer) => {
-      if (closed || hangupRequested || pcmBuffer.length < 16000 * 2 * 0.32) {
+      if (closed || hangupRequested || pcmBuffer.length < 16000 * 2 * 0.25) {
         return;
       }
       const myToken = ++relayCancelToken;
@@ -3433,17 +3519,23 @@ async function startServer() {
       const rms = computePcm16Rms(chunk);
       const now = Date.now();
 
-      // Keep ~350ms pre-roll so the first syllable is never clipped
+      // Keep ~300ms pre-roll so the first syllable is never clipped
       relayPreRoll.push(chunk);
-      if (relayPreRoll.length > 6) relayPreRoll.shift();
+      if (relayPreRoll.length > 5) relayPreRoll.shift();
 
-      if (relayProcessing) {
-        // Allow intentional barge-in if Babacar speaks clearly while Sora talks
-        if (rms >= 0.045) {
+      const soraBusyOrEchoTail =
+        relayProcessing ||
+        clientPlaybackActive ||
+        now - clientPlaybackEndedAtMs < 350;
+
+      if (soraBusyOrEchoTail) {
+        // Require a clear deliberate voice (not speakerphone echo or room noise) to barge in
+        if (rms >= 0.085) {
           relayLoudStreak += 1;
-          if (relayLoudStreak >= 4) {
+          if (relayLoudStreak >= 6) {
             relayCancelToken += 1;
             relayProcessing = false;
+            clientPlaybackActive = false;
             relayLoudStreak = 0;
             safeSend({ type: 'interrupted' });
             relaySpeechActive = true;
@@ -3458,7 +3550,7 @@ async function startServer() {
       }
 
       if (!relaySpeechActive) {
-        if (rms >= 0.018) {
+        if (rms >= 0.022) {
           relayLoudStreak += 1;
           if (relayLoudStreak >= 2) {
             relaySpeechActive = true;
@@ -3475,13 +3567,13 @@ async function startServer() {
 
       // Currently capturing an utterance
       relaySpeechChunks.push(chunk);
-      if (rms >= 0.014) {
+      if (rms >= 0.017) {
         relayLastVoiceMs = now;
       }
 
       const elapsedMs = now - relaySpeechStartMs;
       const silenceMs = now - relayLastVoiceMs;
-      if ((silenceMs >= 900 && elapsedMs >= 350) || elapsedMs >= 16000) {
+      if ((silenceMs >= 520 && elapsedMs >= 260) || elapsedMs >= 14000) {
         const utterance = Buffer.concat(relaySpeechChunks);
         relaySpeechActive = false;
         relaySpeechChunks = [];
@@ -3609,9 +3701,9 @@ async function startServer() {
             realtimeInputConfig: {
               automaticActivityDetection: {
                 startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
-                endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
-                prefixPaddingMs: 240,
-                silenceDurationMs: 650,
+                endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_HIGH,
+                prefixPaddingMs: 180,
+                silenceDurationMs: 420,
               },
             },
             inputAudioTranscription: {},
@@ -3923,6 +4015,7 @@ async function startServer() {
         data?: string;
         text?: string;
         voiceName?: string;
+        playing?: boolean;
         mode?: CommunicationMode;
         memoryEnabled?: boolean;
         memories?: MemoryItem[];
@@ -4006,6 +4099,12 @@ async function startServer() {
             }
           });
         }
+      } else if (parsed.type === 'playbackState') {
+        const isPlaying = Boolean(parsed.playing);
+        if (clientPlaybackActive && !isPlaying) {
+          clientPlaybackEndedAtMs = Date.now();
+        }
+        clientPlaybackActive = isPlaying;
       } else if (parsed.type === 'setVoice' && typeof parsed.voiceName === 'string') {
         const nextVoice = parsed.voiceName.trim();
         if (!nextVoice || nextVoice === currentVoiceName) return;
