@@ -107,6 +107,39 @@ export interface ChatAttachment {
   rawUrl: string;
 }
 
+export interface PanelistIntervention {
+  id: string;
+  role: string;
+  title: string;
+  thesis: string;
+  keyPoints: string[];
+  debateTension?: string;
+}
+
+export interface PanelResourceItem {
+  title: string;
+  url: string;
+  source: string;
+  kind: 'article' | 'reference' | 'video' | 'document';
+  publishedAt?: string;
+  excerpt?: string;
+}
+
+export interface PanelBriefing {
+  id: string;
+  topic: string;
+  subtitle?: string;
+  problematic: string;
+  createdAt: number;
+  dateLabel: string;
+  contextSummary: string;
+  panelists: PanelistIntervention[];
+  keyTakeaways: string[];
+  debateQuestions: string[];
+  resources: PanelResourceItem[];
+  dossierShare?: SharedResource;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'sora';
@@ -120,6 +153,7 @@ export interface ChatMessage {
   osintFindings?: OsintFinding[];
   attachments?: ChatAttachment[];
   sharedResources?: SharedResource[];
+  panelBriefing?: PanelBriefing;
   isStreaming?: boolean;
   isTranscript?: boolean;
 }

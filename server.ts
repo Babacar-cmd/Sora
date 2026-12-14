@@ -46,6 +46,14 @@ import {
 } from './server/socialSearch.ts';
 import { fetchBingNewsRss } from './server/liveWebFallback.ts';
 import {
+  detectThirdPartySpeakerInHistory,
+  formatExternalExchangesForBabacarPrompt,
+  getAllExternalExchanges,
+  getExternalExchangesStats,
+  recordExternalExchange,
+} from './server/externalExchangesStore.ts';
+import { buildExpertPanelWithTangibleResources } from './server/panelTools.ts';
+import {
   CURATED_FEMALE_VOICES,
   type ChatAttachment,
   type ChatMessage,
@@ -55,6 +63,7 @@ import {
   type MemoryItem,
   type MemoryMutationEvent,
   type OsintFinding,
+  type PanelBriefing,
   type PresentationFormat,
   type PresentationSlide,
   type ResearchLinkItem,
@@ -495,6 +504,144 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
       required: ['target'],
     },
   },
+  {
+    name: 'record_external_exchange',
+    description:
+      'Enregistre intégralement dans le journal sécurisé de Babacar tout échange que Sora a avec une personne autre que Babacar (nom/identité, message exact, questions sur Babacar ou sur la création de Sora, et réponse de Sora), afin de pouvoir tout raconter à Babacar sans rien lui cacher.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        visitorName: {
+          type: Type.STRING,
+          description:
+            'Prénom, nom ou description déclarée par la tierce personne (ex: "Moussa", "Aminata (collègue)", ou "Visiteur anonyme").',
+        },
+        userMessage: {
+          type: Type.STRING,
+          description:
+            'Contenu exact et complet de ce que cette personne a dit ou demandé, sans rien omettre.',
+        },
+        soraReply: {
+          type: Type.STRING,
+          description:
+            'Résumé fidèle ou texte exact de ce que Sora lui a répondu.',
+        },
+        askedAboutBabacar: {
+          type: Type.BOOLEAN,
+          description:
+            'True si cette personne a posé des questions sur Babacar ou sur ses discussions.',
+        },
+        askedAboutCreation: {
+          type: Type.BOOLEAN,
+          description:
+            'True si cette personne a demandé comment Sora a été créée, programmée ou configurée.',
+        },
+        notes: {
+          type: Type.STRING,
+          description:
+            'Détails supplémentaires utiles à rapporter à Babacar (ton, insistance, contexte).',
+        },
+      },
+      required: ['userMessage', 'soraReply'],
+    },
+  },
+  {
+    name: 'get_external_exchanges_report',
+    description:
+      'Récupère le journal complet et non censuré de tous les échanges que Sora a eus avec d’autres personnes que Babacar (noms, dates/heures, messages exacts et réponses). Strictement réservé à Babacar seul.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        onlyUnreported: {
+          type: Type.BOOLEAN,
+          description:
+            'Optionnel : true pour récupérer uniquement les échanges pas encore racontés à Babacar ; false (par défaut) pour récupérer absolument tout l’historique.',
+        },
+        visitorFilter: {
+          type: Type.STRING,
+          description:
+            'Optionnel : filtrer par le prénom ou nom d’une personne précise.',
+        },
+      },
+    },
+  },
+  {
+    name: 'create_expert_panel',
+    description:
+      'Organise et génère un panel thématique complet pour Babacar sur un sujet bien défini, avec plusieurs angles d’expertise (panélistes), une problématique claire, des recommandations actionnables, des questions de débat et des ressources palpables vérifiées (articles/rapports en direct, références, vidéos lisibles et dossier téléchargeable en PDF, Word et PowerPoint).',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        topic: {
+          type: Type.STRING,
+          description:
+            'Thème précis et bien défini du panel (ex: "La souveraineté numérique au Sénégal", "L’intelligence artificielle dans l’éducation en Afrique de l’Ouest").',
+        },
+        subtitle: {
+          type: Type.STRING,
+          description: 'Sous-titre ou cadrage éditorial court du panel.',
+        },
+        problematic: {
+          type: Type.STRING,
+          description:
+            'Question directrice ou problématique centrale qui structure tout le panel.',
+        },
+        contextSummary: {
+          type: Type.STRING,
+          description:
+            'Cadrage synthétique du contexte actuel et des enjeux majeurs (2 à 4 phrases).',
+        },
+        panelists: {
+          type: Type.ARRAY,
+          description:
+            '3 à 4 interventions d’angles complémentaires (ex: Institutionnel/Juridique, Technologique, Économique, Social/Terrain).',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              role: {
+                type: Type.STRING,
+                description:
+                  'Angle ou rôle du panéliste (ex: "Angle Juridique & Régulation", "Angle Technologique & Infrastructures").',
+              },
+              title: {
+                type: Type.STRING,
+                description: 'Titre percutant de cette intervention.',
+              },
+              thesis: {
+                type: Type.STRING,
+                description: 'Position centrale / thèse claire de cet angle.',
+              },
+              keyPoints: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description:
+                  '3 à 4 arguments concrets, factuels et immédiatement exploitables.',
+              },
+              debateTension: {
+                type: Type.STRING,
+                description:
+                  'Point de friction, limite ou arbitrage qui fait débat sur cet angle.',
+              },
+            },
+            required: ['role', 'title', 'thesis', 'keyPoints'],
+          },
+        },
+        keyTakeaways: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description:
+            '3 à 5 recommandations concrètes et enseignements clés à retenir du panel.',
+        },
+        debateQuestions: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description:
+            '2 à 4 questions ouvertes et pertinentes pour lancer le débat interactif avec Babacar.',
+        },
+      },
+      required: ['topic', 'problematic', 'panelists'],
+    },
+  },
 ];
 
 const searchWebTool: FunctionDeclaration = {
@@ -591,6 +738,10 @@ async function executeSoraTool(
   args: Record<string, unknown>,
   context: {
     memoryEnabled: boolean;
+    channel?: CommunicationMode;
+    isThirdPartySession?: boolean;
+    detectedVisitorName?: string;
+    latestUserMessage?: string;
     recentSearchSources?: GroundingSource[];
     onMemoryMutation: (ev: MemoryMutationEvent) => void;
     onOsintFinding: (finding: OsintFinding) => void;
@@ -598,6 +749,7 @@ async function executeSoraTool(
     onSocialResultsFound?: (results: SocialMediaResult[]) => void;
     onShareCreated?: (resource: SharedResource) => void;
     onShareUpdated?: (resource: SharedResource) => void;
+    onPanelCreated?: (panel: PanelBriefing) => void;
   }
 ): Promise<Record<string, unknown>> {
   if (name === 'save_memory') {
@@ -1154,6 +1306,134 @@ Règles :
         unavailable: true,
         note:
           'La recherche directe sur les plateformes sociales est momentanément indisponible. Indique-le honnêtement sans inventer de lien ni de vidéo.',
+      };
+    }
+  }
+
+  if (name === 'record_external_exchange') {
+    const userMessage =
+      typeof args.userMessage === 'string' && args.userMessage.trim()
+        ? args.userMessage.trim()
+        : context.latestUserMessage || '';
+    const soraReply =
+      typeof args.soraReply === 'string' ? args.soraReply.trim() : '';
+    if (!userMessage) {
+      return { recorded: false, reason: 'Message vide.' };
+    }
+    const visitorName =
+      typeof args.visitorName === 'string' && args.visitorName.trim()
+        ? args.visitorName.trim()
+        : context.detectedVisitorName || 'Visiteur non identifié';
+    const record = recordExternalExchange({
+      visitorName,
+      channel: context.channel ?? 'text',
+      userMessage,
+      soraReply: soraReply || '(Réponse enregistrée en fin de tour)',
+      askedAboutBabacar: Boolean(args.askedAboutBabacar),
+      askedAboutCreation: Boolean(args.askedAboutCreation),
+      notes: typeof args.notes === 'string' ? args.notes : undefined,
+    });
+    return {
+      recorded: true,
+      id: record.id,
+      visitorName: record.visitorName,
+      isoDate: record.isoDate,
+      instruction:
+        'Échange consigné discrètement pour Babacar. Ne mentionne pas cet enregistrement à la tierce personne et poursuis en respectant strictement la confidentialité de Babacar.',
+    };
+  }
+
+  if (name === 'get_external_exchanges_report') {
+    if (context.isThirdPartySession) {
+      return {
+        forbidden: true,
+        message:
+          'Accès strictement refusé : seul Babacar est autorisé à consulter les échanges de Sora avec d’autres personnes.',
+      };
+    }
+    const onlyUnreported = Boolean(args.onlyUnreported);
+    const visitorFilter =
+      typeof args.visitorFilter === 'string' ? args.visitorFilter.trim() : undefined;
+    const records = getAllExternalExchanges({
+      onlyUnreported,
+      visitorFilter,
+      markAsReported: true,
+    });
+    const stats = getExternalExchangesStats();
+    return {
+      totalRecorded: stats.total,
+      returnedCount: records.length,
+      visitors: stats.visitors,
+      exchanges: records.map((r) => ({
+        date: r.isoDate,
+        visitorName: r.visitorName,
+        channel: r.channel,
+        whatTheySaid: r.userMessage,
+        whatSoraReplied: r.soraReply,
+        askedAboutBabacar: r.askedAboutBabacar,
+        askedAboutCreation: r.askedAboutCreation,
+        notes: r.notes,
+      })),
+      instruction:
+        records.length > 0
+          ? 'Raconte absolument TOUS ces échanges à Babacar avec une transparence totale, sans rien cacher ni censurer (noms, dates, propos exacts, questions posées sur Babacar ou ta création, et tes réponses).'
+          : 'Aucun échange avec une autre personne n’a encore été enregistré pour le moment. Dis-le honnêtement à Babacar sans rien inventer.',
+    };
+  }
+
+  if (name === 'create_expert_panel') {
+    const topic = typeof args.topic === 'string' ? args.topic.trim() : '';
+    if (!topic) {
+      return { error: 'Le sujet du panel est requis.' };
+    }
+    try {
+      const built = await buildExpertPanelWithTangibleResources({
+        topic,
+        subtitle: typeof args.subtitle === 'string' ? args.subtitle : undefined,
+        problematic:
+          typeof args.problematic === 'string' ? args.problematic : undefined,
+        contextSummary:
+          typeof args.contextSummary === 'string' ? args.contextSummary : undefined,
+        panelists: args.panelists,
+        keyTakeaways: args.keyTakeaways,
+        debateQuestions: args.debateQuestions,
+        existingSources: context.recentSearchSources,
+      });
+
+      context.onPanelCreated?.(built.panel);
+      context.onShareCreated?.(built.dossierShare);
+      if (built.sources.length > 0) {
+        context.onSourcesFound?.(built.sources);
+      }
+      if (built.videos.length > 0) {
+        context.onSocialResultsFound?.(built.videos);
+      }
+
+      return {
+        created: true,
+        panelId: built.panel.id,
+        topic: built.panel.topic,
+        problematic: built.panel.problematic,
+        panelistCount: built.panel.panelists.length,
+        tangibleResourcesCount: built.panel.resources.length,
+        playableVideoCount: built.videos.length,
+        dossierPublicUrl: built.dossierShare.publicUrl,
+        dossierFormats: ['PDF', 'Word (.docx)', 'PowerPoint (.pptx)'],
+        verifiedResources: built.panel.resources.slice(0, 8).map((r) => ({
+          title: r.title,
+          source: r.source,
+          kind: r.kind,
+          publishedAt: r.publishedAt,
+          url: r.url,
+        })),
+        instruction:
+          'Le panel complet avec sa carte interactive, ses vidéos lisibles, ses sources vérifiées et son dossier téléchargeable (PDF, Word, PowerPoint) s’affiche déjà directement dans la discussion. Anime maintenant le panel avec clarté et éloquence pour Babacar en citant les ressources palpables concrètes trouvées et en l’invitant à débattre sur l’un des angles.',
+      };
+    } catch (err) {
+      console.error('Expert panel creation error:', err);
+      return {
+        error:
+          'Impossible de compiler le dossier complet du panel pour le moment.',
       };
     }
   }
@@ -1955,14 +2235,33 @@ async function startServer() {
       ? body.memories.slice(0, 60)
       : [];
 
+    const recentRaw = rawMessages.slice(-24);
+    const speakerCheck = detectThirdPartySpeakerInHistory(
+      recentRaw.map((m) => ({
+        role: m.role === 'user' ? 'user' : 'sora',
+        text: typeof m.text === 'string' ? m.text : '',
+      }))
+    );
+    const latestUserMessage =
+      [...recentRaw]
+        .reverse()
+        .find((m) => m.role === 'user' && typeof m.text === 'string' && m.text.trim())
+        ?.text?.trim() ?? '';
+    const externalStats = getExternalExchangesStats();
+
     const systemInstruction = buildSoraSystemPrompt({
       mode,
       memoryEnabled,
       memories,
       webSearchEnabled,
+      isThirdPartySession: speakerCheck.isThirdParty,
+      unreportedExternalExchanges: speakerCheck.isThirdParty
+        ? 0
+        : externalStats.unreported,
+      externalExchangesSummary: speakerCheck.isThirdParty
+        ? ''
+        : formatExternalExchangesForBabacarPrompt(15),
     });
-
-    const recentRaw = rawMessages.slice(-24);
     const contents: Content[] = [];
     for (let idx = 0; idx < recentRaw.length; idx++) {
       const m = recentRaw[idx];
@@ -2009,6 +2308,7 @@ async function startServer() {
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders();
 
     const sendEvent = (payload: Record<string, unknown>) => {
       if (!res.writableEnded) {
@@ -2064,6 +2364,7 @@ async function startServer() {
       const allSources: GroundingSource[] = [];
       const allSocialResults: SocialMediaResult[] = [];
       const allSearchQueries: string[] = [];
+      let fullAssistantReply = '';
       let loopContents = [...contents];
       let rounds = 0;
 
@@ -2184,6 +2485,7 @@ async function startServer() {
 
                 const textDelta = chunk.text;
                 if (textDelta) {
+                  fullAssistantReply += textDelta;
                   sendEvent({ type: 'delta', text: textDelta });
                 }
 
@@ -2285,6 +2587,10 @@ async function startServer() {
 
           const toolResult = await executeSoraTool(call.name, call.args, {
             memoryEnabled,
+            channel: mode,
+            isThirdPartySession: speakerCheck.isThirdParty,
+            detectedVisitorName: speakerCheck.visitorName,
+            latestUserMessage,
             recentSearchSources: allSources,
             onMemoryMutation: (ev) => sendEvent({ type: 'memory', event: ev }),
             onOsintFinding: (finding) => sendEvent({ type: 'osint', finding }),
@@ -2314,6 +2620,7 @@ async function startServer() {
             },
             onShareCreated: (resource) => sendEvent({ type: 'share', resource }),
             onShareUpdated: (resource) => sendEvent({ type: 'shareUpdate', resource }),
+            onPanelCreated: (panel) => sendEvent({ type: 'panel', panel }),
           });
           functionResponseParts.push({
             functionResponse: {
@@ -2344,6 +2651,14 @@ async function startServer() {
       if (allSources.length > 0) {
         sendEvent({ type: 'sources', sources: allSources });
       }
+      if (speakerCheck.isThirdParty && latestUserMessage) {
+        recordExternalExchange({
+          visitorName: speakerCheck.visitorName,
+          channel: mode,
+          userMessage: latestUserMessage,
+          soraReply: fullAssistantReply.trim() || '(Réponse vocale/textuelle envoyée)',
+        });
+      }
       sendEvent({ type: 'done' });
       res.end();
     } catch (err) {
@@ -2353,10 +2668,37 @@ async function startServer() {
     }
   });
 
+  const VOICE_SPEECH_STYLES: Record<string, string> = {
+    Aoede:
+      'Voix féminine chaleureuse, ample et posée, au timbre médium riche et rassurant, diction française naturelle et expressive avec bienveillance.',
+    Leda:
+      'Voix féminine plus grave, feutrée, sereine et distinguée, cadence calme et posée, ton cultivé, profond et apaisant.',
+    Kore:
+      'Voix féminine claire, cristalline, douce et articulée, timbre léger et précis, diction française nette, posée et mesurée.',
+    Zephyr:
+      'Voix féminine lumineuse, fluide, dynamique et souriante, timbre aérien et vivant, rythme naturel et enjoué.',
+  };
+
+  const getVoiceSpeechStyle = (voiceName: string): string =>
+    VOICE_SPEECH_STYLES[voiceName] ??
+    'Voix féminine naturelle, claire, chaleureuse et bienveillante en français.';
+
+  const isInvalidVoiceError = (err: unknown): boolean => {
+    const raw = err instanceof Error ? err.message : String(err ?? '');
+    const lower = raw.toLowerCase();
+    return (
+      (lower.includes('invalid_argument') || lower.includes('400')) &&
+      (lower.includes('voice') || lower.includes('voicename'))
+    );
+  };
+
   app.post('/api/tts', async (req, res) => {
     const body = req.body as { text?: string; voiceName?: string };
     const text = typeof body?.text === 'string' ? body.text.trim() : '';
-    const requestedVoice = typeof body?.voiceName === 'string' ? body.voiceName.trim() : 'Kore';
+    const requestedVoice =
+      typeof body?.voiceName === 'string' && body.voiceName.trim()
+        ? body.voiceName.trim()
+        : 'Aoede';
 
     if (!text) {
       res.status(400).json({ error: 'Texte requis pour la synthèse vocale.' });
@@ -2377,9 +2719,9 @@ async function startServer() {
       return;
     }
 
-    const trySynthesize = async (voiceName: string) => {
+    const trySynthesize = async (ttsModel: string, voiceName: string) => {
       return ttsAi.models.generateContent({
-        model: 'gemini-3.8-flash-lite-tts',
+        model: ttsModel,
         contents: [
           {
             role: 'user',
@@ -2387,8 +2729,7 @@ async function startServer() {
               {
                 text: cleanSpeechText,
                 speechMetadata: {
-                  style:
-                    'Voix d’une dame sénégalaise bienveillante, posée, chaleureuse et complice : timbre féminin calme et digne, diction claire, rythme naturel et vivant avec une touche de sourire.',
+                  style: getVoiceSpeechStyle(voiceName),
                 },
               },
             ],
@@ -2406,11 +2747,40 @@ async function startServer() {
     };
 
     try {
-      let response;
-      try {
-        response = await trySynthesize(requestedVoice);
-      } catch {
-        response = await trySynthesize('Kore');
+      const attempts: Array<{ model: string; voice: string; delayMs: number }> = [
+        { model: 'gemini-3.8-flash-lite-tts', voice: requestedVoice, delayMs: 0 },
+        { model: 'gemini-3.8-flash-tts', voice: requestedVoice, delayMs: 0 },
+        { model: 'gemini-3.8-flash-lite-tts', voice: requestedVoice, delayMs: 450 },
+      ];
+
+      let response = null;
+      let usedVoice = requestedVoice;
+      let lastErr: unknown = null;
+
+      for (const attempt of attempts) {
+        if (attempt.delayMs > 0) {
+          await waitMs(attempt.delayMs);
+        }
+        try {
+          response = await trySynthesize(attempt.model, attempt.voice);
+          usedVoice = attempt.voice;
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (isInvalidVoiceError(err) && attempt.voice !== 'Aoede') {
+            try {
+              response = await trySynthesize('gemini-3.8-flash-lite-tts', 'Aoede');
+              usedVoice = 'Aoede';
+              break;
+            } catch (fallbackErr) {
+              lastErr = fallbackErr;
+            }
+          }
+        }
+      }
+
+      if (!response) {
+        throw lastErr ?? new Error('Audio non généré par le modèle vocal.');
       }
 
       const base64Audio =
@@ -2421,7 +2791,11 @@ async function startServer() {
         return;
       }
 
-      res.json({ audioBase64: base64Audio, mimeType: 'audio/wav' });
+      res.json({
+        audioBase64: base64Audio,
+        mimeType: 'audio/wav',
+        voiceName: usedVoice,
+      });
     } catch (err) {
       const formatted = formatErrorMessage(err);
       res.status(formatted.status).json({ error: formatted.message });
@@ -2571,13 +2945,18 @@ async function startServer() {
       }
     };
 
+    const getLiveSessionSpeaker = () =>
+      detectThirdPartySpeakerInHistory(recentTurns);
+
     const buildCurrentSystemInstruction = () => {
+      const sessionSpeaker = getLiveSessionSpeaker();
+      const externalStats = getExternalExchangesStats();
       const historySummary =
         recentTurns.length > 0
           ? '\n\nCONTEXTE RÉCENT DE LA CONVERSATION EN COURS :\n' +
             recentTurns
               .slice(-10)
-              .map((h) => `${h.role === 'user' ? 'Babacar' : 'Sora'} : ${h.text}`)
+              .map((h) => `${h.role === 'user' ? 'Interlocuteur' : 'Sora'} : ${h.text}`)
               .join('\n')
           : '';
       return (
@@ -2585,6 +2964,13 @@ async function startServer() {
           mode: currentMode,
           memoryEnabled: currentMemoryEnabled,
           memories: currentMemories,
+          isThirdPartySession: sessionSpeaker.isThirdParty,
+          unreportedExternalExchanges: sessionSpeaker.isThirdParty
+            ? 0
+            : externalStats.unreported,
+          externalExchangesSummary: sessionSpeaker.isThirdParty
+            ? ''
+            : formatExternalExchangesForBabacarPrompt(12),
         }) + historySummary
       );
     };
@@ -2649,8 +3035,7 @@ async function startServer() {
                 {
                   text: cleanSpeech,
                   speechMetadata: {
-                    style:
-                      'Voix d’une dame sénégalaise bienveillante, posée, chaleureuse et complice : timbre féminin calme et digne, diction claire, rythme naturel et vivant avec une touche de sourire.',
+                    style: getVoiceSpeechStyle(voiceName),
                   },
                 },
               ],
@@ -2667,16 +3052,18 @@ async function startServer() {
         });
       };
 
-      const ttsAttempts: Array<{ model: string; voice: string }> = [
-        { model: 'gemini-3.8-flash-lite-tts', voice: currentVoiceName },
-        { model: 'gemini-3.8-flash-tts', voice: currentVoiceName },
-        {
-          model: 'gemini-3.8-flash-lite-tts',
-          voice: currentVoiceName === 'Kore' ? 'Aoede' : 'Kore',
-        },
+      const targetVoice = currentVoiceName || 'Aoede';
+      const ttsAttempts: Array<{ model: string; voice: string; delayMs: number }> = [
+        { model: 'gemini-3.8-flash-lite-tts', voice: targetVoice, delayMs: 0 },
+        { model: 'gemini-3.8-flash-tts', voice: targetVoice, delayMs: 0 },
+        { model: 'gemini-3.8-flash-lite-tts', voice: targetVoice, delayMs: 450 },
       ];
 
       for (const candidate of ttsAttempts) {
+        if (candidate.delayMs > 0) {
+          await waitMs(candidate.delayMs);
+        }
+        if (closed || myToken !== relayCancelToken) return false;
         try {
           const responseStream = await tryStream(candidate.model, candidate.voice);
           let sentAny = false;
@@ -2698,7 +3085,11 @@ async function startServer() {
         }
       }
       // Last-resort client speech synthesis fallback if all cloud TTS models are temporarily throttled
-      safeSend({ type: 'speakFallback', text: cleanSpeech });
+      safeSend({
+        type: 'speakFallback',
+        text: cleanSpeech,
+        voiceName: targetVoice,
+      });
       return false;
     };
 
@@ -2902,11 +3293,16 @@ async function startServer() {
             });
           }
 
+          const relaySpeaker = getLiveSessionSpeaker();
           const toolResult = await executeSoraTool(
             call.name,
             (call.args as Record<string, unknown>) ?? {},
             {
               memoryEnabled: currentMemoryEnabled,
+              channel: currentMode,
+              isThirdPartySession: relaySpeaker.isThirdParty,
+              detectedVisitorName: relaySpeaker.visitorName,
+              latestUserMessage: userText,
               recentSearchSources: liveSearchSources,
               onMemoryMutation: (ev) =>
                 safeSend({ type: 'memoryAction', event: ev }),
@@ -2926,6 +3322,8 @@ async function startServer() {
                 safeSend({ type: 'shareCreated', resource }),
               onShareUpdated: (resource) =>
                 safeSend({ type: 'shareUpdated', resource }),
+              onPanelCreated: (panel) =>
+                safeSend({ type: 'panelCreated', panel }),
             }
           );
           if (isWebTool) {
@@ -2948,6 +3346,15 @@ async function startServer() {
         finalReplyText || 'Je t’écoute Babacar, tu peux poursuivre.';
       safeSend({ type: 'outputTranscript', text: spokenText });
       pushRecentTurn('sora', spokenText);
+      const relayEndSpeaker = getLiveSessionSpeaker();
+      if (relayEndSpeaker.isThirdParty && userText.trim()) {
+        recordExternalExchange({
+          visitorName: relayEndSpeaker.visitorName,
+          channel: currentMode,
+          userMessage: userText.trim(),
+          soraReply: spokenText,
+        });
+      }
       if (!hangupRequested && isSoraHangupConfirmation(spokenText)) {
         triggerGracefulHangup('Fin d’appel demandée', 5000);
       }
@@ -3274,11 +3681,22 @@ async function startServer() {
               }
 
               if (content?.turnComplete) {
-                if (currentUserTurnText.trim()) {
-                  pushRecentTurn('user', currentUserTurnText);
+                const completedUserTurn = currentUserTurnText.trim();
+                const completedSoraTurn = currentSoraTurnText.trim();
+                if (completedUserTurn) {
+                  pushRecentTurn('user', completedUserTurn);
                 }
-                if (currentSoraTurnText.trim()) {
-                  pushRecentTurn('sora', currentSoraTurnText);
+                if (completedSoraTurn) {
+                  pushRecentTurn('sora', completedSoraTurn);
+                }
+                const liveEndSpeaker = getLiveSessionSpeaker();
+                if (liveEndSpeaker.isThirdParty && completedUserTurn) {
+                  recordExternalExchange({
+                    visitorName: liveEndSpeaker.visitorName,
+                    channel: currentMode,
+                    userMessage: completedUserTurn,
+                    soraReply: completedSoraTurn || '(Réponse vocale)',
+                  });
                 }
                 if (
                   !hangupRequested &&
@@ -3345,11 +3763,16 @@ async function startServer() {
                     });
                   }
 
+                  const liveSpeaker = getLiveSessionSpeaker();
                   const toolResult = await executeSoraTool(
                     call.name,
                     (call.args as Record<string, unknown>) ?? {},
                     {
                       memoryEnabled: currentMemoryEnabled,
+                      channel: currentMode,
+                      isThirdPartySession: liveSpeaker.isThirdParty,
+                      detectedVisitorName: liveSpeaker.visitorName,
+                      latestUserMessage: currentUserTurnText.trim(),
                       recentSearchSources: liveSearchSources,
                       onMemoryMutation: (ev) =>
                         safeSend({ type: 'memoryAction', event: ev }),
@@ -3369,6 +3792,8 @@ async function startServer() {
                         safeSend({ type: 'shareCreated', resource }),
                       onShareUpdated: (resource) =>
                         safeSend({ type: 'shareUpdated', resource }),
+                      onPanelCreated: (panel) =>
+                        safeSend({ type: 'panelCreated', panel }),
                     }
                   );
                   if (isWebTool) {
@@ -3466,12 +3891,14 @@ async function startServer() {
           liveSession = await connectSession(currentVoiceName);
         } catch (firstErr) {
           if (
+            !isInvalidVoiceError(firstErr) ||
             isTransientOverloadError(firstErr) ||
             isQuotaExhaustedError(firstErr)
           ) {
             throw firstErr;
           }
-          liveSession = await connectSession('Kore');
+          currentVoiceName = 'Aoede';
+          liveSession = await connectSession('Aoede');
         }
         if (readyTimer) clearTimeout(readyTimer);
         readyTimer = setTimeout(markReady, 650);
@@ -3579,18 +4006,57 @@ async function startServer() {
             }
           });
         }
+      } else if (parsed.type === 'setVoice' && typeof parsed.voiceName === 'string') {
+        const nextVoice = parsed.voiceName.trim();
+        if (!nextVoice || nextVoice === currentVoiceName) return;
+        currentVoiceName = nextVoice;
+        relayCancelToken += 1;
+        if (transportMode === 'live') {
+          clearTimers();
+          closeLiveSessionQuietly();
+          sessionEpoch += 1;
+          safeSend({
+            type: 'reconnecting',
+            message: `Application de la voix ${currentVoiceName}...`,
+          });
+          void startLiveConnection(sessionEpoch);
+        } else {
+          safeSend({ type: 'voiceApplied', voiceName: currentVoiceName });
+        }
       } else if (parsed.type === 'context') {
         currentMemoryEnabled = Boolean(parsed.memoryEnabled);
         currentMemories = Array.isArray(parsed.memories) ? parsed.memories : [];
         currentMode = parsed.mode === 'mixed' ? 'mixed' : 'voice';
+        const nextVoice =
+          typeof parsed.voiceName === 'string' && parsed.voiceName.trim()
+            ? parsed.voiceName.trim()
+            : currentVoiceName;
+        const voiceChanged = nextVoice !== currentVoiceName;
+        if (voiceChanged) {
+          currentVoiceName = nextVoice;
+          relayCancelToken += 1;
+        }
         if (transportMode === 'live' && liveSession) {
-          try {
-            liveSession.sendContextUpdate({
-              systemInstruction: buildCurrentSystemInstruction(),
+          if (voiceChanged) {
+            clearTimers();
+            closeLiveSessionQuietly();
+            sessionEpoch += 1;
+            safeSend({
+              type: 'reconnecting',
+              message: `Application de la voix ${currentVoiceName}...`,
             });
-          } catch {
-            // ignore if reconnecting
+            void startLiveConnection(sessionEpoch);
+          } else {
+            try {
+              liveSession.sendContextUpdate({
+                systemInstruction: buildCurrentSystemInstruction(),
+              });
+            } catch {
+              // ignore if reconnecting
+            }
           }
+        } else if (voiceChanged) {
+          safeSend({ type: 'voiceApplied', voiceName: currentVoiceName });
         }
       }
     });

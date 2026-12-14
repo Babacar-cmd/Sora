@@ -5,6 +5,7 @@ import type {
   MemoryItem,
   MemoryMutationEvent,
   OsintFinding,
+  PanelBriefing,
   SharedResource,
   SocialMediaResult,
 } from '../types/sora';
@@ -33,6 +34,7 @@ interface UseSoraLiveAudioOptions {
   onSocialResults?: (results: SocialMediaResult[]) => void;
   onShareCreated?: (resource: SharedResource) => void;
   onShareUpdated?: (resource: SharedResource) => void;
+  onPanelCreated?: (panel: PanelBriefing) => void;
 }
 
 const HEADSET_LABEL_RE =
@@ -753,6 +755,8 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           sources?: GroundingSource[];
           results?: SocialMediaResult[];
           resource?: SharedResource;
+          panel?: PanelBriefing;
+          voiceName?: string;
         };
         try {
           msg = JSON.parse(event.data);
@@ -788,6 +792,8 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           }
         } else if (msg.type === 'audio' && msg.data) {
           playPcmChunk(msg.data);
+        } else if (msg.type === 'voiceApplied' && msg.voiceName) {
+          setStatusNotice(null);
         } else if (msg.type === 'speakFallback' && msg.text) {
           if (
             soraVoiceEnabledRef.current &&
@@ -798,17 +804,31 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
               window.speechSynthesis.cancel();
               const utterance = new SpeechSynthesisUtterance(msg.text);
               utterance.lang = 'fr-FR';
-              utterance.rate = 0.98;
+              const targetVoice = msg.voiceName || callbacksRef.current.voiceName || 'Aoede';
+              const voiceProfiles: Record<string, { pitch: number; rate: number; idx: number }> = {
+                Aoede: { pitch: 1.0, rate: 0.97, idx: 0 },
+                Leda: { pitch: 0.88, rate: 0.92, idx: 1 },
+                Kore: { pitch: 1.08, rate: 0.99, idx: 2 },
+                Zephyr: { pitch: 1.14, rate: 1.04, idx: 3 },
+              };
+              const profile = voiceProfiles[targetVoice] ?? voiceProfiles.Aoede;
+              utterance.pitch = profile.pitch;
+              utterance.rate = profile.rate;
               const voices = window.speechSynthesis.getVoices();
-              const frVoice =
-                voices.find(
-                  (v) =>
-                    v.lang.toLowerCase().startsWith('fr') &&
-                    /female|femme|amelie|audrey|denise|julie|hortense|marie|google français/i.test(
-                      v.name
-                    )
-                ) || voices.find((v) => v.lang.toLowerCase().startsWith('fr'));
-              if (frVoice) utterance.voice = frVoice;
+              const frFemaleVoices = voices.filter(
+                (v) =>
+                  v.lang.toLowerCase().startsWith('fr') &&
+                  /female|femme|amelie|audrey|denise|julie|hortense|marie|google français/i.test(
+                    v.name
+                  )
+              );
+              const frAllVoices = voices.filter((v) =>
+                v.lang.toLowerCase().startsWith('fr')
+              );
+              const pool = frFemaleVoices.length > 0 ? frFemaleVoices : frAllVoices;
+              if (pool.length > 0) {
+                utterance.voice = pool[profile.idx % pool.length];
+              }
               utterance.onstart = () => setIsSoraSpeaking(true);
               utterance.onend = () => setIsSoraSpeaking(false);
               utterance.onerror = () => setIsSoraSpeaking(false);
@@ -857,6 +877,8 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           callbacksRef.current.onShareCreated?.(msg.resource);
         } else if (msg.type === 'shareUpdated' && msg.resource) {
           callbacksRef.current.onShareUpdated?.(msg.resource);
+        } else if (msg.type === 'panelCreated' && msg.panel) {
+          callbacksRef.current.onPanelCreated?.(msg.panel);
         } else if (msg.type === 'closed') {
           if (hangupPendingRef.current || msg.graceful) {
             hangupPendingRef.current = true;
@@ -920,7 +942,12 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
   }, []);
 
   const syncContext = useCallback(
-    (memoryEnabled: boolean, memories: MemoryItem[], mode: CommunicationMode) => {
+    (
+      memoryEnabled: boolean,
+      memories: MemoryItem[],
+      mode: CommunicationMode,
+      voiceName?: string
+    ) => {
       const ws = wsRef.current;
       if (!ws || ws.readyState !== WebSocket.OPEN) return;
       ws.send(
@@ -929,10 +956,23 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           memoryEnabled,
           memories,
           mode,
+          ...(voiceName ? { voiceName } : {}),
         })
       );
     },
     []
+  );
+
+  const setVoice = useCallback(
+    (voiceName: string) => {
+      const clean = voiceName.trim();
+      if (!clean) return;
+      const ws = wsRef.current;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      stopPlayback();
+      ws.send(JSON.stringify({ type: 'setVoice', voiceName: clean }));
+    },
+    [stopPlayback]
   );
 
   useEffect(() => {
@@ -955,6 +995,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
     disconnect,
     sendLiveText,
     syncContext,
+    setVoice,
     stopPlayback,
   };
 }

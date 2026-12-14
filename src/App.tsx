@@ -36,6 +36,7 @@ import { AboutSoraView } from './components/AboutSoraView';
 import { BABACAR_AVATAR_SRC, BabacarAvatar } from './components/BabacarAvatar';
 import { MemoryPanel } from './components/MemoryPanel';
 import { OsintPanel } from './components/OsintPanel';
+import { PanelBriefingCard } from './components/PanelBriefingCard';
 import { SharedResourceCard, SharesPanel } from './components/SharesPanel';
 import { SocialResultsGrid } from './components/SocialResultsGrid';
 import { SoraAvatar } from './components/SoraAvatar';
@@ -56,6 +57,7 @@ import {
   type GroundingSource,
   type MemoryMutationEvent,
   type OsintFinding,
+  type PanelBriefing,
   type SharedResource,
   type SocialMediaResult,
   type VoiceOption,
@@ -182,7 +184,13 @@ export default function App() {
   const pendingLiveSourcesRef = useRef<GroundingSource[]>([]);
   const pendingLiveSocialResultsRef = useRef<SocialMediaResult[]>([]);
   const pendingLiveSharesRef = useRef<SharedResource[]>([]);
+  const pendingLivePanelRef = useRef<PanelBriefing | null>(null);
   const modeRef = useRef(mode);
+  const selectedVoiceRef = useRef(selectedVoice);
+
+  useEffect(() => {
+    selectedVoiceRef.current = selectedVoice;
+  }, [selectedVoice]);
 
   useEffect(() => {
     if (!mobileNavOpen && !mobileContextOpen) return;
@@ -327,6 +335,8 @@ export default function App() {
               ? [...pendingLiveSharesRef.current]
               : undefined;
           pendingLiveSharesRef.current = [];
+          const pendingPanel = pendingLivePanelRef.current ?? undefined;
+          pendingLivePanelRef.current = null;
           return [
             ...prev,
             {
@@ -339,6 +349,7 @@ export default function App() {
               sources: pendingSources,
               socialResults: pendingSocial,
               sharedResources: pendingShares,
+              panelBriefing: pendingPanel,
             },
           ];
         });
@@ -467,6 +478,19 @@ export default function App() {
     [upsertShare]
   );
 
+  const handleLivePanelCreated = useCallback((panel: PanelBriefing) => {
+    const currentId = liveSoraMsgIdRef.current;
+    if (currentId) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === currentId ? { ...m, panelBriefing: panel } : m
+        )
+      );
+      return;
+    }
+    pendingLivePanelRef.current = panel;
+  }, []);
+
   const recentHistory = useMemo(
     () =>
       messages
@@ -492,13 +516,48 @@ export default function App() {
     onSocialResults: handleLiveSocialResults,
     onShareCreated: handleLiveShareCreated,
     onShareUpdated: upsertShare,
+    onPanelCreated: handleLivePanelCreated,
   });
 
   useEffect(() => {
     if (liveAudio.connectionState === 'connected') {
-      liveAudio.syncContext(memoryEnabled, memories, mode);
+      liveAudio.syncContext(memoryEnabled, memories, mode, selectedVoice);
     }
-  }, [memoryEnabled, memories, mode, liveAudio.connectionState, liveAudio.syncContext]);
+  }, [
+    memoryEnabled,
+    memories,
+    mode,
+    selectedVoice,
+    liveAudio.connectionState,
+    liveAudio.syncContext,
+  ]);
+
+  const handleVoiceChange = useCallback(
+    (nextVoice: string) => {
+      const clean = nextVoice.trim();
+      if (!clean) return;
+      selectedVoiceRef.current = clean;
+      setSelectedVoice(clean);
+      tts.stop();
+      if (liveAudio.connectionState === 'connected') {
+        liveAudio.setVoice(clean);
+      }
+    },
+    [setSelectedVoice, tts, liveAudio]
+  );
+
+  const handlePreviewVoice = useCallback(
+    (voiceId: string) => {
+      const chosen = voices.find((v) => v.id === voiceId);
+      const label = chosen?.label ?? voiceId;
+      void tts.speak(
+        'voice-preview',
+        `Bonjour Babacar, c’est Sora avec ma voix ${label}.`,
+        voiceId
+      );
+    },
+    [voices, tts]
+  );
 
   const handleModeChange = (nextMode: CommunicationMode) => {
     if (nextMode === mode) return;
@@ -670,6 +729,7 @@ export default function App() {
     let turnSources: GroundingSource[] = [];
     let turnSocialResults: SocialMediaResult[] = [];
     let turnSearchQueries: string[] = [];
+    let turnPanel: PanelBriefing | undefined;
 
     try {
       const response = await fetch('/api/chat', {
@@ -718,6 +778,7 @@ export default function App() {
             finding?: OsintFinding;
             event?: MemoryMutationEvent;
             resource?: SharedResource;
+            panel?: PanelBriefing;
           };
           try {
             evt = JSON.parse(jsonStr);
@@ -787,6 +848,13 @@ export default function App() {
             } else {
               turnSharedResources.push(evt.resource);
             }
+          } else if (evt.type === 'panel' && evt.panel) {
+            turnPanel = evt.panel;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId ? { ...m, panelBriefing: turnPanel } : m
+              )
+            );
           } else if (evt.type === 'error') {
             throw new Error(evt.message || 'Erreur lors de la génération.');
           }
@@ -808,6 +876,7 @@ export default function App() {
                 osintFindings: turnFindings.length > 0 ? turnFindings : undefined,
                 sharedResources:
                   turnSharedResources.length > 0 ? turnSharedResources : undefined,
+                panelBriefing: turnPanel,
                 isStreaming: false,
               }
             : m
@@ -816,7 +885,7 @@ export default function App() {
 
       // In Mode Mixte when Sora's voice is unmuted and Live call isn't running, speak response naturally via TTS
       if (mode === 'mixed' && soraVoiceEnabled && fullReply.trim()) {
-        void tts.speak(soraPlaceholderId, fullReply, selectedVoice);
+        void tts.speak(soraPlaceholderId, fullReply, selectedVoiceRef.current);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Une erreur est survenue.';
@@ -835,6 +904,7 @@ export default function App() {
     pendingLiveSourcesRef.current = [];
     pendingLiveSocialResultsRef.current = [];
     pendingLiveSharesRef.current = [];
+    pendingLivePanelRef.current = null;
     setMessages([]);
     setPendingAttachments([]);
     setChatError(null);
@@ -1266,7 +1336,7 @@ export default function App() {
                       onToggleMic={() => setMicEnabled((m) => !m)}
                       onToggleSoraVoice={handleToggleSoraVoice}
                       onInterruptSora={liveAudio.stopPlayback}
-                      onSelectVoice={setSelectedVoice}
+                      onSelectVoice={handleVoiceChange}
                     />
                   )}
 
@@ -1637,18 +1707,35 @@ export default function App() {
                                 </div>
                               )}
 
-                              {/* Generated Presentations, Visuals & Shared Links inside message */}
-                              {msg.sharedResources && msg.sharedResources.length > 0 && (
-                                <div className="mt-4 pt-3.5 border-t border-[#EFEFE9] dark:border-[#222A30] space-y-3">
-                                  {msg.sharedResources.map((resItem) => (
-                                    <SharedResourceCard
-                                      key={resItem.id}
-                                      resource={resItem}
-                                      onUpdateLink={handleUpdateShareLink}
-                                    />
-                                  ))}
-                                </div>
+                              {/* Interactive Expert Panel with Tangible Resources */}
+                              {msg.panelBriefing && (
+                                <PanelBriefingCard
+                                  panel={msg.panelBriefing}
+                                  onSelectDebateQuestion={(q) => {
+                                    void handleSendText(q);
+                                  }}
+                                />
                               )}
+
+                              {/* Generated Presentations, Visuals & Shared Links inside message */}
+                              {msg.sharedResources &&
+                                msg.sharedResources.filter(
+                                  (r) => r.id !== msg.panelBriefing?.dossierShare?.id
+                                ).length > 0 && (
+                                  <div className="mt-4 pt-3.5 border-t border-[#EFEFE9] dark:border-[#222A30] space-y-3">
+                                    {msg.sharedResources
+                                      .filter(
+                                        (r) => r.id !== msg.panelBriefing?.dossierShare?.id
+                                      )
+                                      .map((resItem) => (
+                                        <SharedResourceCard
+                                          key={resItem.id}
+                                          resource={resItem}
+                                          onUpdateLink={handleUpdateShareLink}
+                                        />
+                                      ))}
+                                  </div>
+                                )}
 
                               {/* Verified Social Media Videos & Public Posts (TikTok, Instagram, Facebook, Snapchat) */}
                               {msg.socialResults && msg.socialResults.length > 0 && (
@@ -1719,7 +1806,7 @@ export default function App() {
                                             void tts.speak(
                                               msg.id,
                                               msg.text,
-                                              selectedVoice
+                                              selectedVoiceRef.current
                                             )
                                           }
                                           className="inline-flex items-center gap-1.5 text-xs text-[#71717A] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-[#F1F0EA] transition-colors cursor-pointer"
@@ -1964,19 +2051,56 @@ export default function App() {
             {/* Contextual Right Panel (Floating Editorial Sheet on Desktop) */}
             {showSidePanel && (
               <aside className="hidden lg:flex w-80 xl:w-96 lg:my-4 lg:mr-4 lg:rounded-2xl border border-[#E4E2DA] dark:border-[#242C32] bg-[#FCFBF8]/90 dark:bg-[#14191D]/95 backdrop-blur-sm shadow-[0_6px_24px_rgba(24,24,27,0.035)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.35)] flex-col shrink-0 min-h-0 overflow-hidden">
-                <div className="px-5 py-4 border-b border-[#EFEFE9] dark:border-[#222A30] flex items-center justify-between text-xs text-[#52525B] dark:text-[#9CA3AF]">
-                  <div>
-                    <span className="text-[#71717A] dark:text-[#8A9199]">Session</span>
-                    <span className="mx-1.5" aria-hidden="true">·</span>
-                    <span className="font-medium text-[#18181B] dark:text-[#F1F0EA]">
-                      {MODE_LABELS[mode]}
-                    </span>
+                <div className="px-5 py-4 border-b border-[#EFEFE9] dark:border-[#222A30] space-y-2.5 text-xs text-[#52525B] dark:text-[#9CA3AF]">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <span className="text-[#71717A] dark:text-[#8A9199]">Session</span>
+                      <span className="mx-1.5" aria-hidden="true">·</span>
+                      <span className="font-medium text-[#18181B] dark:text-[#F1F0EA]">
+                        {MODE_LABELS[mode]}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        tts.isSpeakingId === 'voice-preview'
+                          ? tts.stop()
+                          : handlePreviewVoice(selectedVoice)
+                      }
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0F766E] dark:text-[#2DD4BF] hover:underline cursor-pointer"
+                    >
+                      {tts.isSpeakingId === 'voice-preview' ? (
+                        <>
+                          <Square className="w-3 h-3 fill-current" />
+                          <span>Arrêter</span>
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="w-3.5 h-3.5" />
+                          <span>Tester</span>
+                        </>
+                      )}
+                    </button>
                   </div>
-                  <div className="truncate max-w-[150px]">
-                    <span className="text-[#71717A] dark:text-[#8A9199]">Voix :</span>{' '}
-                    <span className="font-medium text-[#18181B] dark:text-[#F1F0EA]">
-                      {activeVoiceOption?.label ?? selectedVoice}
-                    </span>
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="sidebar-voice-select"
+                      className="text-[#71717A] dark:text-[#8A9199] shrink-0"
+                    >
+                      Voix :
+                    </label>
+                    <select
+                      id="sidebar-voice-select"
+                      value={selectedVoice}
+                      onChange={(e) => handleVoiceChange(e.target.value)}
+                      className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white dark:bg-[#1A2025] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F1F0EA] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF] truncate"
+                    >
+                      {voices.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.label} — {v.description}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
 
@@ -2285,6 +2409,50 @@ export default function App() {
             </div>
 
             <div className="flex-1 overflow-y-auto px-5 py-4 pb-safe space-y-6">
+              <div className="space-y-2 pb-4 border-b border-[#EFEFE9] dark:border-[#222A30]">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="mobile-voice-select"
+                    className="text-sm font-medium text-[#18181B] dark:text-[#F1F0EA]"
+                  >
+                    Voix de Sora
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      tts.isSpeakingId === 'voice-preview'
+                        ? tts.stop()
+                        : handlePreviewVoice(selectedVoice)
+                    }
+                    className="min-h-[36px] px-2.5 inline-flex items-center gap-1.5 text-xs font-medium text-[#0F766E] dark:text-[#2DD4BF] cursor-pointer"
+                  >
+                    {tts.isSpeakingId === 'voice-preview' ? (
+                      <>
+                        <Square className="w-3 h-3 fill-current" />
+                        <span>Arrêter</span>
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="w-3.5 h-3.5" />
+                        <span>Tester la voix</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                <select
+                  id="mobile-voice-select"
+                  value={selectedVoice}
+                  onChange={(e) => handleVoiceChange(e.target.value)}
+                  className="w-full min-h-[44px] px-3 py-2 text-sm bg-[#F6F6F3] dark:bg-[#1A2025] border border-[#DCDCD5] dark:border-[#2C353C] rounded-xl text-[#18181B] dark:text-[#F1F0EA] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF]"
+                >
+                  {voices.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label} — {v.description}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-medium text-[#18181B] dark:text-[#F1F0EA]">

@@ -390,29 +390,27 @@ export function VoiceStage({
               </div>
             )}
 
-            {!isConnected && (
-              <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
-                <label
-                  htmlFor="voice-select-fullscreen"
-                  className="text-[#71717A] dark:text-[#9CA3AF]"
-                >
-                  Voix :
-                </label>
-                <select
-                  id="voice-select-fullscreen"
-                  value={selectedVoice}
-                  disabled={isConnecting}
-                  onChange={(e) => onSelectVoice(e.target.value)}
-                  className="min-h-[40px] sm:min-h-0 text-base sm:text-xs px-3 py-1.5 bg-white dark:bg-[#161B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] disabled:opacity-60 focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF] max-w-full"
-                >
-                  {voices.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.label} — {v.description}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+            <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
+              <label
+                htmlFor="voice-select-fullscreen"
+                className="text-[#71717A] dark:text-[#9CA3AF]"
+              >
+                Voix :
+              </label>
+              <select
+                id="voice-select-fullscreen"
+                value={selectedVoice}
+                disabled={isConnecting}
+                onChange={(e) => onSelectVoice(e.target.value)}
+                className="min-h-[40px] sm:min-h-0 text-base sm:text-xs px-3 py-1.5 bg-white dark:bg-[#161B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] disabled:opacity-60 focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF] max-w-full"
+              >
+                {voices.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label} — {v.description}
+                  </option>
+                ))}
+              </select>
+            </div>
 
             {isConnected && (audioInputs.length > 1 || activeInputLabel) && (
               <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
@@ -637,7 +635,7 @@ export function VoiceStage({
                 <select
                   id="voice-select"
                   value={selectedVoice}
-                  disabled={isConnected || isConnecting}
+                  disabled={isConnecting}
                   onChange={(e) => onSelectVoice(e.target.value)}
                   className="min-h-[40px] sm:min-h-0 min-w-0 max-w-full text-base sm:text-xs px-2.5 py-1.5 bg-[#F6F6F3] dark:bg-[#1B2126] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F1F0EA] disabled:opacity-60 focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF] truncate"
                 >
