@@ -19,6 +19,7 @@ export interface AudioInputDevice {
 }
 
 interface UseSoraLiveAudioOptions {
+  authToken: string | null;
   voiceName: string;
   mode: CommunicationMode;
   memoryEnabled: boolean;
@@ -749,6 +750,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
         ws.send(
           JSON.stringify({
             type: 'init',
+            authToken: currentOpts.authToken,
             voiceName: currentOpts.voiceName,
             mode: currentOpts.mode,
             memoryEnabled: currentOpts.memoryEnabled,

@@ -3,12 +3,14 @@ import { ExternalLink, MessageSquare, Search, ShieldCheck } from 'lucide-react';
 import type { OsintFinding } from '../types/sora';
 
 interface OsintPanelProps {
+  authToken: string | null;
   findings: OsintFinding[];
   onAddFindings: (items: OsintFinding[]) => void;
   onAskSoraAboutFinding: (finding: OsintFinding) => void;
 }
 
 export function OsintPanel({
+  authToken,
   findings,
   onAddFindings,
   onAskSoraAboutFinding,
@@ -33,9 +35,15 @@ export function OsintPanel({
 
     setLoading(true);
     try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (authToken) {
+        headers.Authorization = `Bearer ${authToken}`;
+      }
       const res = await fetch('/api/osint/inspect', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           type: mode,
           target: clean,

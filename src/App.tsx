@@ -15,6 +15,7 @@ import {
   Image as ImageIcon,
   Info,
   Layers,
+  Lock,
   MessageCircle,
   Mic,
   MicOff,
@@ -33,6 +34,7 @@ import {
   X,
 } from 'lucide-react';
 import { AboutSoraView } from './components/AboutSoraView';
+import { BabacarAuthGate } from './components/BabacarAuthGate';
 import { BABACAR_AVATAR_SRC, BabacarAvatar } from './components/BabacarAvatar';
 import { MemoryPanel } from './components/MemoryPanel';
 import { OsintPanel } from './components/OsintPanel';
@@ -160,6 +162,10 @@ export default function App() {
     }
   });
 
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [authConfigured, setAuthConfigured] = useState<boolean>(true);
+  const [authChecking, setAuthChecking] = useState<boolean>(true);
+
   const {
     memoryEnabled,
     setMemoryEnabled,
@@ -173,7 +179,21 @@ export default function App() {
     setSelectedVoice,
   } = useSoraMemory();
 
-  const tts = useSoraTts();
+  const tts = useSoraTts(authToken);
+
+  const authTokenRef = useRef<string | null>(authToken);
+  authTokenRef.current = authToken;
+
+  const getAuthHeaders = useCallback(
+    (extra?: Record<string, string>): Record<string, string> => {
+      const headers: Record<string, string> = { ...(extra ?? {}) };
+      if (authTokenRef.current) {
+        headers.Authorization = `Bearer ${authTokenRef.current}`;
+      }
+      return headers;
+    },
+    []
+  );
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const scrollAreaRef = useRef<HTMLDivElement | null>(null);
@@ -255,16 +275,50 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/voices')
+    fetch('/api/auth/status')
       .then((res) => (res.ok ? res.json() : null))
+      .then((data: { configured?: boolean } | null) => {
+        if (!cancelled && data && typeof data.configured === 'boolean') {
+          setAuthConfigured(data.configured);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) {
+          setAuthChecking(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!authToken) return;
+    let cancelled = false;
+    const headers = { Authorization: `Bearer ${authToken}` };
+    fetch('/api/voices', { headers })
+      .then((res) => {
+        if (res.status === 401) {
+          setAuthToken(null);
+          return null;
+        }
+        return res.ok ? res.json() : null;
+      })
       .then((data: { voices?: VoiceOption[] } | null) => {
         if (!cancelled && data?.voices && data.voices.length > 0) {
           setVoices(data.voices);
         }
       })
       .catch(() => {});
-    fetch('/api/shares')
-      .then((res) => (res.ok ? res.json() : null))
+    fetch('/api/shares', { headers })
+      .then((res) => {
+        if (res.status === 401) {
+          setAuthToken(null);
+          return null;
+        }
+        return res.ok ? res.json() : null;
+      })
       .then((data: { shares?: SharedResource[] } | null) => {
         if (!cancelled && Array.isArray(data?.shares)) {
           setShares(data.shares);
@@ -274,7 +328,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [authToken]);
 
   const handleLiveUserTranscript = useCallback(
     (chunk: string, isFinal: boolean) => {
@@ -501,6 +555,7 @@ export default function App() {
   );
 
   const liveAudio = useSoraLiveAudio({
+    authToken,
     voiceName: selectedVoice,
     mode,
     memoryEnabled,
@@ -608,8 +663,13 @@ export default function App() {
         form.append('file', file);
         const res = await fetch('/api/upload', {
           method: 'POST',
+          headers: getAuthHeaders(),
           body: form,
         });
+        if (res.status === 401) {
+          setAuthToken(null);
+          throw new Error('Session expirée. Veuillez saisir le mot de passe de Babacar.');
+        }
         const data = (await res.json().catch(() => ({}))) as {
           attachment?: ChatAttachment;
           share?: SharedResource;
@@ -649,9 +709,13 @@ export default function App() {
     try {
       const res = await fetch(`/api/shares/${encodeURIComponent(id)}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(patch),
       });
+      if (res.status === 401) {
+        setAuthToken(null);
+        return null;
+      }
       const data = (await res.json().catch(() => ({}))) as {
         share?: SharedResource;
       };
@@ -667,7 +731,12 @@ export default function App() {
     try {
       const res = await fetch(`/api/shares/${encodeURIComponent(id)}`, {
         method: 'DELETE',
+        headers: getAuthHeaders(),
       });
+      if (res.status === 401) {
+        setAuthToken(null);
+        return;
+      }
       if (res.ok) {
         setShares((prev) => prev.filter((s) => s.id !== id));
       }
@@ -735,7 +804,7 @@ export default function App() {
     try {
       const response = await fetch('/api/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           messages: nextHistory,
           mode,
@@ -744,6 +813,11 @@ export default function App() {
           webSearchEnabled,
         }),
       });
+
+      if (response.status === 401) {
+        setAuthToken(null);
+        throw new Error('Session verrouillée. Veuillez saisir le mot de passe de Babacar.');
+      }
 
       if (!response.ok || !response.body) {
         const errBody = (await response.json().catch(() => ({}))) as { error?: string };
@@ -975,6 +1049,40 @@ export default function App() {
     setMobileContextOpen(false);
   };
 
+  const handleLockWorkspace = async () => {
+    const tokenToRevoke = authTokenRef.current;
+    liveAudio.disconnect();
+    tts.stop();
+    setAuthToken(null);
+    setMobileNavOpen(false);
+    setMobileContextOpen(false);
+    if (tokenToRevoke) {
+      try {
+        await fetch('/api/auth/logout', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${tokenToRevoke}` },
+        });
+      } catch {
+        // ignore logout network failure
+      }
+    }
+  };
+
+  if (!authToken) {
+    return (
+      <BabacarAuthGate
+        configured={authConfigured}
+        checking={authChecking}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onAuthenticated={(token) => {
+          setAuthConfigured(true);
+          setAuthToken(token);
+        }}
+      />
+    );
+  }
+
   return (
     <div className="min-h-dvh flex flex-col bg-[#F6F6F3] dark:bg-[#0E1113] text-[#18181B] dark:text-[#F1F0EA] transition-colors duration-200">
       {/* Top Bar Contract: Zone 1 (Wordmark) — Zone 2 (single-line links / mobile & tablet sheet trigger) — Zone 3 (1 primary action) */}
@@ -1065,7 +1173,17 @@ export default function App() {
             <ChevronDown className="w-4 h-4 text-[#52525B] dark:text-[#9CA3AF] shrink-0" />
           </button>
 
-          <div className="shrink-0">
+          <div className="shrink-0 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleLockWorkspace()}
+              title="Verrouiller l’espace de Babacar"
+              aria-label="Verrouiller l’espace de Babacar"
+              className="min-h-[40px] md:min-h-0 px-2.5 sm:px-3 py-2 text-xs font-medium text-[#52525B] dark:text-[#CBD5E1] bg-white dark:bg-[#171E23] border border-[#DCDCD5] dark:border-[#2A333A] rounded-lg hover:text-[#18181B] dark:hover:text-white hover:border-[#0F766E]/45 dark:hover:border-[#2DD4BF]/45 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Lock className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden md:inline">Verrouiller</span>
+            </button>
             <button
               type="button"
               onClick={handleNewSession}
@@ -1112,6 +1230,7 @@ export default function App() {
       {activeView === 'osint' && (
         <main className="flex-1">
           <OsintPanel
+            authToken={authToken}
             findings={osintFindings}
             onAddFindings={(items) =>
               setOsintFindings((prev) => [...items, ...prev])

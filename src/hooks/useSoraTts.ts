@@ -10,10 +10,12 @@ const BROWSER_VOICE_PROFILES: Record<
   Zephyr: { pitch: 1.14, rate: 1.04, idx: 3 },
 };
 
-export function useSoraTts() {
+export function useSoraTts(authToken: string | null) {
   const [isSpeakingId, setIsSpeakingId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const authTokenRef = useRef<string | null>(authToken);
+  authTokenRef.current = authToken;
 
   const stop = useCallback(() => {
     if (abortRef.current) {
@@ -82,9 +84,15 @@ export function useSoraTts() {
       setIsSpeakingId(messageId);
 
       try {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+        };
+        if (authTokenRef.current) {
+          headers.Authorization = `Bearer ${authTokenRef.current}`;
+        }
         const res = await fetch('/api/tts', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({ text, voiceName }),
           signal: controller.signal,
         });

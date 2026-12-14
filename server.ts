@@ -55,6 +55,19 @@ import {
 } from './server/externalExchangesStore.ts';
 import { buildExpertPanelWithTangibleResources } from './server/panelTools.ts';
 import {
+  checkLoginRateLimit,
+  clearLoginFailures,
+  extractBearerToken,
+  isEnvPasswordActive,
+  isPasswordConfigured,
+  issueSessionToken,
+  recordLoginFailure,
+  revokeSessionToken,
+  setupInitialPassword,
+  verifyBabacarPassword,
+  verifySessionToken,
+} from './server/authStore.ts';
+import {
   CURATED_FEMALE_VOICES,
   type ChatAttachment,
   type ChatMessage,
@@ -2072,7 +2085,98 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  app.post('/api/upload', (req, res) => {
+  const requireBabacarAuth: express.RequestHandler = (req, res, next) => {
+    const token = extractBearerToken(req.headers.authorization);
+    const session = verifySessionToken(token);
+    if (!session) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(401).json({
+        error: 'Accès privé réservé à Babacar. Veuillez saisir le mot de passe.',
+      });
+      return;
+    }
+    next();
+  };
+
+  app.get('/api/auth/status', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const token = extractBearerToken(req.headers.authorization);
+    const session = verifySessionToken(token);
+    res.json({
+      configured: isPasswordConfigured(),
+      authenticated: Boolean(session),
+      managedByEnv: isEnvPasswordActive(),
+    });
+  });
+
+  app.post('/api/auth/setup', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (isPasswordConfigured()) {
+      res.status(403).json({
+        error: 'Le mot de passe d’accès de Babacar est déjà configuré.',
+      });
+      return;
+    }
+    const body = req.body as { password?: unknown };
+    const password = typeof body?.password === 'string' ? body.password : '';
+    const result = setupInitialPassword(password);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error || 'Mot de passe invalide.' });
+      return;
+    }
+    const issued = issueSessionToken();
+    res.status(201).json({
+      token: issued.token,
+      expiresAt: issued.expiresAt,
+      owner: 'Babacar',
+    });
+  });
+
+  app.post('/api/auth/login', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isPasswordConfigured()) {
+      res.status(409).json({
+        error: 'Aucun mot de passe n’est encore initialisé. Veuillez configurer votre accès.',
+      });
+      return;
+    }
+
+    const ipKey = req.ip || req.socket.remoteAddress || 'unknown';
+    const rate = checkLoginRateLimit(ipKey);
+    if (!rate.allowed) {
+      res.status(429).json({
+        error: `Trop de tentatives incorrectes. Réessayez dans ${rate.retryAfterSeconds} secondes.`,
+      });
+      return;
+    }
+
+    const body = req.body as { password?: unknown };
+    const password = typeof body?.password === 'string' ? body.password : '';
+    if (!verifyBabacarPassword(password)) {
+      recordLoginFailure(ipKey);
+      res.status(401).json({
+        error: 'Mot de passe incorrect. Cet espace est réservé à Babacar.',
+      });
+      return;
+    }
+
+    clearLoginFailures(ipKey);
+    const issued = issueSessionToken();
+    res.json({
+      token: issued.token,
+      expiresAt: issued.expiresAt,
+      owner: 'Babacar',
+    });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const token = extractBearerToken(req.headers.authorization);
+    revokeSessionToken(token);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/upload', requireBabacarAuth, (req, res) => {
     uploadMiddleware.single('file')(req, res, (err) => {
       if (err) {
         if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
@@ -2128,11 +2232,11 @@ async function startServer() {
     });
   });
 
-  app.get('/api/shares', (_req, res) => {
+  app.get('/api/shares', requireBabacarAuth, (_req, res) => {
     res.json({ shares: listShares() });
   });
 
-  app.patch('/api/shares/:id', (req, res) => {
+  app.patch('/api/shares/:id', requireBabacarAuth, (req, res) => {
     const body = req.body as {
       slug?: string;
       isPublic?: boolean;
@@ -2151,7 +2255,7 @@ async function startServer() {
     res.json({ share: result.resource });
   });
 
-  app.delete('/api/shares/:id', (req, res) => {
+  app.delete('/api/shares/:id', requireBabacarAuth, (req, res) => {
     const deleted = deleteShare(req.params.id);
     if (!deleted) {
       res.status(404).json({ error: 'Ressource introuvable.' });
@@ -2209,7 +2313,7 @@ async function startServer() {
       .send(renderPublicShareHtml(found.resource, found.slides));
   });
 
-  app.get('/api/voices', async (_req, res) => {
+  app.get('/api/voices', requireBabacarAuth, async (_req, res) => {
     try {
       const { voices = [] } = await liveAi.voices.list({
         type: ['prebuilt'],
@@ -2238,7 +2342,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/chat', async (req, res) => {
+  app.post('/api/chat', requireBabacarAuth, async (req, res) => {
     const body = req.body as {
       messages?: ChatMessage[];
       mode?: CommunicationMode;
@@ -2722,7 +2826,7 @@ async function startServer() {
     );
   };
 
-  app.post('/api/tts', async (req, res) => {
+  app.post('/api/tts', requireBabacarAuth, async (req, res) => {
     const body = req.body as { text?: string; voiceName?: string };
     const text = typeof body?.text === 'string' ? body.text.trim() : '';
     const requestedVoice =
@@ -2859,7 +2963,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/osint/inspect', async (req, res) => {
+  app.post('/api/osint/inspect', requireBabacarAuth, async (req, res) => {
     const body = req.body as {
       type?: 'domain' | 'email';
       target?: string;
@@ -2931,6 +3035,7 @@ async function startServer() {
   });
 
   wss.on('connection', (clientWs: WebSocket) => {
+    let wsAuthenticated = false;
     let liveSession: Awaited<ReturnType<typeof liveAi.live.connect>> | null = null;
     let transportMode: 'idle' | 'live' | 'relay' = 'idle';
     let currentMemoryEnabled = false;
@@ -4012,6 +4117,7 @@ async function startServer() {
     clientWs.on('message', async (rawData) => {
       let parsed: {
         type?: string;
+        authToken?: string;
         data?: string;
         text?: string;
         voiceName?: string;
@@ -4029,6 +4135,20 @@ async function startServer() {
       }
 
       if (parsed.type === 'init') {
+        if (!verifySessionToken(parsed.authToken)) {
+          safeSend({
+            type: 'error',
+            message: 'Accès privé réservé à Babacar. Veuillez vous authentifier.',
+          });
+          try {
+            clientWs.close(4401, 'Unauthorized');
+          } catch {
+            // ignore close error
+          }
+          return;
+        }
+        wsAuthenticated = true;
+
         if (!process.env.GEMINI_API_KEY) {
           safeSend({
             type: 'error',
@@ -4064,6 +4184,19 @@ async function startServer() {
           : [];
 
         void startLiveConnection(sessionEpoch);
+        return;
+      }
+
+      if (!wsAuthenticated) {
+        safeSend({
+          type: 'error',
+          message: 'Session non authentifiée.',
+        });
+        try {
+          clientWs.close(4401, 'Unauthorized');
+        } catch {
+          // ignore close error
+        }
         return;
       }
 
