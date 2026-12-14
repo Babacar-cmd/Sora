@@ -14,8 +14,10 @@ import {
   Globe,
   Image as ImageIcon,
   Info,
+  KeyRound,
   Layers,
   Lock,
+  LogOut,
   MessageCircle,
   Mic,
   MicOff,
@@ -29,12 +31,13 @@ import {
   ShieldCheck,
   Square,
   Sun,
+  User,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { AboutSoraView } from './components/AboutSoraView';
-import { BabacarAuthGate } from './components/BabacarAuthGate';
+import { BabacarAuthGate, type AccountProfile } from './components/BabacarAuthGate';
 import { BABACAR_AVATAR_SRC, BabacarAvatar } from './components/BabacarAvatar';
 import { MemoryPanel } from './components/MemoryPanel';
 import { OsintPanel } from './components/OsintPanel';
@@ -163,8 +166,19 @@ export default function App() {
   });
 
   const [authToken, setAuthToken] = useState<string | null>(null);
-  const [authConfigured, setAuthConfigured] = useState<boolean>(true);
+  const [authAccount, setAuthAccount] = useState<AccountProfile | null>(null);
+  const [hasAccount, setHasAccount] = useState<boolean>(false);
   const [authChecking, setAuthChecking] = useState<boolean>(true);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [passwordFormOpen, setPasswordFormOpen] = useState(false);
+  const [currentPasswordInput, setCurrentPasswordInput] = useState('');
+  const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [confirmNewPasswordInput, setConfirmNewPasswordInput] = useState('');
+  const [passwordChangeStatus, setPasswordChangeStatus] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const [changingPassword, setChangingPassword] = useState(false);
 
   const {
     memoryEnabled,
@@ -277,9 +291,9 @@ export default function App() {
     let cancelled = false;
     fetch('/api/auth/status')
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { configured?: boolean } | null) => {
-        if (!cancelled && data && typeof data.configured === 'boolean') {
-          setAuthConfigured(data.configured);
+      .then((data: { hasAccount?: boolean } | null) => {
+        if (!cancelled && data && typeof data.hasAccount === 'boolean') {
+          setHasAccount(data.hasAccount);
         }
       })
       .catch(() => {})
@@ -1054,6 +1068,10 @@ export default function App() {
     liveAudio.disconnect();
     tts.stop();
     setAuthToken(null);
+    setAuthAccount(null);
+    setAccountMenuOpen(false);
+    setPasswordFormOpen(false);
+    setPasswordChangeStatus(null);
     setMobileNavOpen(false);
     setMobileContextOpen(false);
     if (tokenToRevoke) {
@@ -1068,15 +1086,73 @@ export default function App() {
     }
   };
 
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordChangeStatus(null);
+    if (!currentPasswordInput || newPasswordInput.trim().length < 6) {
+      setPasswordChangeStatus({
+        type: 'error',
+        message: 'Le nouveau mot de passe doit contenir au moins 6 caractères.',
+      });
+      return;
+    }
+    if (newPasswordInput !== confirmNewPasswordInput) {
+      setPasswordChangeStatus({
+        type: 'error',
+        message: 'Les deux nouveaux mots de passe ne correspondent pas.',
+      });
+      return;
+    }
+    setChangingPassword(true);
+    try {
+      const res = await fetch('/api/auth/change-password', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          currentPassword: currentPasswordInput,
+          newPassword: newPasswordInput,
+        }),
+      });
+      if (res.status === 401) {
+        setAuthToken(null);
+        setAuthAccount(null);
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setPasswordChangeStatus({
+          type: 'error',
+          message: data.error || 'Impossible de modifier le mot de passe.',
+        });
+        return;
+      }
+      setCurrentPasswordInput('');
+      setNewPasswordInput('');
+      setConfirmNewPasswordInput('');
+      setPasswordChangeStatus({
+        type: 'success',
+        message: 'Mot de passe mis à jour avec succès.',
+      });
+    } catch {
+      setPasswordChangeStatus({
+        type: 'error',
+        message: 'Impossible de joindre le serveur.',
+      });
+    } finally {
+      setChangingPassword(false);
+    }
+  };
+
   if (!authToken) {
     return (
       <BabacarAuthGate
-        configured={authConfigured}
+        hasAccount={hasAccount}
         checking={authChecking}
         theme={theme}
         onToggleTheme={toggleTheme}
-        onAuthenticated={(token) => {
-          setAuthConfigured(true);
+        onAuthenticated={(token, account) => {
+          setHasAccount(true);
+          setAuthAccount(account);
           setAuthToken(token);
         }}
       />
@@ -1173,17 +1249,128 @@ export default function App() {
             <ChevronDown className="w-4 h-4 text-[#52525B] dark:text-[#9CA3AF] shrink-0" />
           </button>
 
-          <div className="shrink-0 flex items-center gap-2">
+          <div className="shrink-0 flex items-center gap-2 relative">
             <button
               type="button"
-              onClick={() => void handleLockWorkspace()}
-              title="Verrouiller l’espace de Babacar"
-              aria-label="Verrouiller l’espace de Babacar"
+              onClick={() => {
+                setAccountMenuOpen((prev) => !prev);
+                setPasswordChangeStatus(null);
+              }}
+              aria-expanded={accountMenuOpen}
+              title={`Compte ${authAccount?.displayName || 'Babacar'}`}
               className="min-h-[40px] md:min-h-0 px-2.5 sm:px-3 py-2 text-xs font-medium text-[#52525B] dark:text-[#CBD5E1] bg-white dark:bg-[#171E23] border border-[#DCDCD5] dark:border-[#2A333A] rounded-lg hover:text-[#18181B] dark:hover:text-white hover:border-[#0F766E]/45 dark:hover:border-[#2DD4BF]/45 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Lock className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden md:inline">Verrouiller</span>
+              <User className="w-3.5 h-3.5 shrink-0 text-[#0F766E] dark:text-[#2DD4BF]" />
+              <span className="hidden md:inline max-w-[110px] truncate">
+                {authAccount?.displayName || 'Babacar'}
+              </span>
+              <ChevronDown className="w-3 h-3 shrink-0 opacity-70" />
             </button>
+
+            {accountMenuOpen && (
+              <>
+                <button
+                  type="button"
+                  aria-label="Fermer le menu du compte"
+                  onClick={() => setAccountMenuOpen(false)}
+                  className="fixed inset-0 z-40 cursor-default"
+                />
+                <div className="absolute right-0 top-12 z-50 w-72 rounded-2xl bg-white dark:bg-[#151A1E] border border-[#E4E2DA] dark:border-[#263038] shadow-[0_18px_45px_rgba(24,24,27,0.12)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.5)] p-4 space-y-3">
+                  <div className="flex items-center gap-2.5 pb-3 border-b border-[#EEEDE8] dark:border-[#232C33]">
+                    <BabacarAvatar size="sm" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-[#18181B] dark:text-[#F5F4EF] truncate">
+                        {authAccount?.displayName || 'Babacar'}
+                      </p>
+                      <p className="text-xs text-[#71717A] dark:text-[#9CA3AF] truncate">
+                        {authAccount?.identifier || 'Compte privé'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPasswordFormOpen((prev) => !prev);
+                      setPasswordChangeStatus(null);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-[#3F3F46] dark:text-[#CBD5E1] hover:bg-[#F4F3EE] dark:hover:bg-[#1C2329] inline-flex items-center justify-between transition-colors cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <KeyRound className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+                      Changer de mot de passe
+                    </span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform ${
+                        passwordFormOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {passwordFormOpen && (
+                    <form
+                      onSubmit={handleChangePassword}
+                      className="space-y-2 pt-1 pb-1"
+                    >
+                      <input
+                        type="password"
+                        autoComplete="current-password"
+                        value={currentPasswordInput}
+                        onChange={(e) => setCurrentPasswordInput(e.target.value)}
+                        placeholder="Mot de passe actuel"
+                        className="w-full px-3 py-2 text-xs bg-[#FAF9F6] dark:bg-[#101418] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F1F0EA] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF]"
+                      />
+                      <input
+                        type="password"
+                        autoComplete="new-password"
+                        value={newPasswordInput}
+                        onChange={(e) => setNewPasswordInput(e.target.value)}
+                        placeholder="Nouveau mot de passe (6+ car.)"
+                        className="w-full px-3 py-2 text-xs bg-[#FAF9F6] dark:bg-[#101418] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F1F0EA] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF]"
+                      />
+                      <input
+                        type="password"
+                        autoComplete="new-password"
+                        value={confirmNewPasswordInput}
+                        onChange={(e) =>
+                          setConfirmNewPasswordInput(e.target.value)
+                        }
+                        placeholder="Confirmer le nouveau mot de passe"
+                        className="w-full px-3 py-2 text-xs bg-[#FAF9F6] dark:bg-[#101418] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F1F0EA] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF]"
+                      />
+                      {passwordChangeStatus && (
+                        <p
+                          className={`text-[11px] leading-snug ${
+                            passwordChangeStatus.type === 'success'
+                              ? 'text-[#0F766E] dark:text-[#2DD4BF]'
+                              : 'text-[#B91C1C] dark:text-[#FCA5A5]'
+                          }`}
+                        >
+                          {passwordChangeStatus.message}
+                        </p>
+                      )}
+                      <button
+                        type="submit"
+                        disabled={changingPassword}
+                        className="w-full py-2 px-3 rounded-lg bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-50 text-white text-xs font-medium transition-colors cursor-pointer"
+                      >
+                        {changingPassword ? 'Mise à jour...' : 'Enregistrer'}
+                      </button>
+                    </form>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => void handleLockWorkspace()}
+                    className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-[#B91C1C] dark:text-[#FCA5A5] hover:bg-[#FEF2F2] dark:hover:bg-[#2C1618] inline-flex items-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5 shrink-0" />
+                    Se déconnecter
+                  </button>
+                </div>
+              </>
+            )}
+
             <button
               type="button"
               onClick={handleNewSession}

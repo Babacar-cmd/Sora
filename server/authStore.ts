@@ -3,14 +3,27 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-interface StoredCredential {
+export interface PublicAccountProfile {
+  displayName: string;
+  identifier: string;
+  createdAt: number;
+}
+
+interface StoredAccountRecord {
+  id: string;
+  displayName: string;
+  identifier: string;
+  identifierNormalized: string;
   saltHex: string;
   hashHex: string;
+  createdAt: number;
   updatedAt: number;
 }
 
-interface SessionPayload {
-  sub: 'babacar';
+export interface SessionPayload {
+  sub: string;
+  identifier: string;
+  displayName: string;
   jti: string;
   iat: number;
   exp: number;
@@ -48,64 +61,75 @@ function resolveWritableAuthDir(): string | null {
 }
 
 const AUTH_DIR = resolveWritableAuthDir();
-const CREDENTIAL_FILE = AUTH_DIR ? path.join(AUTH_DIR, 'credentials.json') : null;
+const ACCOUNT_FILE = AUTH_DIR ? path.join(AUTH_DIR, 'account.json') : null;
 
-let inMemoryCredential: StoredCredential | null = null;
+let inMemoryAccount: StoredAccountRecord | null = null;
 
-function readStoredCredential(): StoredCredential | null {
-  if (inMemoryCredential) return inMemoryCredential;
-  if (!CREDENTIAL_FILE) return null;
-  try {
-    if (!fs.existsSync(CREDENTIAL_FILE)) return null;
-    const raw = fs.readFileSync(CREDENTIAL_FILE, 'utf8');
-    const parsed = JSON.parse(raw) as Partial<StoredCredential>;
-    if (
-      typeof parsed.saltHex === 'string' &&
-      typeof parsed.hashHex === 'string' &&
-      parsed.saltHex.length >= 32 &&
-      parsed.hashHex.length >= 64
-    ) {
-      inMemoryCredential = {
-        saltHex: parsed.saltHex,
-        hashHex: parsed.hashHex,
-        updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
-      };
-      return inMemoryCredential;
+function readStoredAccount(): StoredAccountRecord | null {
+  if (ACCOUNT_FILE) {
+    try {
+      if (!fs.existsSync(ACCOUNT_FILE)) {
+        inMemoryAccount = null;
+        return null;
+      }
+      const raw = fs.readFileSync(ACCOUNT_FILE, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<StoredAccountRecord>;
+      if (
+        typeof parsed.id === 'string' &&
+        typeof parsed.displayName === 'string' &&
+        typeof parsed.identifier === 'string' &&
+        typeof parsed.identifierNormalized === 'string' &&
+        typeof parsed.saltHex === 'string' &&
+        typeof parsed.hashHex === 'string' &&
+        parsed.saltHex.length >= 32 &&
+        parsed.hashHex.length >= 64
+      ) {
+        inMemoryAccount = {
+          id: parsed.id,
+          displayName: parsed.displayName,
+          identifier: parsed.identifier,
+          identifierNormalized: parsed.identifierNormalized,
+          saltHex: parsed.saltHex,
+          hashHex: parsed.hashHex,
+          createdAt: typeof parsed.createdAt === 'number' ? parsed.createdAt : Date.now(),
+          updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
+        };
+        return inMemoryAccount;
+      }
+    } catch {
+      // ignore corrupt account file
     }
-  } catch {
-    // ignore corrupt credential file
   }
-  return null;
+  return inMemoryAccount;
 }
 
-function writeStoredCredential(cred: StoredCredential): void {
-  inMemoryCredential = cred;
-  if (!CREDENTIAL_FILE || !AUTH_DIR) return;
+function writeStoredAccount(record: StoredAccountRecord): void {
+  inMemoryAccount = record;
+  if (!ACCOUNT_FILE || !AUTH_DIR) return;
   try {
     fs.mkdirSync(AUTH_DIR, { recursive: true });
-    fs.writeFileSync(CREDENTIAL_FILE, JSON.stringify(cred, null, 2), {
+    fs.writeFileSync(ACCOUNT_FILE, JSON.stringify(record, null, 2), {
       encoding: 'utf8',
       mode: 0o600,
     });
   } catch (err) {
-    console.warn('Could not persist auth credential file:', err);
+    console.warn('Could not persist Babacar account file:', err);
   }
 }
 
-function hashPasswordScrypt(password: string): StoredCredential {
+function hashPasswordScrypt(password: string): { saltHex: string; hashHex: string } {
   const salt = crypto.randomBytes(16);
   const derived = crypto.scryptSync(password, salt, 64);
   return {
     saltHex: salt.toString('hex'),
     hashHex: derived.toString('hex'),
-    updatedAt: Date.now(),
   };
 }
 
-function verifyPasswordScrypt(password: string, cred: StoredCredential): boolean {
+function verifyPasswordScrypt(password: string, saltHex: string, hashHex: string): boolean {
   try {
-    const salt = Buffer.from(cred.saltHex, 'hex');
-    const expected = Buffer.from(cred.hashHex, 'hex');
+    const salt = Buffer.from(saltHex, 'hex');
+    const expected = Buffer.from(hashHex, 'hex');
     const actual = crypto.scryptSync(password, salt, expected.length);
     if (actual.length !== expected.length) return false;
     return crypto.timingSafeEqual(actual, expected);
@@ -114,63 +138,171 @@ function verifyPasswordScrypt(password: string, cred: StoredCredential): boolean
   }
 }
 
-function getEnvPassword(): string | null {
-  const raw = process.env.BABACAR_ACCESS_PASSWORD;
-  if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
-  return trimmed.length > 0 ? trimmed : null;
+function toPublicProfile(record: StoredAccountRecord): PublicAccountProfile {
+  return {
+    displayName: record.displayName,
+    identifier: record.identifier,
+    createdAt: record.createdAt,
+  };
 }
 
-export function isPasswordConfigured(): boolean {
-  if (getEnvPassword() !== null) return true;
-  return readStoredCredential() !== null;
+function normalizeIdentifier(identifier: string): string {
+  return identifier.trim().toLowerCase();
 }
 
-export function isEnvPasswordActive(): boolean {
-  return getEnvPassword() !== null;
+export function hasRegisteredAccount(): boolean {
+  return readStoredAccount() !== null;
 }
 
-export function setupInitialPassword(password: string): {
+export function getPublicAccountProfile(): PublicAccountProfile | null {
+  const record = readStoredAccount();
+  return record ? toPublicProfile(record) : null;
+}
+
+export function registerBabacarAccount(input: {
+  displayName: string;
+  identifier: string;
+  password: string;
+}): {
   ok: boolean;
+  code?: 'ALREADY_EXISTS' | 'INVALID_INPUT';
   error?: string;
+  account?: PublicAccountProfile;
+  accountId?: string;
 } {
-  if (isPasswordConfigured()) {
+  if (hasRegisteredAccount()) {
     return {
       ok: false,
-      error: 'L’accès est déjà protégé par un mot de passe configuré.',
+      code: 'ALREADY_EXISTS',
+      error:
+        'Le compte privé de Babacar existe déjà. Connectez-vous avec votre identifiant et votre mot de passe.',
     };
   }
-  const clean = password.trim();
-  if (clean.length < 6 || clean.length > 128) {
+
+  const displayName = input.displayName.trim().replace(/\s+/g, ' ');
+  const identifier = input.identifier.trim();
+  const password = input.password;
+
+  if (displayName.length < 2 || displayName.length > 60) {
     return {
       ok: false,
+      code: 'INVALID_INPUT',
+      error: 'Le nom du compte doit contenir entre 2 et 60 caractères.',
+    };
+  }
+
+  if (
+    identifier.length < 3 ||
+    identifier.length > 100 ||
+    /\s/.test(identifier) ||
+    !/^[a-zA-Z0-9._@+-]+$/.test(identifier)
+  ) {
+    return {
+      ok: false,
+      code: 'INVALID_INPUT',
+      error:
+        'Choisissez un identifiant ou une adresse e-mail valide (3 à 100 caractères, sans espace).',
+    };
+  }
+
+  if (password.trim().length < 6 || password.length > 128) {
+    return {
+      ok: false,
+      code: 'INVALID_INPUT',
       error: 'Le mot de passe doit contenir entre 6 et 128 caractères.',
     };
   }
-  const hashed = hashPasswordScrypt(clean);
-  writeStoredCredential(hashed);
-  return { ok: true };
+
+  const now = Date.now();
+  const { saltHex, hashHex } = hashPasswordScrypt(password);
+  const record: StoredAccountRecord = {
+    id: crypto.randomUUID(),
+    displayName,
+    identifier,
+    identifierNormalized: normalizeIdentifier(identifier),
+    saltHex,
+    hashHex,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  writeStoredAccount(record);
+  return {
+    ok: true,
+    account: toPublicProfile(record),
+    accountId: record.id,
+  };
 }
 
-export function verifyBabacarPassword(candidate: string): boolean {
-  if (typeof candidate !== 'string' || candidate.length === 0 || candidate.length > 128) {
-    return false;
+export function verifyAccountLogin(
+  identifier: string,
+  password: string
+): {
+  ok: boolean;
+  account?: PublicAccountProfile;
+  accountId?: string;
+} {
+  const stored = readStoredAccount();
+  if (!stored) return { ok: false };
+  if (
+    typeof identifier !== 'string' ||
+    typeof password !== 'string' ||
+    identifier.trim().length === 0 ||
+    identifier.length > 120 ||
+    password.length === 0 ||
+    password.length > 128
+  ) {
+    return { ok: false };
   }
 
-  // Configured environment secret always takes precedence over any stored hash
-  const envPass = getEnvPassword();
-  if (envPass !== null) {
-    const expectedDigest = crypto.createHash('sha256').update(envPass, 'utf8').digest();
-    const candidateDigest = crypto
-      .createHash('sha256')
-      .update(candidate, 'utf8')
-      .digest();
-    return crypto.timingSafeEqual(expectedDigest, candidateDigest);
+  const expectedIdDigest = crypto
+    .createHash('sha256')
+    .update(stored.identifierNormalized, 'utf8')
+    .digest();
+  const providedIdDigest = crypto
+    .createHash('sha256')
+    .update(normalizeIdentifier(identifier), 'utf8')
+    .digest();
+
+  const idMatches = crypto.timingSafeEqual(expectedIdDigest, providedIdDigest);
+  const passwordMatches = verifyPasswordScrypt(password, stored.saltHex, stored.hashHex);
+
+  if (!idMatches || !passwordMatches) {
+    return { ok: false };
   }
 
-  const stored = readStoredCredential();
-  if (!stored) return false;
-  return verifyPasswordScrypt(candidate, stored);
+  return {
+    ok: true,
+    account: toPublicProfile(stored),
+    accountId: stored.id,
+  };
+}
+
+export function changeAccountPassword(
+  currentPassword: string,
+  newPassword: string
+): { ok: boolean; error?: string } {
+  const stored = readStoredAccount();
+  if (!stored) {
+    return { ok: false, error: 'Aucun compte n’est encore créé.' };
+  }
+  if (!verifyPasswordScrypt(currentPassword, stored.saltHex, stored.hashHex)) {
+    return { ok: false, error: 'Le mot de passe actuel est incorrect.' };
+  }
+  if (newPassword.trim().length < 6 || newPassword.length > 128) {
+    return {
+      ok: false,
+      error: 'Le nouveau mot de passe doit contenir entre 6 et 128 caractères.',
+    };
+  }
+  const { saltHex, hashHex } = hashPasswordScrypt(newPassword);
+  writeStoredAccount({
+    ...stored,
+    saltHex,
+    hashHex,
+    updatedAt: Date.now(),
+  });
+  return { ok: true };
 }
 
 function pruneRevokedTokens(): void {
@@ -182,10 +314,16 @@ function pruneRevokedTokens(): void {
   }
 }
 
-export function issueSessionToken(): { token: string; expiresAt: number } {
+export function issueSessionToken(account: {
+  id: string;
+  identifier: string;
+  displayName: string;
+}): { token: string; expiresAt: number } {
   const now = Date.now();
   const payload: SessionPayload = {
-    sub: 'babacar',
+    sub: account.id,
+    identifier: account.identifier,
+    displayName: account.displayName,
     jti: crypto.randomBytes(16).toString('hex'),
     iat: now,
     exp: now + SESSION_TTL_MS,
@@ -221,8 +359,10 @@ export function verifySessionToken(token?: string | null): SessionPayload | null
       Buffer.from(payloadB64, 'base64url').toString('utf8')
     ) as Partial<SessionPayload>;
 
+    const stored = readStoredAccount();
     if (
-      decoded.sub !== 'babacar' ||
+      !stored ||
+      decoded.sub !== stored.id ||
       typeof decoded.jti !== 'string' ||
       typeof decoded.exp !== 'number' ||
       decoded.exp <= Date.now()

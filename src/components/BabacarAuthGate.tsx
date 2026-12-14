@@ -1,23 +1,41 @@
 import { useState } from 'react';
-import { Eye, EyeOff, Lock, Moon, ShieldCheck, Sun } from 'lucide-react';
+import {
+  Eye,
+  EyeOff,
+  Lock,
+  LogIn,
+  Moon,
+  ShieldCheck,
+  Sun,
+  User,
+  UserPlus,
+} from 'lucide-react';
 import { BabacarAvatar } from './BabacarAvatar';
 import { SoraAvatar } from './SoraAvatar';
 
+export interface AccountProfile {
+  displayName: string;
+  identifier: string;
+  createdAt: number;
+}
+
 interface BabacarAuthGateProps {
-  configured: boolean;
+  hasAccount: boolean;
   checking: boolean;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
-  onAuthenticated: (token: string) => void;
+  onAuthenticated: (token: string, account: AccountProfile) => void;
 }
 
 export function BabacarAuthGate({
-  configured,
+  hasAccount,
   checking,
   theme,
   onToggleTheme,
   onAuthenticated,
 }: BabacarAuthGateProps) {
+  const [displayName, setDisplayName] = useState('Babacar');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -27,47 +45,74 @@ export function BabacarAuthGate({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    const trimmed = password.trim();
-    if (!trimmed) {
-      setError('Veuillez saisir le mot de passe.');
-      return;
-    }
 
-    if (!configured) {
-      if (trimmed.length < 6) {
+    const cleanId = identifier.trim();
+    const cleanName = displayName.trim();
+
+    if (!hasAccount) {
+      if (cleanName.length < 2) {
+        setError('Veuillez indiquer le nom de votre compte (au moins 2 caractères).');
+        return;
+      }
+      if (cleanId.length < 3 || /\s/.test(cleanId)) {
+        setError(
+          'Veuillez choisir un identifiant ou une adresse e-mail valide (sans espace).'
+        );
+        return;
+      }
+      if (password.trim().length < 6) {
         setError('Le mot de passe doit contenir au moins 6 caractères.');
         return;
       }
-      if (trimmed !== confirmPassword.trim()) {
+      if (password !== confirmPassword) {
         setError('Les deux mots de passe ne correspondent pas.');
+        return;
+      }
+    } else {
+      if (!cleanId) {
+        setError('Veuillez saisir votre identifiant ou votre adresse e-mail.');
+        return;
+      }
+      if (!password) {
+        setError('Veuillez saisir votre mot de passe.');
         return;
       }
     }
 
     setSubmitting(true);
     try {
-      const endpoint = configured ? '/api/auth/login' : '/api/auth/setup';
+      const endpoint = hasAccount ? '/api/auth/login' : '/api/auth/register';
+      const payload = hasAccount
+        ? { identifier: cleanId, password }
+        : { displayName: cleanName, identifier: cleanId, password };
+
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: trimmed }),
+        body: JSON.stringify(payload),
       });
+
       const data = (await res.json().catch(() => ({}))) as {
         token?: string;
+        account?: AccountProfile;
         error?: string;
       };
-      if (!res.ok || !data.token) {
+
+      if (!res.ok || !data.token || !data.account) {
         setError(
           data.error ||
-            'Mot de passe incorrect. Cet espace privé est réservé à Babacar.'
+            (hasAccount
+              ? 'Identifiant ou mot de passe incorrect.'
+              : 'Impossible de créer le compte pour le moment.')
         );
         return;
       }
+
       setPassword('');
       setConfirmPassword('');
-      onAuthenticated(data.token);
+      onAuthenticated(data.token, data.account);
     } catch {
-      setError('Impossible de joindre le serveur pour vérifier l’accès.');
+      setError('Impossible de joindre le serveur pour vérifier votre compte.');
     } finally {
       setSubmitting(false);
     }
@@ -99,53 +144,108 @@ export function BabacarAuthGate({
             </div>
 
             <div className="mt-4 inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#0F766E] dark:text-[#2DD4BF]">
-              <Lock className="w-3.5 h-3.5" />
+              {hasAccount ? (
+                <Lock className="w-3.5 h-3.5" />
+              ) : (
+                <UserPlus className="w-3.5 h-3.5" />
+              )}
               <span>
                 {checking
-                  ? 'Vérification de l’accès'
-                  : configured
-                  ? 'Accès réservé à Babacar'
-                  : 'Configuration initiale'}
+                  ? 'Vérification du compte'
+                  : hasAccount
+                  ? 'Compte personnel de Babacar'
+                  : 'Création du compte Babacar'}
               </span>
             </div>
 
             <h1 className="mt-2 font-serif text-2xl font-semibold text-[#18181B] dark:text-[#F5F4EF]">
-              {configured
-                ? 'Bon retour, Babacar'
-                : 'Protéger votre espace Sora'}
+              {hasAccount
+                ? 'Connectez-vous avant de discuter'
+                : 'Créez votre compte Babacar'}
             </h1>
             <p className="mt-1.5 text-sm text-[#52525B] dark:text-[#9CA3AF] leading-relaxed">
-              {configured
-                ? 'Saisis ton mot de passe personnel pour retrouver Sora, ta mémoire et tes conversations privées.'
-                : 'Définis le mot de passe personnel que seul Babacar utilisera pour déverrouiller cet espace.'}
+              {hasAccount
+                ? 'Utilisez votre identifiant et votre mot de passe personnels pour ouvrir votre session avec Sora.'
+                : 'Définissez votre identifiant et votre mot de passe personnels. Vous utiliserez ensuite ce compte avant chaque discussion avec Sora.'}
             </p>
           </div>
 
           {checking ? (
             <div className="py-6 text-center text-xs text-[#71717A] dark:text-[#9CA3AF]">
-              Chargement de la protection...
+              Chargement de votre espace...
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
+              {!hasAccount && (
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="babacar-display-name"
+                    className="block text-xs font-medium text-[#3F3F46] dark:text-[#CBD5E1]"
+                  >
+                    Nom du compte
+                  </label>
+                  <div className="relative">
+                    <User className="w-4 h-4 text-[#71717A] dark:text-[#9CA3AF] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="babacar-display-name"
+                      type="text"
+                      autoComplete="name"
+                      value={displayName}
+                      onChange={(e) => {
+                        setDisplayName(e.target.value);
+                        if (error) setError(null);
+                      }}
+                      placeholder="Ex. Babacar Mbow"
+                      className="w-full min-h-[46px] pl-10 pr-3.5 py-2.5 text-sm bg-[#FAF9F6] dark:bg-[#101418] border border-[#DCDCD5] dark:border-[#2C353C] rounded-xl text-[#18181B] dark:text-[#F1F0EA] placeholder:text-[#71717A] dark:placeholder:text-[#7E8790] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF] transition-colors"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="babacar-identifier"
+                  className="block text-xs font-medium text-[#3F3F46] dark:text-[#CBD5E1]"
+                >
+                  Identifiant ou adresse e-mail
+                </label>
+                <input
+                  id="babacar-identifier"
+                  type="text"
+                  autoComplete="username"
+                  autoFocus
+                  value={identifier}
+                  onChange={(e) => {
+                    setIdentifier(e.target.value);
+                    if (error) setError(null);
+                  }}
+                  placeholder="Ex. babacar ou babacar@email.com"
+                  className="w-full min-h-[46px] px-3.5 py-2.5 text-sm bg-[#FAF9F6] dark:bg-[#101418] border border-[#DCDCD5] dark:border-[#2C353C] rounded-xl text-[#18181B] dark:text-[#F1F0EA] placeholder:text-[#71717A] dark:placeholder:text-[#7E8790] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF] transition-colors"
+                />
+              </div>
+
               <div className="space-y-1.5">
                 <label
                   htmlFor="babacar-password"
                   className="block text-xs font-medium text-[#3F3F46] dark:text-[#CBD5E1]"
                 >
-                  {configured ? 'Mot de passe de Babacar' : 'Choisir le mot de passe'}
+                  {hasAccount ? 'Mot de passe' : 'Choisir un mot de passe'}
                 </label>
                 <div className="relative">
                   <input
                     id="babacar-password"
                     type={showPassword ? 'text' : 'password'}
-                    autoComplete={configured ? 'current-password' : 'new-password'}
-                    autoFocus
+                    autoComplete={hasAccount ? 'current-password' : 'new-password'}
                     value={password}
                     onChange={(e) => {
                       setPassword(e.target.value);
                       if (error) setError(null);
                     }}
-                    placeholder="Entrez votre mot de passe"
+                    placeholder={
+                      hasAccount
+                        ? 'Saisissez votre mot de passe'
+                        : 'Minimum 6 caractères'
+                    }
                     className="w-full min-h-[46px] pl-3.5 pr-11 py-2.5 text-sm bg-[#FAF9F6] dark:bg-[#101418] border border-[#DCDCD5] dark:border-[#2C353C] rounded-xl text-[#18181B] dark:text-[#F1F0EA] placeholder:text-[#71717A] dark:placeholder:text-[#7E8790] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF] transition-colors"
                   />
                   <button
@@ -167,7 +267,7 @@ export function BabacarAuthGate({
                 </div>
               </div>
 
-              {!configured && (
+              {!hasAccount && (
                 <div className="space-y-1.5">
                   <label
                     htmlFor="babacar-password-confirm"
@@ -184,7 +284,7 @@ export function BabacarAuthGate({
                       setConfirmPassword(e.target.value);
                       if (error) setError(null);
                     }}
-                    placeholder="Confirmez le mot de passe"
+                    placeholder="Confirmez votre mot de passe"
                     className="w-full min-h-[46px] px-3.5 py-2.5 text-sm bg-[#FAF9F6] dark:bg-[#101418] border border-[#DCDCD5] dark:border-[#2C353C] rounded-xl text-[#18181B] dark:text-[#F1F0EA] placeholder:text-[#71717A] dark:placeholder:text-[#7E8790] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF] transition-colors"
                   />
                 </div>
@@ -201,16 +301,22 @@ export function BabacarAuthGate({
 
               <button
                 type="submit"
-                disabled={submitting || !password.trim()}
+                disabled={submitting || !identifier.trim() || !password}
                 className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-45 text-white text-sm font-semibold transition-colors cursor-pointer"
               >
-                <Lock className="w-4 h-4 shrink-0" />
+                {hasAccount ? (
+                  <LogIn className="w-4 h-4 shrink-0" />
+                ) : (
+                  <UserPlus className="w-4 h-4 shrink-0" />
+                )}
                 <span>
                   {submitting
-                    ? 'Vérification...'
-                    : configured
-                    ? 'Déverrouiller Sora'
-                    : 'Activer la protection'}
+                    ? hasAccount
+                      ? 'Connexion...'
+                      : 'Création du compte...'
+                    : hasAccount
+                    ? 'Se connecter à Sora'
+                    : 'Créer mon compte'}
                 </span>
               </button>
             </form>

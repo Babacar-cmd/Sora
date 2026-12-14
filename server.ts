@@ -55,16 +55,17 @@ import {
 } from './server/externalExchangesStore.ts';
 import { buildExpertPanelWithTangibleResources } from './server/panelTools.ts';
 import {
+  changeAccountPassword,
   checkLoginRateLimit,
   clearLoginFailures,
   extractBearerToken,
-  isEnvPasswordActive,
-  isPasswordConfigured,
+  getPublicAccountProfile,
+  hasRegisteredAccount,
   issueSessionToken,
   recordLoginFailure,
+  registerBabacarAccount,
   revokeSessionToken,
-  setupInitialPassword,
-  verifyBabacarPassword,
+  verifyAccountLogin,
   verifySessionToken,
 } from './server/authStore.ts';
 import {
@@ -2091,7 +2092,7 @@ async function startServer() {
     if (!session) {
       res.setHeader('Cache-Control', 'no-store');
       res.status(401).json({
-        error: 'Accès privé réservé à Babacar. Veuillez saisir le mot de passe.',
+        error: 'Accès privé réservé au compte de Babacar. Veuillez vous connecter.',
       });
       return;
     }
@@ -2103,40 +2104,56 @@ async function startServer() {
     const token = extractBearerToken(req.headers.authorization);
     const session = verifySessionToken(token);
     res.json({
-      configured: isPasswordConfigured(),
+      hasAccount: hasRegisteredAccount(),
       authenticated: Boolean(session),
-      managedByEnv: isEnvPasswordActive(),
+      account: session ? getPublicAccountProfile() : null,
     });
   });
 
-  app.post('/api/auth/setup', (req, res) => {
+  app.post('/api/auth/register', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (isPasswordConfigured()) {
-      res.status(403).json({
-        error: 'Le mot de passe d’accès de Babacar est déjà configuré.',
+    const body = req.body as {
+      displayName?: unknown;
+      identifier?: unknown;
+      password?: unknown;
+    };
+    const displayName =
+      typeof body?.displayName === 'string' ? body.displayName : '';
+    const identifier =
+      typeof body?.identifier === 'string' ? body.identifier : '';
+    const password = typeof body?.password === 'string' ? body.password : '';
+
+    const result = registerBabacarAccount({
+      displayName,
+      identifier,
+      password,
+    });
+
+    if (!result.ok || !result.account || !result.accountId) {
+      res.status(result.code === 'ALREADY_EXISTS' ? 409 : 400).json({
+        error: result.error || 'Impossible de créer le compte.',
       });
       return;
     }
-    const body = req.body as { password?: unknown };
-    const password = typeof body?.password === 'string' ? body.password : '';
-    const result = setupInitialPassword(password);
-    if (!result.ok) {
-      res.status(400).json({ error: result.error || 'Mot de passe invalide.' });
-      return;
-    }
-    const issued = issueSessionToken();
+
+    const issued = issueSessionToken({
+      id: result.accountId,
+      identifier: result.account.identifier,
+      displayName: result.account.displayName,
+    });
     res.status(201).json({
       token: issued.token,
       expiresAt: issued.expiresAt,
-      owner: 'Babacar',
+      account: result.account,
     });
   });
 
   app.post('/api/auth/login', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (!isPasswordConfigured()) {
+    if (!hasRegisteredAccount()) {
       res.status(409).json({
-        error: 'Aucun mot de passe n’est encore initialisé. Veuillez configurer votre accès.',
+        error:
+          'Aucun compte Babacar n’est encore créé. Veuillez d’abord créer votre compte.',
       });
       return;
     }
@@ -2150,23 +2167,45 @@ async function startServer() {
       return;
     }
 
-    const body = req.body as { password?: unknown };
+    const body = req.body as { identifier?: unknown; password?: unknown };
+    const identifier =
+      typeof body?.identifier === 'string' ? body.identifier : '';
     const password = typeof body?.password === 'string' ? body.password : '';
-    if (!verifyBabacarPassword(password)) {
+    const verified = verifyAccountLogin(identifier, password);
+    if (!verified.ok || !verified.account || !verified.accountId) {
       recordLoginFailure(ipKey);
       res.status(401).json({
-        error: 'Mot de passe incorrect. Cet espace est réservé à Babacar.',
+        error: 'Identifiant ou mot de passe incorrect.',
       });
       return;
     }
 
     clearLoginFailures(ipKey);
-    const issued = issueSessionToken();
+    const issued = issueSessionToken({
+      id: verified.accountId,
+      identifier: verified.account.identifier,
+      displayName: verified.account.displayName,
+    });
     res.json({
       token: issued.token,
       expiresAt: issued.expiresAt,
-      owner: 'Babacar',
+      account: verified.account,
     });
+  });
+
+  app.post('/api/auth/change-password', requireBabacarAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body as { currentPassword?: unknown; newPassword?: unknown };
+    const currentPassword =
+      typeof body?.currentPassword === 'string' ? body.currentPassword : '';
+    const newPassword =
+      typeof body?.newPassword === 'string' ? body.newPassword : '';
+    const result = changeAccountPassword(currentPassword, newPassword);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error || 'Modification impossible.' });
+      return;
+    }
+    res.json({ ok: true });
   });
 
   app.post('/api/auth/logout', (req, res) => {
