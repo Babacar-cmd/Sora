@@ -169,6 +169,8 @@ export default function App() {
   const [authAccount, setAuthAccount] = useState<AccountProfile | null>(null);
   const [hasAccount, setHasAccount] = useState<boolean>(false);
   const [authChecking, setAuthChecking] = useState<boolean>(true);
+  const [authConnectionError, setAuthConnectionError] = useState<string | null>(null);
+  const [authCheckNonce, setAuthCheckNonce] = useState<number>(0);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [passwordFormOpen, setPasswordFormOpen] = useState(false);
   const [currentPasswordInput, setCurrentPasswordInput] = useState('');
@@ -289,23 +291,49 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/auth/status')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { hasAccount?: boolean } | null) => {
-        if (!cancelled && data && typeof data.hasAccount === 'boolean') {
-          setHasAccount(data.hasAccount);
+    setAuthChecking(true);
+    setAuthConnectionError(null);
+
+    const fetchStatusWithRetry = async () => {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (cancelled) return;
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), 14000);
+        try {
+          const res = await fetch('/api/auth/status', {
+            cache: 'no-store',
+            signal: controller.signal,
+          });
+          window.clearTimeout(timer);
+          if (res.ok) {
+            const data = (await res.json()) as { hasAccount?: boolean };
+            if (!cancelled && typeof data.hasAccount === 'boolean') {
+              setHasAccount(data.hasAccount);
+              setAuthConnectionError(null);
+              setAuthChecking(false);
+              return;
+            }
+          }
+        } catch {
+          window.clearTimeout(timer);
         }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) {
-          setAuthChecking(false);
+        if (attempt < 2) {
+          await new Promise((r) => window.setTimeout(r, 2000));
         }
-      });
+      }
+      if (!cancelled) {
+        setAuthConnectionError(
+          'Impossible de joindre le serveur Sora pour le moment. Vérifiez votre connexion mobile ou réessayez (le serveur Render peut mettre 30 secondes à se réveiller).'
+        );
+        setAuthChecking(false);
+      }
+    };
+
+    void fetchStatusWithRetry();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [authCheckNonce]);
 
   useEffect(() => {
     if (!authToken) return;
@@ -1148,8 +1176,11 @@ export default function App() {
       <BabacarAuthGate
         hasAccount={hasAccount}
         checking={authChecking}
+        connectionError={authConnectionError}
         theme={theme}
         onToggleTheme={toggleTheme}
+        onRetryStatus={() => setAuthCheckNonce((n) => n + 1)}
+        onAccountExists={() => setHasAccount(true)}
         onAuthenticated={(token, account) => {
           setHasAccount(true);
           setAuthAccount(account);
@@ -1160,7 +1191,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-dvh flex flex-col bg-[#F6F6F3] dark:bg-[#0E1113] text-[#18181B] dark:text-[#F1F0EA] transition-colors duration-200">
+    <div className="min-h-screen min-h-dvh flex flex-col bg-[#F6F6F3] dark:bg-[#0E1113] text-[#18181B] dark:text-[#F1F0EA] transition-colors duration-200">
       {/* Top Bar Contract: Zone 1 (Wordmark) — Zone 2 (single-line links / mobile & tablet sheet trigger) — Zone 3 (1 primary action) */}
       <header className="sticky top-0 z-30 bg-[#F6F6F3]/90 dark:bg-[#0E1113]/90 backdrop-blur-md border-b border-[#E5E4DE] dark:border-[#222A30]">
         <div className="max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-6 h-14 md:h-16 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">

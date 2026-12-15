@@ -28,6 +28,9 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      target: ['es2020', 'chrome87', 'safari14', 'edge88', 'firefox78'],
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

@@ -2080,9 +2080,11 @@ async function buildGeminiAttachmentParts(
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
 
   app.get('/api/health', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ ok: true });
   });
 
@@ -3048,8 +3050,27 @@ async function startServer() {
 
   if (process.env.NODE_ENV === 'production') {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
+    const assetsPath = path.join(distPath, 'assets');
+    app.use(
+      '/assets',
+      express.static(assetsPath, {
+        maxAge: '7d',
+        immutable: true,
+        fallthrough: false,
+      })
+    );
+    app.use(
+      express.static(distPath, {
+        index: false,
+        maxAge: '1d',
+      })
+    );
+    app.get('*', (req, res) => {
+      if (req.path.startsWith('/api/') || req.path.startsWith('/assets/')) {
+        res.status(404).end();
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   } else {

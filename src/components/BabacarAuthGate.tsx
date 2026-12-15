@@ -5,6 +5,7 @@ import {
   Lock,
   LogIn,
   Moon,
+  RefreshCw,
   ShieldCheck,
   Sun,
   User,
@@ -22,16 +23,22 @@ export interface AccountProfile {
 interface BabacarAuthGateProps {
   hasAccount: boolean;
   checking: boolean;
+  connectionError: string | null;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
+  onRetryStatus: () => void;
+  onAccountExists: () => void;
   onAuthenticated: (token: string, account: AccountProfile) => void;
 }
 
 export function BabacarAuthGate({
   hasAccount,
   checking,
+  connectionError,
   theme,
   onToggleTheme,
+  onRetryStatus,
+  onAccountExists,
   onAuthenticated,
 }: BabacarAuthGateProps) {
   const [displayName, setDisplayName] = useState('Babacar');
@@ -98,6 +105,14 @@ export function BabacarAuthGate({
         error?: string;
       };
 
+      if (res.status === 409 && !hasAccount) {
+        onAccountExists();
+        setError(
+          'Votre compte existe déjà. Connectez-vous avec votre identifiant et votre mot de passe.'
+        );
+        return;
+      }
+
       if (!res.ok || !data.token || !data.account) {
         setError(
           data.error ||
@@ -112,14 +127,16 @@ export function BabacarAuthGate({
       setConfirmPassword('');
       onAuthenticated(data.token, data.account);
     } catch {
-      setError('Impossible de joindre le serveur pour vérifier votre compte.');
+      setError(
+        'Le serveur met peut-être quelques secondes à démarrer. Patientez un instant puis réessayez.'
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="min-h-[100dvh] w-full flex flex-col bg-[#F6F6F3] dark:bg-[#0F1316] text-[#18181B] dark:text-[#F1F0EA] transition-colors">
+    <div className="min-h-screen min-h-[100dvh] w-full flex flex-col bg-[#F6F6F3] dark:bg-[#0F1316] text-[#18181B] dark:text-[#F1F0EA] transition-colors">
       <header className="w-full px-5 sm:px-8 py-4 flex items-center justify-between">
         <div className="flex items-center gap-2 text-xs font-medium text-[#52525B] dark:text-[#9CA3AF]">
           <ShieldCheck className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
@@ -151,7 +168,7 @@ export function BabacarAuthGate({
               )}
               <span>
                 {checking
-                  ? 'Vérification du compte'
+                  ? 'Connexion au serveur'
                   : hasAccount
                   ? 'Compte personnel de Babacar'
                   : 'Création du compte Babacar'}
@@ -171,8 +188,30 @@ export function BabacarAuthGate({
           </div>
 
           {checking ? (
-            <div className="py-6 text-center text-xs text-[#71717A] dark:text-[#9CA3AF]">
-              Chargement de votre espace...
+            <div className="py-6 text-center space-y-2">
+              <p className="text-xs font-medium text-[#52525B] dark:text-[#CBD5E1]">
+                Connexion au serveur Sora...
+              </p>
+              <p className="text-[11px] text-[#71717A] dark:text-[#9CA3AF]">
+                Si le serveur était en veille, le réveil peut prendre 20 à 40 secondes.
+              </p>
+            </div>
+          ) : connectionError ? (
+            <div className="py-4 text-center space-y-4">
+              <p
+                role="alert"
+                className="text-xs text-[#B91C1C] dark:text-[#FCA5A5] bg-[#FEF2F2] dark:bg-[#2C1618] border border-[#FECACA] dark:border-[#7F1D1D] rounded-xl px-3.5 py-3 leading-relaxed"
+              >
+                {connectionError}
+              </p>
+              <button
+                type="button"
+                onClick={onRetryStatus}
+                className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-sm font-semibold transition-colors cursor-pointer"
+              >
+                <RefreshCw className="w-4 h-4 shrink-0" />
+                <span>Réessayer la connexion</span>
+              </button>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">

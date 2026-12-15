@@ -682,7 +682,16 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
     try {
       // Single unified AudioContext at native OS/headset sample rate avoids mobile
       // Bluetooth HFP/SCO routing conflicts when earphones are connected.
-      const audioCtx = new AudioContext();
+      const AudioCtxCtor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (!AudioCtxCtor) {
+        throw new Error(
+          'Votre navigateur mobile ne prend pas en charge l’audio en direct. Essayez Google Chrome.'
+        );
+      }
+      const audioCtx = new AudioCtxCtor();
       audioCtxRef.current = audioCtx;
       if (audioCtx.state === 'suspended') {
         void audioCtx.resume();
