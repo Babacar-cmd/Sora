@@ -179,12 +179,12 @@ export const MEMORY_CATEGORY_LABELS: Record<MemoryCategory, string> = {
   notes: 'Informations à retrouver',
 };
 
-export const CALM_SORA_VOICE_ID = 'Leda';
+export const CALM_SORA_VOICE_ID = 'fr-fr-csagent-3';
 
 export const CURATED_FEMALE_VOICES: VoiceOption[] = [
   {
-    id: 'Leda',
-    label: 'Leda · Calme & apaisée',
-    description: 'Voix douce, calme, posée et apaisante',
+    id: 'fr-fr-csagent-3',
+    label: 'Sora · Voix humaine apaisée',
+    description: 'Voix humaine féminine française, naturelle, calme et apaisée',
   },
 ];

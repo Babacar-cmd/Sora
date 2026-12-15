@@ -76,7 +76,7 @@ export function useSoraTts() {
         const res = await fetch('/api/tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text, voiceName: 'Leda' }),
+          body: JSON.stringify({ text, voiceName: 'fr-fr-csagent-3' }),
           signal: controller.signal,
         });
         if (!res.ok) {

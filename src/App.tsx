@@ -567,8 +567,8 @@ export default function App() {
       liveAudio.stopPlayback();
       void tts.speak(
         'voice-preview',
-        'Bonjour Babacar, c’est Sora. Je suis là, à ton écoute avec une voix calme et apaisée.',
-        'Leda'
+        'Bonjour Babacar, c’est Sora. Je suis là, à ton écoute avec une voix humaine, calme et apaisée.',
+        'fr-fr-csagent-3'
       );
     },
     [tts, liveAudio]
@@ -2118,7 +2118,7 @@ export default function App() {
                       </select>
                     ) : (
                       <span className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white dark:bg-[#1A2025] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F1F0EA] font-medium truncate">
-                        {voices[0]?.label || 'Leda · Calme & apaisée'}
+                        {voices[0]?.label || 'Sora · Voix humaine apaisée'}
                       </span>
                     )}
                   </div>
@@ -2475,10 +2475,11 @@ export default function App() {
                 ) : (
                   <div className="w-full px-3 py-2.5 text-sm bg-[#F6F6F3] dark:bg-[#1A2025] border border-[#DCDCD5] dark:border-[#2C353C] rounded-xl text-[#18181B] dark:text-[#F1F0EA]">
                     <span className="font-medium">
-                      {voices[0]?.label || 'Leda · Calme & apaisée'}
+                      {voices[0]?.label || 'Sora · Voix humaine apaisée'}
                     </span>
                     <span className="block text-xs text-[#71717A] dark:text-[#9CA3AF] mt-0.5">
-                      {voices[0]?.description || 'Voix douce, calme, posée et apaisante'}
+                      {voices[0]?.description ||
+                        'Voix humaine féminine française, naturelle, calme et apaisée'}
                     </span>
                   </div>
                 )}

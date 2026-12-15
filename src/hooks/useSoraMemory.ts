@@ -37,11 +37,11 @@ export function useSoraMemory() {
 
   const [selectedVoice, setSelectedVoiceState] = useState<string>(() => {
     try {
-      localStorage.setItem(VOICE_PREF_KEY, 'Leda');
+      localStorage.setItem(VOICE_PREF_KEY, 'fr-fr-csagent-3');
     } catch {
       // ignore
     }
-    return 'Leda';
+    return 'fr-fr-csagent-3';
   });
 
   useEffect(() => {
@@ -61,9 +61,9 @@ export function useSoraMemory() {
   }, [memories]);
 
   const setSelectedVoice = useCallback((_voiceId: string) => {
-    setSelectedVoiceState('Leda');
+    setSelectedVoiceState('fr-fr-csagent-3');
     try {
-      localStorage.setItem(VOICE_PREF_KEY, 'Leda');
+      localStorage.setItem(VOICE_PREF_KEY, 'fr-fr-csagent-3');
     } catch {
       // ignore
     }

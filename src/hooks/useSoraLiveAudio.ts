@@ -634,6 +634,14 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
     const float32 = base64ToPcmFloat32(base64Audio);
     if (float32.length === 0) return;
 
+    const wasEmpty = activeSourcesRef.current.size === 0;
+    if (wasEmpty) {
+      const fadeSamples = Math.min(48, float32.length);
+      for (let i = 0; i < fadeSamples; i++) {
+        float32[i] *= i / fadeSamples;
+      }
+    }
+
     // Web Audio automatically resamples 24kHz AudioBuffer to hardware ctx.sampleRate
     const audioBuffer = ctx.createBuffer(1, float32.length, 24000);
     audioBuffer.getChannelData(0).set(float32);
@@ -649,7 +657,6 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
     source.start(startTime);
     nextStartTimeRef.current = startTime + audioBuffer.duration;
 
-    const wasEmpty = activeSourcesRef.current.size === 0;
     activeSourcesRef.current.add(source);
     setIsSoraSpeaking(true);
     if (wasEmpty) {

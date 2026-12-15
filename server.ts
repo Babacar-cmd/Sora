@@ -2675,10 +2675,11 @@ async function startServer() {
     }
   });
 
-  const CALM_SORA_VOICE = 'Leda';
+  const CALM_SORA_VOICE = 'fr-fr-csagent-3';
+  const CALM_SORA_FALLBACK_VOICE = 'fr-fr-advisor-9';
 
   const CALM_VOICE_STYLE =
-    'Voix féminine très calme, douce, feutrée, lente et profondément apaisante, sans précipitation, avec des respirations sereines et un timbre posé et rassurant en français.';
+    'Authentic, natural, warm French human female voice speaking calmly and soothingly, with gentle natural breath, unhurried conversational rhythm, soft intonation, and zero robotic stiffness.';
 
   const getVoiceSpeechStyle = (_voiceName: string): string => CALM_VOICE_STYLE;
 
@@ -2689,6 +2690,92 @@ async function startServer() {
       (lower.includes('invalid_argument') || lower.includes('400')) &&
       (lower.includes('voice') || lower.includes('voicename'))
     );
+  };
+
+  const synthesizeWithLiveHumanVoice = async (
+    speechText: string,
+    voiceName: string
+  ): Promise<Buffer | null> => {
+    if (!process.env.GEMINI_API_KEY || Date.now() < liveQuotaCooldownUntil) {
+      return null;
+    }
+    const pcmChunks: Buffer[] = [];
+    let session: Awaited<ReturnType<typeof liveAi.live.connect>> | null = null;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        let finished = false;
+        const finish = (err?: Error) => {
+          if (finished) return;
+          finished = true;
+          clearTimeout(timer);
+          if (session) {
+            try {
+              session.close();
+            } catch {
+              // ignore
+            }
+          }
+          if (err) reject(err);
+          else resolve();
+        };
+        const timer = setTimeout(() => finish(), 14000);
+
+        liveAi.live
+          .connect({
+            model: 'gemini-4-live',
+            config: {
+              responseModalities: [Modality.AUDIO],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName },
+                },
+              },
+              systemInstruction:
+                'Tu es un lecteur vocal humain francophone. Lis UNIQUEMENT et EXACTEMENT le texte fourni à voix haute avec une voix humaine féminine française très naturelle, douce, calme, posée et apaisée, avec des respirations naturelles. Ne rajoute aucun mot, aucune salutation et aucun commentaire.',
+            },
+            callbacks: {
+              onmessage: (message: LiveServerMessage) => {
+                for (const part of message.serverContent?.modelTurn?.parts ?? []) {
+                  if (part.inlineData?.data) {
+                    pcmChunks.push(Buffer.from(part.inlineData.data, 'base64'));
+                  }
+                }
+                if (message.serverContent?.turnComplete) {
+                  finish();
+                }
+              },
+              onerror: (err) =>
+                finish(err instanceof Error ? err : new Error(String(err))),
+              onclose: () => finish(),
+            },
+          })
+          .then((s) => {
+            session = s;
+            if (finished) {
+              try {
+                s.close();
+              } catch {
+                // ignore
+              }
+              return;
+            }
+            s.sendRealtimeInput({
+              text: `Lis exactement ceci, mot pour mot, sans rien ajouter :\n${speechText}`,
+            });
+          })
+          .catch((err) =>
+            finish(err instanceof Error ? err : new Error(String(err)))
+          );
+      });
+    } catch (err) {
+      if (isQuotaExhaustedError(err)) {
+        markLiveQuotaCooldown();
+      }
+      return null;
+    }
+
+    if (pcmChunks.length === 0) return null;
+    return Buffer.concat(pcmChunks);
   };
 
   app.post('/api/tts', async (req, res) => {
@@ -2715,63 +2802,74 @@ async function startServer() {
       return;
     }
 
-    const trySynthesize = async (ttsModel: string, voiceName: string) => {
-      return ttsAi.models.generateContent({
+    const trySynthesize = async (
+      ttsModel: string,
+      voiceName: string
+    ): Promise<string | null> => {
+      const interaction = (await (
+        ttsAi as unknown as {
+          interactions: {
+            create: (params: Record<string, unknown>) => Promise<{
+              output_audio?: { data?: string };
+            }>;
+          };
+        }
+      ).interactions.create({
         model: ttsModel,
-        contents: [
+        input: [
           {
-            role: 'user',
-            parts: [
+            type: 'text',
+            text: cleanSpeechText,
+            annotations: [
               {
-                text: cleanSpeechText,
-                speechMetadata: {
-                  style: getVoiceSpeechStyle(voiceName),
-                },
+                type: 'speech_metadata',
+                style: getVoiceSpeechStyle(voiceName),
               },
             ],
           },
         ],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName },
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [
+            {
+              language: 'fr-FR',
+              voice: voiceName,
             },
-          },
+          ],
         },
-      });
+        store: false,
+      })) as { output_audio?: { data?: string } };
+
+      return interaction?.output_audio?.data ?? null;
     };
 
     try {
       const now = Date.now();
-      const attempts: Array<{ model: string; voice: string; delayMs: number }> = [];
-      if (now >= flashLiteTtsCooldownUntil) {
-        attempts.push({
-          model: 'gemini-3.8-flash-lite-tts',
-          voice: requestedVoice,
-          delayMs: 0,
-        });
-      }
+      const attempts: Array<{ model: string; voice: string }> = [];
       if (now >= flashTtsCooldownUntil) {
         attempts.push({
           model: 'gemini-3.8-flash-tts',
           voice: requestedVoice,
-          delayMs: 0,
+        });
+      }
+      if (now >= flashLiteTtsCooldownUntil) {
+        attempts.push({
+          model: 'gemini-3.8-flash-lite-tts',
+          voice: requestedVoice,
         });
       }
 
-      let response = null;
+      let base64Audio: string | null = null;
       let usedVoice = requestedVoice;
       let lastErr: unknown = null;
 
       for (const attempt of attempts) {
-        if (attempt.delayMs > 0) {
-          await waitMs(attempt.delayMs);
-        }
         try {
-          response = await trySynthesize(attempt.model, attempt.voice);
-          usedVoice = attempt.voice;
-          break;
+          base64Audio = await trySynthesize(attempt.model, attempt.voice);
+          if (base64Audio) {
+            usedVoice = attempt.voice;
+            break;
+          }
         } catch (err) {
           lastErr = err;
           if (isQuotaExhaustedError(err)) {
@@ -2782,11 +2880,19 @@ async function startServer() {
             }
             continue;
           }
-          if (isInvalidVoiceError(err) && attempt.voice !== 'Aoede') {
+          if (
+            isInvalidVoiceError(err) &&
+            attempt.voice !== CALM_SORA_FALLBACK_VOICE
+          ) {
             try {
-              response = await trySynthesize(attempt.model, 'Aoede');
-              usedVoice = 'Aoede';
-              break;
+              base64Audio = await trySynthesize(
+                attempt.model,
+                CALM_SORA_FALLBACK_VOICE
+              );
+              if (base64Audio) {
+                usedVoice = CALM_SORA_FALLBACK_VOICE;
+                break;
+              }
             } catch (fallbackErr) {
               lastErr = fallbackErr;
             }
@@ -2794,7 +2900,21 @@ async function startServer() {
         }
       }
 
-      if (!response) {
+      // If dedicated TTS models hit daily quota, synthesize via native gemini-4-live human voice
+      // instead of dropping down to robotic browser speechSynthesis.
+      if (!base64Audio) {
+        const livePcm = await synthesizeWithLiveHumanVoice(
+          cleanSpeechText,
+          requestedVoice
+        );
+        if (livePcm && livePcm.length > 0) {
+          const wavBuf = encodePcm16ToWav(livePcm, 24000);
+          base64Audio = wavBuf.toString('base64');
+          usedVoice = requestedVoice;
+        }
+      }
+
+      if (!base64Audio) {
         if (attempts.length === 0 || isQuotaExhaustedError(lastErr)) {
           res.json({
             fallbackSpeech: true,
@@ -2804,14 +2924,6 @@ async function startServer() {
           return;
         }
         throw lastErr ?? new Error('Audio non généré par le modèle vocal.');
-      }
-
-      const base64Audio =
-        response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-
-      if (!base64Audio) {
-        res.status(502).json({ error: 'Audio non généré par le modèle vocal.' });
-        return;
       }
 
       res.json({
@@ -3093,40 +3205,48 @@ async function startServer() {
       if (!cleanSpeech || closed || myToken !== relayCancelToken) return false;
 
       const tryStream = async (ttsModel: string, voiceName: string) => {
-        return ttsAi.models.generateContentStream({
+        return (
+          ttsAi as unknown as {
+            interactions: {
+              create: (params: Record<string, unknown>) => Promise<
+                AsyncIterable<{
+                  event_type?: string;
+                  delta?: { type?: string; data?: string };
+                }>
+              >;
+            };
+          }
+        ).interactions.create({
           model: ttsModel,
-          contents: [
+          input: [
             {
-              role: 'user',
-              parts: [
+              type: 'text',
+              text: cleanSpeech,
+              annotations: [
                 {
-                  text: cleanSpeech,
-                  speechMetadata: {
-                    style: getVoiceSpeechStyle(voiceName),
-                  },
+                  type: 'speech_metadata',
+                  style: getVoiceSpeechStyle(voiceName),
                 },
               ],
             },
           ],
-          config: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: { voiceName },
-              },
-            },
+          response_format: { type: 'audio' },
+          generation_config: {
+            speech_config: [{ language: 'fr-FR', voice: voiceName }],
           },
+          stream: true,
+          store: false,
         });
       };
 
       const targetVoice = CALM_SORA_VOICE;
       const now = Date.now();
       const ttsAttempts: Array<{ model: string; voice: string }> = [];
-      if (now >= flashLiteTtsCooldownUntil) {
-        ttsAttempts.push({ model: 'gemini-3.8-flash-lite-tts', voice: targetVoice });
-      }
       if (now >= flashTtsCooldownUntil) {
         ttsAttempts.push({ model: 'gemini-3.8-flash-tts', voice: targetVoice });
+      }
+      if (now >= flashLiteTtsCooldownUntil) {
+        ttsAttempts.push({ model: 'gemini-3.8-flash-lite-tts', voice: targetVoice });
       }
 
       for (const candidate of ttsAttempts) {
@@ -3134,13 +3254,15 @@ async function startServer() {
         try {
           const responseStream = await tryStream(candidate.model, candidate.voice);
           let sentAny = false;
-          for await (const chunk of responseStream) {
+          for await (const event of responseStream) {
             if (closed || myToken !== relayCancelToken) return sentAny;
-            const audioData =
-              chunk.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-            if (audioData) {
+            if (
+              event.event_type === 'step.delta' &&
+              event.delta?.type === 'audio' &&
+              event.delta.data
+            ) {
               sentAny = true;
-              safeSend({ type: 'audio', data: audioData });
+              safeSend({ type: 'audio', data: event.delta.data });
             }
           }
           if (sentAny) return true;
@@ -3158,7 +3280,22 @@ async function startServer() {
           );
         }
       }
-      // Last-resort client speech synthesis fallback if all cloud TTS models are temporarily throttled
+
+      // Neural human voice fallback via gemini-4-live before browser TTS
+      const livePcm = await synthesizeWithLiveHumanVoice(cleanSpeech, targetVoice);
+      if (livePcm && livePcm.length > 0 && !closed && myToken === relayCancelToken) {
+        const chunkBytes = 4800 * 2; // 200ms slices at 24kHz 16-bit PCM
+        for (let offset = 0; offset < livePcm.length; offset += chunkBytes) {
+          if (closed || myToken !== relayCancelToken) return true;
+          safeSend({
+            type: 'audio',
+            data: livePcm.subarray(offset, offset + chunkBytes).toString('base64'),
+          });
+        }
+        return true;
+      }
+
+      // Last-resort client speech synthesis fallback if all cloud models are unavailable
       safeSend({
         type: 'speakFallback',
         text: cleanSpeech,
@@ -4010,8 +4147,8 @@ async function startServer() {
           ) {
             throw firstErr;
           }
-          currentVoiceName = 'Aoede';
-          liveSession = await connectSession('Aoede');
+          currentVoiceName = CALM_SORA_FALLBACK_VOICE;
+          liveSession = await connectSession(CALM_SORA_FALLBACK_VOICE);
         }
         if (readyTimer) clearTimeout(readyTimer);
         readyTimer = setTimeout(markReady, 650);

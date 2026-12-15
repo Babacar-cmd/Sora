@@ -409,7 +409,7 @@ export function VoiceStage({
                 </select>
               ) : (
                 <span className="px-2.5 py-1 bg-white/80 dark:bg-[#161B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] font-medium">
-                  {voices[0]?.label || 'Leda · Calme & apaisée'}
+                  {voices[0]?.label || 'Sora · Voix humaine apaisée'}
                 </span>
               )}
             </div>
@@ -663,7 +663,7 @@ export function VoiceStage({
                   </select>
                 ) : (
                   <span className="px-2.5 py-1 bg-[#F6F6F3] dark:bg-[#1B2126] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F1F0EA] font-medium truncate">
-                    {voices[0]?.label || 'Leda · Calme & apaisée'}
+                    {voices[0]?.label || 'Sora · Voix humaine apaisée'}
                   </span>
                 )}
               </div>
