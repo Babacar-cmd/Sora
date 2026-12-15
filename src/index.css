@@ -13,6 +13,19 @@
     color: #18181b;
     background-color: #f6f6f3;
     -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    overflow-x: clip;
+  }
+
+  body {
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow-x: clip;
+  }
+
+  #root {
+    min-height: 100vh;
+    min-height: 100dvh;
   }
 
   html.dark {
@@ -27,8 +40,26 @@
   }
 }
 
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
 .pb-safe {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.px-safe {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 .tabular-nums {
@@ -38,6 +69,14 @@
 /* Subtle editorial prose styling for Sora markdown replies */
 .sora-prose {
   overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
+}
+.sora-prose img,
+.sora-prose video,
+.sora-prose iframe {
+  max-width: 100%;
+  height: auto;
 }
 .sora-prose h1,
 .sora-prose h2,
@@ -111,6 +150,7 @@ html.dark .sora-prose hr {
 }
 .sora-prose table {
   width: 100%;
+  max-width: 100%;
   margin: 0.875rem 0;
   border-collapse: collapse;
   font-size: 0.84375rem;
@@ -120,6 +160,7 @@ html.dark .sora-prose hr {
   overflow: hidden;
   display: block;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 html.dark .sora-prose table {
   border-color: #273036;
@@ -178,6 +219,7 @@ html.dark .sora-prose a:hover {
   color: #18181b;
   padding: 0.125rem 0.375rem;
   border-radius: 0.3rem;
+  overflow-wrap: anywhere;
 }
 html.dark .sora-prose code {
   background-color: #1f272d;
@@ -188,9 +230,11 @@ html.dark .sora-prose code {
   font-size: 0.8125rem;
   background-color: #18181b;
   color: #f4f4f5;
-  padding: 0.9rem 1.05rem;
+  padding: 0.85rem 0.95rem;
   border-radius: 0.625rem;
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   margin-top: 0.85rem;
   margin-bottom: 0.85rem;
 }

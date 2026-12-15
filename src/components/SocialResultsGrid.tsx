@@ -245,7 +245,7 @@ export const SocialResultsGrid: React.FC<SocialResultsGridProps> = ({
       {/* Verified Public Figure Photos Gallery */}
       {photoItems.length > 0 && (
         <div className="space-y-2">
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 min-[360px]:grid-cols-2 sm:grid-cols-3 gap-2.5">
             {photoItems.map((item, idx) => {
               const meta = PLATFORM_META[item.platform];
               return (
@@ -348,7 +348,7 @@ export const SocialResultsGrid: React.FC<SocialResultsGridProps> = ({
                 href={activeVideo.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-[#F1F0EA] text-[11px] font-medium transition-colors"
+                className="min-h-[38px] sm:min-h-0 inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-[#F1F0EA] text-[11px] font-medium transition-colors"
               >
                 <span className="hidden sm:inline">Source</span>
                 <ExternalLink className="w-3 h-3" />
@@ -357,10 +357,10 @@ export const SocialResultsGrid: React.FC<SocialResultsGridProps> = ({
                 type="button"
                 onClick={handleClosePlayer}
                 aria-label="Fermer le lecteur vidéo"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-medium transition-colors cursor-pointer"
+                className="min-h-[38px] sm:min-h-0 inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-medium transition-colors cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
-                <span>Fermer</span>
+                <span className="hidden min-[380px]:inline">Fermer</span>
               </button>
             </div>
           </div>
@@ -377,8 +377,8 @@ export const SocialResultsGrid: React.FC<SocialResultsGridProps> = ({
             <div
               className={
                 isPortraitVideo(activeVideo)
-                  ? 'w-full max-w-[360px] mx-auto aspect-[9/16] max-h-[540px]'
-                  : 'w-full aspect-video max-h-[440px]'
+                  ? 'w-full max-w-[360px] mx-auto aspect-[9/16] max-h-[65dvh] sm:max-h-[540px]'
+                  : 'w-full aspect-video max-h-[55dvh] sm:max-h-[440px]'
               }
             >
               <iframe
@@ -542,14 +542,14 @@ export const SocialResultsGrid: React.FC<SocialResultsGridProps> = ({
                   href={item.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#FAF9F6] dark:bg-[#171E23] border border-[#E6E5DF] dark:border-[#262F35] text-xs text-[#18181B] dark:text-[#E5E7EB] transition-colors ${meta.accentBorder}`}
+                  className={`max-w-full min-w-0 min-h-[38px] sm:min-h-0 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#FAF9F6] dark:bg-[#171E23] border border-[#E6E5DF] dark:border-[#262F35] text-xs text-[#18181B] dark:text-[#E5E7EB] transition-colors ${meta.accentBorder}`}
                 >
                   <span
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${meta.badgeBg} ${meta.badgeText}`}
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${meta.badgeBg} ${meta.badgeText}`}
                   >
                     {meta.label}
                   </span>
-                  <span className="truncate max-w-[240px] font-medium">
+                  <span className="truncate min-w-0 font-medium">
                     {item.title}
                   </span>
                   <ExternalLink className="w-3 h-3 text-[#71717A] dark:text-[#9CA3AF] shrink-0" />
@@ -567,14 +567,14 @@ export const SocialResultsGrid: React.FC<SocialResultsGridProps> = ({
           aria-modal="true"
           aria-label={`Aperçu photo : ${activePhoto.title}`}
           onClick={() => setActivePhotoIndex(null)}
-          className="fixed inset-0 z-50 bg-black/88 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+          className="fixed inset-0 z-50 bg-black/88 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-6 pt-safe pb-safe"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-3xl max-h-[92vh] rounded-2xl overflow-hidden bg-[#12171A] border border-white/15 shadow-2xl flex flex-col"
+            className="relative w-full max-w-3xl max-h-[92dvh] rounded-2xl overflow-hidden bg-[#12171A] border border-white/15 shadow-2xl flex flex-col"
           >
             {/* Lightbox Header */}
-            <div className="px-4 py-3 bg-[#161D21] border-b border-white/10 flex items-center justify-between gap-3">
+            <div className="px-3.5 sm:px-4 py-2.5 sm:py-3 bg-[#161D21] border-b border-white/10 flex items-center justify-between gap-2 sm:gap-3">
               <div className="flex items-center gap-2 min-w-0">
                 <span
                   className={`px-2 py-0.5 rounded-md text-[10px] font-semibold shrink-0 ${
@@ -589,7 +589,7 @@ export const SocialResultsGrid: React.FC<SocialResultsGridProps> = ({
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 {photoItems.length > 1 && (
-                  <span className="text-[11px] font-mono text-[#9CA3AF]">
+                  <span className="text-[11px] font-mono tabular-nums text-[#9CA3AF]">
                     {activePhotoIndex + 1} / {photoItems.length}
                   </span>
                 )}
@@ -597,7 +597,7 @@ export const SocialResultsGrid: React.FC<SocialResultsGridProps> = ({
                   type="button"
                   onClick={() => setActivePhotoIndex(null)}
                   aria-label="Fermer l'aperçu photo"
-                  className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
+                  className="w-11 h-11 sm:w-9 sm:h-9 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -605,12 +605,12 @@ export const SocialResultsGrid: React.FC<SocialResultsGridProps> = ({
             </div>
 
             {/* Lightbox Image Stage */}
-            <div className="relative flex-1 min-h-[260px] bg-black flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+            <div className="relative flex-1 min-h-[200px] sm:min-h-[260px] bg-black flex items-center justify-center p-2 sm:p-4 overflow-hidden">
               <img
                 src={activePhoto.thumbnailUrl}
                 alt={activePhoto.title}
                 referrerPolicy="no-referrer"
-                className="max-h-[65vh] max-w-full w-auto h-auto object-contain rounded-lg"
+                className="max-h-[60dvh] sm:max-h-[65dvh] max-w-full w-auto h-auto object-contain rounded-lg"
               />
 
               {photoItems.length > 1 && (
@@ -624,7 +624,7 @@ export const SocialResultsGrid: React.FC<SocialResultsGridProps> = ({
                       )
                     }
                     aria-label="Photo précédente"
-                    className="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/65 hover:bg-[#0F766E] text-white flex items-center justify-center border border-white/15 transition-colors cursor-pointer"
+                    className="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-black/70 hover:bg-[#0F766E] text-white flex items-center justify-center border border-white/15 transition-colors cursor-pointer"
                   >
                     <ChevronLeft className="w-5 h-5" />
                   </button>
@@ -636,7 +636,7 @@ export const SocialResultsGrid: React.FC<SocialResultsGridProps> = ({
                       )
                     }
                     aria-label="Photo suivante"
-                    className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/65 hover:bg-[#0F766E] text-white flex items-center justify-center border border-white/15 transition-colors cursor-pointer"
+                    className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-black/70 hover:bg-[#0F766E] text-white flex items-center justify-center border border-white/15 transition-colors cursor-pointer"
                   >
                     <ChevronRight className="w-5 h-5" />
                   </button>
@@ -645,7 +645,7 @@ export const SocialResultsGrid: React.FC<SocialResultsGridProps> = ({
             </div>
 
             {/* Lightbox Footer */}
-            <div className="px-4 py-3 bg-[#161D21] border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="px-3.5 sm:px-4 py-3 bg-[#161D21] border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="min-w-0 space-y-0.5">
                 {activePhoto.author && (
                   <p className="text-[11px] font-medium text-[#2DD4BF] truncate">
@@ -662,7 +662,7 @@ export const SocialResultsGrid: React.FC<SocialResultsGridProps> = ({
                 href={activePhoto.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#0D665F] text-white text-xs font-semibold shrink-0 self-start sm:self-center transition-colors"
+                className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#0D665F] text-white text-xs font-semibold shrink-0 transition-colors"
               >
                 <span>Ouvrir la source</span>
                 <ExternalLink className="w-3.5 h-3.5" />

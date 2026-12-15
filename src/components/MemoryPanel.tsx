@@ -80,10 +80,10 @@ export function MemoryPanel({
     }).format(new Date(ts));
 
   return (
-    <div className={compact ? 'flex flex-col h-full' : 'max-w-4xl mx-auto py-6 sm:py-8 px-4 sm:px-6'}>
-      <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-[#E6E5DF] dark:border-[#242C32]">
-        <div>
-          <h2 className="text-lg font-semibold text-[#18181B] dark:text-[#F5F4EF]">
+    <div className={compact ? 'flex flex-col h-full' : 'max-w-4xl xl:max-w-5xl mx-auto py-5 sm:py-8 px-3.5 sm:px-6 pb-safe'}>
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-[#E6E5DF] dark:border-[#242C32]">
+        <div className="min-w-0">
+          <h2 className="text-lg sm:text-xl font-semibold text-[#18181B] dark:text-[#F5F4EF]">
             Mémoire conversationnelle
           </h2>
           <p className="mt-1 text-sm text-[#52525B] dark:text-[#A1A8B0] max-w-xl">
@@ -95,7 +95,7 @@ export function MemoryPanel({
           type="button"
           onClick={() => onToggleMemory(!memoryEnabled)}
           aria-pressed={memoryEnabled}
-          className={`min-h-[44px] sm:min-h-0 px-4 py-2 text-sm font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          className={`w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2 text-sm font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             memoryEnabled
               ? 'bg-[#0F766E] text-white border-[#0F766E] hover:bg-[#115E59]'
               : 'bg-white dark:bg-[#161B1F] text-[#18181B] dark:text-[#F1F0EA] border-[#D4D4CE] dark:border-[#2A3339] hover:bg-[#EFEFE9] dark:hover:bg-[#1E252B]'
@@ -149,12 +149,12 @@ export function MemoryPanel({
         )}
       </form>
 
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-[#EFEFE9] dark:bg-[#161B1F] rounded-lg">
+      <div className="mt-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-1 p-1 bg-[#EFEFE9] dark:bg-[#161B1F] rounded-lg overflow-x-auto no-scrollbar max-w-full">
           <button
             type="button"
             onClick={() => setFilter('all')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               filter === 'all'
                 ? 'bg-white dark:bg-[#232B31] text-[#18181B] dark:text-white shadow-xs'
                 : 'text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-white'
@@ -167,7 +167,7 @@ export function MemoryPanel({
               key={cat}
               type="button"
               onClick={() => setFilter(cat)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 filter === cat
                   ? 'bg-white dark:bg-[#232B31] text-[#18181B] dark:text-white shadow-xs'
                   : 'text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-white'
@@ -187,12 +187,12 @@ export function MemoryPanel({
         </div>
 
         {memories.length > 0 && (
-          <div>
+          <div className="self-end sm:self-auto shrink-0">
             {!confirmClear ? (
               <button
                 type="button"
                 onClick={() => setConfirmClear(true)}
-                className="text-xs font-medium text-[#71717A] dark:text-[#9CA3AF] hover:text-[#B91C1C] dark:hover:text-[#FCA5A5] transition-colors cursor-pointer"
+                className="min-h-[40px] sm:min-h-0 px-2 text-xs font-medium text-[#71717A] dark:text-[#9CA3AF] hover:text-[#B91C1C] dark:hover:text-[#FCA5A5] transition-colors cursor-pointer"
               >
                 Tout effacer
               </button>
@@ -205,14 +205,14 @@ export function MemoryPanel({
                     onClearAll();
                     setConfirmClear(false);
                   }}
-                  className="font-medium text-[#B91C1C] dark:text-[#FCA5A5] hover:underline cursor-pointer"
+                  className="min-h-[40px] sm:min-h-0 px-2 font-medium text-[#B91C1C] dark:text-[#FCA5A5] hover:underline cursor-pointer"
                 >
                   Effacer
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmClear(false)}
-                  className="text-[#52525B] dark:text-[#A1A8B0] hover:underline cursor-pointer"
+                  className="min-h-[40px] sm:min-h-0 px-2 text-[#52525B] dark:text-[#A1A8B0] hover:underline cursor-pointer"
                 >
                   Annuler
                 </button>
@@ -242,18 +242,18 @@ export function MemoryPanel({
                 </div>
 
                 {editingId === item.id ? (
-                  <div className="mt-2 flex items-center gap-2">
+                  <div className="mt-2 flex items-center gap-1.5 sm:gap-2">
                     <input
                       type="text"
                       value={editingText}
                       onChange={(e) => setEditingText(e.target.value)}
-                      className="flex-1 min-w-0 px-2.5 py-1.5 text-sm bg-white dark:bg-[#161B1F] border border-[#0F766E] dark:border-[#2DD4BF] rounded-md text-[#18181B] dark:text-[#F1F0EA] focus:outline-none"
+                      className="min-h-[44px] sm:min-h-0 flex-1 min-w-0 px-2.5 py-1.5 text-base sm:text-sm bg-white dark:bg-[#161B1F] border border-[#0F766E] dark:border-[#2DD4BF] rounded-md text-[#18181B] dark:text-[#F1F0EA] focus:outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => saveEdit(item.id)}
                       aria-label="Enregistrer"
-                      className="p-1.5 text-[#0F766E] dark:text-[#2DD4BF] hover:bg-[#EFEFE9] dark:hover:bg-[#1E252B] rounded-md cursor-pointer"
+                      className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2 text-[#0F766E] dark:text-[#2DD4BF] hover:bg-[#EFEFE9] dark:hover:bg-[#1E252B] rounded-md cursor-pointer shrink-0"
                     >
                       <Check className="w-4 h-4" />
                     </button>
@@ -261,13 +261,13 @@ export function MemoryPanel({
                       type="button"
                       onClick={() => setEditingId(null)}
                       aria-label="Annuler"
-                      className="p-1.5 text-[#71717A] dark:text-[#9CA3AF] hover:bg-[#EFEFE9] dark:hover:bg-[#1E252B] rounded-md cursor-pointer"
+                      className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2 text-[#71717A] dark:text-[#9CA3AF] hover:bg-[#EFEFE9] dark:hover:bg-[#1E252B] rounded-md cursor-pointer shrink-0"
                     >
                       <X className="w-4 h-4" />
                     </button>
                   </div>
                 ) : (
-                  <p className="mt-1 text-sm text-[#18181B] dark:text-[#F1F0EA] leading-relaxed">
+                  <p className="mt-1 text-sm text-[#18181B] dark:text-[#F1F0EA] leading-relaxed break-words">
                     {item.content}
                   </p>
                 )}
@@ -279,7 +279,7 @@ export function MemoryPanel({
                     type="button"
                     onClick={() => startEdit(item)}
                     aria-label="Modifier cette information"
-                    className="p-2 text-[#71717A] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-white hover:bg-[#EFEFE9] dark:hover:bg-[#1E252B] rounded-md transition-colors cursor-pointer"
+                    className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2 text-[#71717A] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-white hover:bg-[#EFEFE9] dark:hover:bg-[#1E252B] rounded-md transition-colors cursor-pointer"
                   >
                     <Pencil className="w-4 h-4" />
                   </button>
@@ -287,7 +287,7 @@ export function MemoryPanel({
                     type="button"
                     onClick={() => onDeleteMemory(item.id)}
                     aria-label="Supprimer cette information"
-                    className="p-2 text-[#71717A] dark:text-[#9CA3AF] hover:text-[#B91C1C] dark:hover:text-[#FCA5A5] hover:bg-[#EFEFE9] dark:hover:bg-[#2C1618] rounded-md transition-colors cursor-pointer"
+                    className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2 text-[#71717A] dark:text-[#9CA3AF] hover:text-[#B91C1C] dark:hover:text-[#FCA5A5] hover:bg-[#EFEFE9] dark:hover:bg-[#2C1618] rounded-md transition-colors cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>

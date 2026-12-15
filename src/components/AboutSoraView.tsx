@@ -2,20 +2,20 @@ import { SoraAvatar } from './SoraAvatar';
 
 export function AboutSoraView() {
   return (
-    <div className="max-w-3xl mx-auto py-8 sm:py-10 px-4 sm:px-6 space-y-10">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6 pb-8 border-b border-[#E6E5DF] dark:border-[#242C32]">
+    <div className="max-w-4xl xl:max-w-5xl mx-auto py-6 sm:py-10 px-4 sm:px-6 pb-safe space-y-8 sm:space-y-10">
+      <div className="flex flex-col sm:flex-row items-center sm:items-center text-center sm:text-left gap-5 sm:gap-6 pb-7 sm:pb-8 border-b border-[#E6E5DF] dark:border-[#242C32]">
         <SoraAvatar size="xl" />
-        <div>
-          <h1 className="text-2xl font-bold text-[#18181B] dark:text-[#F5F4EF]">
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl lg:text-[28px] font-bold tracking-tight text-[#18181B] dark:text-[#F5F4EF]">
             Sora, conseillère analytique et conversationnelle
           </h1>
-          <p className="mt-2 text-base text-[#52525B] dark:text-[#A1A8B0] leading-relaxed">
+          <p className="mt-2 text-sm sm:text-base text-[#52525B] dark:text-[#A1A8B0] leading-relaxed">
             Conçue pour des échanges posés, structurés et factuels — à l’écrit comme à l’oral — afin d’éclairer vos décisions techniques, institutionnelles et stratégiques autour de l’architecture logicielle, de la cybersécurité, des données et des enjeux de développement.
           </p>
         </div>
       </div>
 
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-8">
+      <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 sm:gap-8">
         <div>
           <h2 className="text-base font-semibold text-[#18181B] dark:text-[#F1F0EA]">
             01. Trois modes en continuité
@@ -88,7 +88,7 @@ export function AboutSoraView() {
           </p>
         </div>
 
-        <div className="md:col-span-2">
+        <div className="md:col-span-2 xl:col-span-1">
           <h2 className="text-base font-semibold text-[#18181B] dark:text-[#F1F0EA]">
             09. Maîtrise du droit sénégalais &amp; cadre OHADA
           </h2>

@@ -105,8 +105,8 @@ export function SharedResourceCard({
   };
 
   return (
-    <div className="bg-white dark:bg-[#151A1E] border border-[#E6E5DF] dark:border-[#252D33] rounded-2xl p-4 sm:p-5 space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className="bg-white dark:bg-[#151A1E] border border-[#E6E5DF] dark:border-[#252D33] rounded-2xl p-3.5 sm:p-5 space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 font-medium text-[#0F766E] dark:text-[#2DD4BF]">
@@ -306,7 +306,7 @@ export function SharedResourceCard({
             <button
               type="button"
               onClick={() => void handleCopy()}
-              className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#DCDCD5] dark:border-[#2C353C] bg-white dark:bg-[#1B2126] text-[#18181B] dark:text-[#F1F0EA] hover:bg-[#FAF9F6] dark:hover:bg-[#232B31] transition-colors cursor-pointer"
+              className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#DCDCD5] dark:border-[#2C353C] bg-white dark:bg-[#1B2126] text-[#18181B] dark:text-[#F1F0EA] hover:bg-[#FAF9F6] dark:hover:bg-[#232B31] transition-colors cursor-pointer"
             >
               {copied ? (
                 <>
@@ -326,7 +326,7 @@ export function SharedResourceCard({
                 href={resource.publicUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#DCDCD5] dark:border-[#2C353C] bg-white dark:bg-[#1B2126] text-[#18181B] dark:text-[#F1F0EA] hover:bg-[#FAF9F6] dark:hover:bg-[#232B31] transition-colors"
+                className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#DCDCD5] dark:border-[#2C353C] bg-white dark:bg-[#1B2126] text-[#18181B] dark:text-[#F1F0EA] hover:bg-[#FAF9F6] dark:hover:bg-[#232B31] transition-colors"
               >
                 <span>Ouvrir</span>
                 <ExternalLink className="w-3.5 h-3.5" />
@@ -341,7 +341,7 @@ export function SharedResourceCard({
                 setEditError(null);
                 setEditing((v) => !v);
               }}
-              className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#DCDCD5] dark:border-[#2C353C] bg-white dark:bg-[#1B2126] text-[#18181B] dark:text-[#F1F0EA] hover:bg-[#FAF9F6] dark:hover:bg-[#232B31] transition-colors cursor-pointer"
+              className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#DCDCD5] dark:border-[#2C353C] bg-white dark:bg-[#1B2126] text-[#18181B] dark:text-[#F1F0EA] hover:bg-[#FAF9F6] dark:hover:bg-[#232B31] transition-colors cursor-pointer"
             >
               <Pencil className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
               <span>Modifier le lien</span>
@@ -351,7 +351,7 @@ export function SharedResourceCard({
               <button
                 type="button"
                 onClick={() => onDiscussWithSora(resource)}
-                className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#18181B] dark:bg-[#0F766E] text-white hover:bg-[#27272A] dark:hover:bg-[#115E59] transition-colors cursor-pointer"
+                className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#18181B] dark:bg-[#0F766E] text-white hover:bg-[#27272A] dark:hover:bg-[#115E59] transition-colors cursor-pointer"
               >
                 <MessageCircle className="w-3.5 h-3.5" />
                 <span>Discuter</span>
@@ -363,7 +363,7 @@ export function SharedResourceCard({
                 type="button"
                 onClick={() => void onDelete(resource.id)}
                 aria-label="Supprimer ce partage"
-                className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-2 text-[#71717A] dark:text-[#9CA3AF] hover:text-[#B91C1C] dark:hover:text-[#FCA5A5] hover:bg-[#FEF2F2] dark:hover:bg-[#2C1618] rounded-lg transition-colors cursor-pointer"
+                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-2 text-[#71717A] dark:text-[#9CA3AF] hover:text-[#B91C1C] dark:hover:text-[#FCA5A5] hover:bg-[#FEF2F2] dark:hover:bg-[#2C1618] rounded-lg transition-colors cursor-pointer"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -475,10 +475,10 @@ export function SharesPanel({
   });
 
   return (
-    <div className="max-w-4xl mx-auto py-6 sm:py-8 px-4 sm:px-6 space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-[#E6E5DF] dark:border-[#242C32]">
-        <div>
-          <h1 className="text-lg font-semibold text-[#18181B] dark:text-[#F5F4EF]">
+    <div className="max-w-4xl xl:max-w-5xl mx-auto py-5 sm:py-8 px-3.5 sm:px-6 pb-safe space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-[#E6E5DF] dark:border-[#242C32]">
+        <div className="min-w-0">
+          <h1 className="text-lg sm:text-xl font-semibold text-[#18181B] dark:text-[#F5F4EF]">
             Médias, présentations &amp; liens publics
           </h1>
           <p className="mt-1 text-sm text-[#52525B] dark:text-[#A1A8B0] max-w-xl">
@@ -486,7 +486,7 @@ export function SharesPanel({
           </p>
         </div>
 
-        <div>
+        <div className="w-full sm:w-auto shrink-0">
           <input
             ref={fileInputRef}
             type="file"
@@ -504,7 +504,7 @@ export function SharesPanel({
             type="button"
             disabled={isUploading}
             onClick={() => fileInputRef.current?.click()}
-            className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Upload className="w-4 h-4" />
             <span>
@@ -523,7 +523,7 @@ export function SharesPanel({
         </p>
       )}
 
-      <div className="flex flex-wrap items-center gap-1 p-1 bg-[#EFEFE9] dark:bg-[#161B1F] rounded-lg w-fit max-w-full">
+      <div className="flex items-center gap-1 p-1 bg-[#EFEFE9] dark:bg-[#161B1F] rounded-lg overflow-x-auto no-scrollbar max-w-full sm:w-fit">
         {(
           [
             { id: 'all', label: `Tout (${shares.length})` },
@@ -537,7 +537,7 @@ export function SharesPanel({
             key={tab.id}
             type="button"
             onClick={() => setFilter(tab.id)}
-            className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               filter === tab.id
                 ? 'bg-white dark:bg-[#232B31] text-[#18181B] dark:text-white shadow-xs'
                 : 'text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-white'

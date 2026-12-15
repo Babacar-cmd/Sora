@@ -1926,11 +1926,12 @@ function renderPublicShareHtml(
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>${safeTitle} · Sora</title>
     <style>
       :root { color-scheme: light; }
       * { box-sizing: border-box; }
+      html, body { overflow-x: clip; }
       body {
         margin: 0;
         font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -1938,38 +1939,42 @@ function renderPublicShareHtml(
         color: #18181B;
         line-height: 1.55;
       }
-      .shell { max-width: 960px; margin: 0 auto; padding: 28px 20px 64px; }
+      .shell {
+        max-width: 1040px;
+        margin: 0 auto;
+        padding: max(20px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(48px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+      }
       .topbar {
         display: flex; align-items: center; justify-content: space-between;
-        padding-bottom: 18px; border-bottom: 1px solid #E5E4DE; margin-bottom: 28px;
-        gap: 12px; flex-wrap: wrap;
+        padding-bottom: 16px; border-bottom: 1px solid #E5E4DE; margin-bottom: 24px;
+        gap: 10px; flex-wrap: wrap;
       }
-      .brand { font-weight: 700; font-size: 18px; color: #18181B; text-decoration: none; }
-      .slug { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #52525B; }
+      .brand { font-weight: 700; font-size: clamp(16px, 2.8vw, 18px); color: #18181B; text-decoration: none; }
+      .slug { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #52525B; word-break: break-all; }
       .kicker { font-size: 12px; font-weight: 600; color: #0F766E; text-transform: uppercase; letter-spacing: 0.06em; }
-      h1 { margin: 8px 0 0; font-size: clamp(24px, 4vw, 34px); line-height: 1.2; }
-      .subtitle { margin: 10px 0 0; font-size: 16px; color: #52525B; max-width: 680px; }
-      .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+      h1 { margin: 8px 0 0; font-size: clamp(22px, 4.5vw, 34px); line-height: 1.2; overflow-wrap: anywhere; }
+      .subtitle { margin: 10px 0 0; font-size: clamp(14px, 2.5vw, 16px); color: #52525B; max-width: 680px; }
+      .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
       .btn {
         display: inline-flex; align-items: center; justify-content: center;
-        min-height: 44px; padding: 10px 18px; border-radius: 10px;
-        font-size: 14px; font-weight: 600; text-decoration: none;
+        min-height: 44px; padding: 10px 16px; border-radius: 10px;
+        font-size: 14px; font-weight: 600; text-decoration: none; text-align: center;
       }
       .btn.primary { background: #0F766E; color: #FFFFFF; }
       .btn.secondary { background: #FFFFFF; color: #18181B; border: 1px solid #DCDCD5; }
       .media-frame {
-        margin-top: 24px; background: #FFFFFF; border: 1px solid #E5E4DE;
-        border-radius: 16px; padding: 14px; overflow: hidden;
+        margin-top: 20px; background: #FFFFFF; border: 1px solid #E5E4DE;
+        border-radius: 16px; padding: 12px; overflow: hidden;
       }
       .media-frame img, .media-frame video {
-        display: block; width: 100%; max-height: 70vh; object-fit: contain; border-radius: 10px;
+        display: block; width: 100%; max-height: 70dvh; object-fit: contain; border-radius: 10px;
       }
       .slides-grid {
-        margin-top: 28px; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-        gap: 16px;
+        margin-top: 24px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr));
+        gap: 14px;
       }
       .slide-card {
-        background: #FFFFFF; border: 1px solid #E5E4DE; border-radius: 16px; padding: 20px;
+        background: #FFFFFF; border: 1px solid #E5E4DE; border-radius: 16px; padding: 18px; min-width: 0; overflow-wrap: anywhere;
       }
       .slide-num { font-size: 11px; font-weight: 700; color: #0F766E; text-transform: uppercase; letter-spacing: 0.05em; }
       .slide-card h2 { margin: 8px 0 12px; font-size: 17px; }
@@ -1979,12 +1984,16 @@ function renderPublicShareHtml(
       }
       .slide-card ul { margin: 0; padding-left: 18px; color: #3F3F46; font-size: 14px; }
       .slide-card li + li { margin-top: 6px; }
-      .summary-box { padding: 20px; }
+      .summary-box { padding: 18px; }
       .summary-text { margin: 8px 0 0; font-size: 15px; color: #27272A; }
       .link-card { display: block; text-decoration: none; color: inherit; transition: border-color 140ms ease; }
       .link-card:hover { border-color: #0F766E; }
       .link-note { margin: 0 0 10px; font-size: 13.5px; color: #52525B; }
       .link-url { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #0F766E; word-break: break-all; }
+      @media (max-width: 480px) {
+        .actions { flex-direction: column; }
+        .btn { width: 100%; }
+      }
     </style>
   </head>
   <body>

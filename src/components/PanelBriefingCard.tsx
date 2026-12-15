@@ -133,7 +133,7 @@ export function PanelBriefingCard({
 
       {/* Interventions des panélistes */}
       {panel.panelists.length > 0 && (
-        <div className="px-4 sm:px-5 py-4 border-b border-[#E6E5DF] dark:border-[#222B32] space-y-3">
+        <div className="px-3.5 sm:px-5 py-4 border-b border-[#E6E5DF] dark:border-[#222B32] space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#18181B] dark:text-[#F1F0EA]">
               <Users className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF] shrink-0" />
@@ -143,7 +143,7 @@ export function PanelBriefingCard({
               <button
                 type="button"
                 onClick={() => setShowAllPanelists((prev) => !prev)}
-                className="text-[11px] font-medium text-[#0F766E] dark:text-[#2DD4BF] hover:underline cursor-pointer"
+                className="min-h-[36px] sm:min-h-0 px-2 -mx-2 sm:px-0 sm:mx-0 text-[11px] font-medium text-[#0F766E] dark:text-[#2DD4BF] hover:underline cursor-pointer"
               >
                 {showAllPanelists ? 'Vue par onglet' : 'Tout afficher'}
               </button>
@@ -154,7 +154,7 @@ export function PanelBriefingCard({
             <div
               role="tablist"
               aria-label="Angles du panel"
-              className="flex flex-wrap gap-1.5"
+              className="flex sm:flex-wrap gap-1.5 overflow-x-auto no-scrollbar pb-0.5 max-w-full"
             >
               {panel.panelists.map((p, idx) => {
                 const isSelected = p.id === selectedPanelistId;
@@ -165,7 +165,7 @@ export function PanelBriefingCard({
                     role="tab"
                     aria-selected={isSelected}
                     onClick={() => setSelectedPanelistId(p.id)}
-                    className={`min-h-[36px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer text-left ${
+                    className={`min-h-[42px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer text-left whitespace-nowrap shrink-0 ${
                       isSelected
                         ? 'bg-[#0F766E] text-white border-[#0F766E] dark:bg-[#0F766E] dark:border-[#14B8A6]/40'
                         : 'bg-white dark:bg-[#182026] text-[#3F3F46] dark:text-[#CBD5E1] border-[#E2E1D8] dark:border-[#28323A] hover:border-[#0F766E]/45 dark:hover:border-[#2DD4BF]/45'
@@ -271,7 +271,7 @@ export function PanelBriefingCard({
                     key={`debate-q-${idx}`}
                     type="button"
                     onClick={() => onSelectDebateQuestion?.(question)}
-                    className="w-full text-left px-3 py-2 rounded-xl bg-white dark:bg-[#171E23] border border-[#E6E5DF] dark:border-[#263038] hover:border-[#0F766E]/50 dark:hover:border-[#2DD4BF]/50 hover:bg-[#F3F8F6] dark:hover:bg-[#1B2729] text-xs text-[#27272A] dark:text-[#E2E8F0] leading-relaxed transition-colors cursor-pointer"
+                    className="w-full min-h-[44px] sm:min-h-0 text-left px-3 py-2.5 sm:py-2 rounded-xl bg-white dark:bg-[#171E23] border border-[#E6E5DF] dark:border-[#263038] hover:border-[#0F766E]/50 dark:hover:border-[#2DD4BF]/50 hover:bg-[#F3F8F6] dark:hover:bg-[#1B2729] text-xs text-[#27272A] dark:text-[#E2E8F0] leading-relaxed transition-colors cursor-pointer"
                   >
                     {question}
                   </button>
@@ -283,7 +283,7 @@ export function PanelBriefingCard({
       )}
 
       {/* Ressources palpables : Dossier téléchargeable + Sources vérifiées */}
-      <div className="px-4 sm:px-5 py-4 space-y-4">
+      <div className="px-3.5 sm:px-5 py-4 space-y-4">
         {/* Dossier téléchargeable (PDF, Word, PowerPoint + lien public) */}
         {dossier && dossier.isPublic && (
           <div className="rounded-xl bg-white dark:bg-[#171E23] border border-[#E2E1D8] dark:border-[#263038] p-3.5 space-y-2.5">
@@ -306,7 +306,7 @@ export function PanelBriefingCard({
               <a
                 href={`${dossier.rawUrl}?format=pdf`}
                 download
-                className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] transition-colors whitespace-nowrap"
+                className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] transition-colors whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5 shrink-0" />
                 <span>Télécharger PDF</span>
@@ -314,7 +314,7 @@ export function PanelBriefingCard({
               <a
                 href={`${dossier.rawUrl}?format=docx`}
                 download
-                className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#FAF9F6] dark:bg-[#1B2228] text-[#18181B] dark:text-[#F1F0EA] border border-[#DCDCD5] dark:border-[#2D3740] hover:bg-[#EFEFE9] dark:hover:bg-[#232C34] transition-colors whitespace-nowrap"
+                className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#FAF9F6] dark:bg-[#1B2228] text-[#18181B] dark:text-[#F1F0EA] border border-[#DCDCD5] dark:border-[#2D3740] hover:bg-[#EFEFE9] dark:hover:bg-[#232C34] transition-colors whitespace-nowrap"
               >
                 <FileText className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF] shrink-0" />
                 <span>Word (.docx)</span>
@@ -322,7 +322,7 @@ export function PanelBriefingCard({
               <a
                 href={`${dossier.rawUrl}?format=pptx`}
                 download
-                className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#FAF9F6] dark:bg-[#1B2228] text-[#18181B] dark:text-[#F1F0EA] border border-[#DCDCD5] dark:border-[#2D3740] hover:bg-[#EFEFE9] dark:hover:bg-[#232C34] transition-colors whitespace-nowrap"
+                className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#FAF9F6] dark:bg-[#1B2228] text-[#18181B] dark:text-[#F1F0EA] border border-[#DCDCD5] dark:border-[#2D3740] hover:bg-[#EFEFE9] dark:hover:bg-[#232C34] transition-colors whitespace-nowrap"
               >
                 <Presentation className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF] shrink-0" />
                 <span>PowerPoint (.pptx)</span>
