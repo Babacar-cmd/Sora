@@ -14,10 +14,7 @@ import {
   Globe,
   Image as ImageIcon,
   Info,
-  KeyRound,
   Layers,
-  Lock,
-  LogOut,
   MessageCircle,
   Mic,
   MicOff,
@@ -31,13 +28,11 @@ import {
   ShieldCheck,
   Square,
   Sun,
-  User,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { AboutSoraView } from './components/AboutSoraView';
-import { BabacarAuthGate, type AccountProfile } from './components/BabacarAuthGate';
 import { BABACAR_AVATAR_SRC, BabacarAvatar } from './components/BabacarAvatar';
 import { MemoryPanel } from './components/MemoryPanel';
 import { OsintPanel } from './components/OsintPanel';
@@ -165,23 +160,6 @@ export default function App() {
     }
   });
 
-  const [authToken, setAuthToken] = useState<string | null>(null);
-  const [authAccount, setAuthAccount] = useState<AccountProfile | null>(null);
-  const [hasAccount, setHasAccount] = useState<boolean>(false);
-  const [authChecking, setAuthChecking] = useState<boolean>(true);
-  const [authConnectionError, setAuthConnectionError] = useState<string | null>(null);
-  const [authCheckNonce, setAuthCheckNonce] = useState<number>(0);
-  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const [passwordFormOpen, setPasswordFormOpen] = useState(false);
-  const [currentPasswordInput, setCurrentPasswordInput] = useState('');
-  const [newPasswordInput, setNewPasswordInput] = useState('');
-  const [confirmNewPasswordInput, setConfirmNewPasswordInput] = useState('');
-  const [passwordChangeStatus, setPasswordChangeStatus] = useState<{
-    type: 'success' | 'error';
-    message: string;
-  } | null>(null);
-  const [changingPassword, setChangingPassword] = useState(false);
-
   const {
     memoryEnabled,
     setMemoryEnabled,
@@ -195,21 +173,7 @@ export default function App() {
     setSelectedVoice,
   } = useSoraMemory();
 
-  const tts = useSoraTts(authToken);
-
-  const authTokenRef = useRef<string | null>(authToken);
-  authTokenRef.current = authToken;
-
-  const getAuthHeaders = useCallback(
-    (extra?: Record<string, string>): Record<string, string> => {
-      const headers: Record<string, string> = { ...(extra ?? {}) };
-      if (authTokenRef.current) {
-        headers.Authorization = `Bearer ${authTokenRef.current}`;
-      }
-      return headers;
-    },
-    []
-  );
+  const tts = useSoraTts();
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const scrollAreaRef = useRef<HTMLDivElement | null>(null);
@@ -291,76 +255,16 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
-    setAuthChecking(true);
-    setAuthConnectionError(null);
-
-    const fetchStatusWithRetry = async () => {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        if (cancelled) return;
-        const controller = new AbortController();
-        const timer = window.setTimeout(() => controller.abort(), 14000);
-        try {
-          const res = await fetch('/api/auth/status', {
-            cache: 'no-store',
-            signal: controller.signal,
-          });
-          window.clearTimeout(timer);
-          if (res.ok) {
-            const data = (await res.json()) as { hasAccount?: boolean };
-            if (!cancelled && typeof data.hasAccount === 'boolean') {
-              setHasAccount(data.hasAccount);
-              setAuthConnectionError(null);
-              setAuthChecking(false);
-              return;
-            }
-          }
-        } catch {
-          window.clearTimeout(timer);
-        }
-        if (attempt < 2) {
-          await new Promise((r) => window.setTimeout(r, 2000));
-        }
-      }
-      if (!cancelled) {
-        setAuthConnectionError(
-          'Impossible de joindre le serveur Sora pour le moment. Vérifiez votre connexion mobile ou réessayez (le serveur Render peut mettre 30 secondes à se réveiller).'
-        );
-        setAuthChecking(false);
-      }
-    };
-
-    void fetchStatusWithRetry();
-    return () => {
-      cancelled = true;
-    };
-  }, [authCheckNonce]);
-
-  useEffect(() => {
-    if (!authToken) return;
-    let cancelled = false;
-    const headers = { Authorization: `Bearer ${authToken}` };
-    fetch('/api/voices', { headers })
-      .then((res) => {
-        if (res.status === 401) {
-          setAuthToken(null);
-          return null;
-        }
-        return res.ok ? res.json() : null;
-      })
+    fetch('/api/voices')
+      .then((res) => (res.ok ? res.json() : null))
       .then((data: { voices?: VoiceOption[] } | null) => {
         if (!cancelled && data?.voices && data.voices.length > 0) {
           setVoices(data.voices);
         }
       })
       .catch(() => {});
-    fetch('/api/shares', { headers })
-      .then((res) => {
-        if (res.status === 401) {
-          setAuthToken(null);
-          return null;
-        }
-        return res.ok ? res.json() : null;
-      })
+    fetch('/api/shares')
+      .then((res) => (res.ok ? res.json() : null))
       .then((data: { shares?: SharedResource[] } | null) => {
         if (!cancelled && Array.isArray(data?.shares)) {
           setShares(data.shares);
@@ -370,7 +274,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [authToken]);
+  }, []);
 
   const handleLiveUserTranscript = useCallback(
     (chunk: string, isFinal: boolean) => {
@@ -597,7 +501,6 @@ export default function App() {
   );
 
   const liveAudio = useSoraLiveAudio({
-    authToken,
     voiceName: selectedVoice,
     mode,
     memoryEnabled,
@@ -616,15 +519,31 @@ export default function App() {
     onPanelCreated: handleLivePanelCreated,
   });
 
+  const syncedLiveContextKeyRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (liveAudio.connectionState === 'connected') {
-      liveAudio.syncContext(memoryEnabled, memories, mode, selectedVoice);
+    if (liveAudio.connectionState !== 'connected') {
+      syncedLiveContextKeyRef.current = null;
+      return;
+    }
+    const nextKey = JSON.stringify({
+      memoryEnabled,
+      mode,
+      memories: memories.map((m) => `${m.id}:${m.content}`),
+    });
+    // Initial connect already sent full init payload; only sync on genuine mid-call changes
+    if (syncedLiveContextKeyRef.current === null) {
+      syncedLiveContextKeyRef.current = nextKey;
+      return;
+    }
+    if (syncedLiveContextKeyRef.current !== nextKey) {
+      syncedLiveContextKeyRef.current = nextKey;
+      liveAudio.syncContext(memoryEnabled, memories, mode);
     }
   }, [
     memoryEnabled,
     memories,
     mode,
-    selectedVoice,
     liveAudio.connectionState,
     liveAudio.syncContext,
   ]);
@@ -705,13 +624,8 @@ export default function App() {
         form.append('file', file);
         const res = await fetch('/api/upload', {
           method: 'POST',
-          headers: getAuthHeaders(),
           body: form,
         });
-        if (res.status === 401) {
-          setAuthToken(null);
-          throw new Error('Session expirée. Veuillez saisir le mot de passe de Babacar.');
-        }
         const data = (await res.json().catch(() => ({}))) as {
           attachment?: ChatAttachment;
           share?: SharedResource;
@@ -751,13 +665,9 @@ export default function App() {
     try {
       const res = await fetch(`/api/shares/${encodeURIComponent(id)}`, {
         method: 'PATCH',
-        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
       });
-      if (res.status === 401) {
-        setAuthToken(null);
-        return null;
-      }
       const data = (await res.json().catch(() => ({}))) as {
         share?: SharedResource;
       };
@@ -773,12 +683,7 @@ export default function App() {
     try {
       const res = await fetch(`/api/shares/${encodeURIComponent(id)}`, {
         method: 'DELETE',
-        headers: getAuthHeaders(),
       });
-      if (res.status === 401) {
-        setAuthToken(null);
-        return;
-      }
       if (res.ok) {
         setShares((prev) => prev.filter((s) => s.id !== id));
       }
@@ -846,7 +751,7 @@ export default function App() {
     try {
       const response = await fetch('/api/chat', {
         method: 'POST',
-        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           messages: nextHistory,
           mode,
@@ -855,11 +760,6 @@ export default function App() {
           webSearchEnabled,
         }),
       });
-
-      if (response.status === 401) {
-        setAuthToken(null);
-        throw new Error('Session verrouillée. Veuillez saisir le mot de passe de Babacar.');
-      }
 
       if (!response.ok || !response.body) {
         const errBody = (await response.json().catch(() => ({}))) as { error?: string };
@@ -1091,105 +991,6 @@ export default function App() {
     setMobileContextOpen(false);
   };
 
-  const handleLockWorkspace = async () => {
-    const tokenToRevoke = authTokenRef.current;
-    liveAudio.disconnect();
-    tts.stop();
-    setAuthToken(null);
-    setAuthAccount(null);
-    setAccountMenuOpen(false);
-    setPasswordFormOpen(false);
-    setPasswordChangeStatus(null);
-    setMobileNavOpen(false);
-    setMobileContextOpen(false);
-    if (tokenToRevoke) {
-      try {
-        await fetch('/api/auth/logout', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${tokenToRevoke}` },
-        });
-      } catch {
-        // ignore logout network failure
-      }
-    }
-  };
-
-  const handleChangePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPasswordChangeStatus(null);
-    if (!currentPasswordInput || newPasswordInput.trim().length < 6) {
-      setPasswordChangeStatus({
-        type: 'error',
-        message: 'Le nouveau mot de passe doit contenir au moins 6 caractères.',
-      });
-      return;
-    }
-    if (newPasswordInput !== confirmNewPasswordInput) {
-      setPasswordChangeStatus({
-        type: 'error',
-        message: 'Les deux nouveaux mots de passe ne correspondent pas.',
-      });
-      return;
-    }
-    setChangingPassword(true);
-    try {
-      const res = await fetch('/api/auth/change-password', {
-        method: 'POST',
-        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({
-          currentPassword: currentPasswordInput,
-          newPassword: newPasswordInput,
-        }),
-      });
-      if (res.status === 401) {
-        setAuthToken(null);
-        setAuthAccount(null);
-        return;
-      }
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) {
-        setPasswordChangeStatus({
-          type: 'error',
-          message: data.error || 'Impossible de modifier le mot de passe.',
-        });
-        return;
-      }
-      setCurrentPasswordInput('');
-      setNewPasswordInput('');
-      setConfirmNewPasswordInput('');
-      setPasswordChangeStatus({
-        type: 'success',
-        message: 'Mot de passe mis à jour avec succès.',
-      });
-    } catch {
-      setPasswordChangeStatus({
-        type: 'error',
-        message: 'Impossible de joindre le serveur.',
-      });
-    } finally {
-      setChangingPassword(false);
-    }
-  };
-
-  if (!authToken) {
-    return (
-      <BabacarAuthGate
-        hasAccount={hasAccount}
-        checking={authChecking}
-        connectionError={authConnectionError}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        onRetryStatus={() => setAuthCheckNonce((n) => n + 1)}
-        onAccountExists={() => setHasAccount(true)}
-        onAuthenticated={(token, account) => {
-          setHasAccount(true);
-          setAuthAccount(account);
-          setAuthToken(token);
-        }}
-      />
-    );
-  }
-
   return (
     <div className="min-h-screen min-h-dvh flex flex-col bg-[#F6F6F3] dark:bg-[#0E1113] text-[#18181B] dark:text-[#F1F0EA] transition-colors duration-200">
       {/* Top Bar Contract: Zone 1 (Wordmark) — Zone 2 (single-line links / mobile & tablet sheet trigger) — Zone 3 (1 primary action) */}
@@ -1280,128 +1081,7 @@ export default function App() {
             <ChevronDown className="w-4 h-4 text-[#52525B] dark:text-[#9CA3AF] shrink-0" />
           </button>
 
-          <div className="shrink-0 flex items-center gap-2 relative">
-            <button
-              type="button"
-              onClick={() => {
-                setAccountMenuOpen((prev) => !prev);
-                setPasswordChangeStatus(null);
-              }}
-              aria-expanded={accountMenuOpen}
-              title={`Compte ${authAccount?.displayName || 'Babacar'}`}
-              className="min-h-[40px] md:min-h-0 px-2.5 sm:px-3 py-2 text-xs font-medium text-[#52525B] dark:text-[#CBD5E1] bg-white dark:bg-[#171E23] border border-[#DCDCD5] dark:border-[#2A333A] rounded-lg hover:text-[#18181B] dark:hover:text-white hover:border-[#0F766E]/45 dark:hover:border-[#2DD4BF]/45 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <User className="w-3.5 h-3.5 shrink-0 text-[#0F766E] dark:text-[#2DD4BF]" />
-              <span className="hidden md:inline max-w-[110px] truncate">
-                {authAccount?.displayName || 'Babacar'}
-              </span>
-              <ChevronDown className="w-3 h-3 shrink-0 opacity-70" />
-            </button>
-
-            {accountMenuOpen && (
-              <>
-                <button
-                  type="button"
-                  aria-label="Fermer le menu du compte"
-                  onClick={() => setAccountMenuOpen(false)}
-                  className="fixed inset-0 z-40 cursor-default"
-                />
-                <div className="absolute right-0 top-12 z-50 w-72 rounded-2xl bg-white dark:bg-[#151A1E] border border-[#E4E2DA] dark:border-[#263038] shadow-[0_18px_45px_rgba(24,24,27,0.12)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.5)] p-4 space-y-3">
-                  <div className="flex items-center gap-2.5 pb-3 border-b border-[#EEEDE8] dark:border-[#232C33]">
-                    <BabacarAvatar size="sm" />
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-[#18181B] dark:text-[#F5F4EF] truncate">
-                        {authAccount?.displayName || 'Babacar'}
-                      </p>
-                      <p className="text-xs text-[#71717A] dark:text-[#9CA3AF] truncate">
-                        {authAccount?.identifier || 'Compte privé'}
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPasswordFormOpen((prev) => !prev);
-                      setPasswordChangeStatus(null);
-                    }}
-                    className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-[#3F3F46] dark:text-[#CBD5E1] hover:bg-[#F4F3EE] dark:hover:bg-[#1C2329] inline-flex items-center justify-between transition-colors cursor-pointer"
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <KeyRound className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
-                      Changer de mot de passe
-                    </span>
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 transition-transform ${
-                        passwordFormOpen ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-
-                  {passwordFormOpen && (
-                    <form
-                      onSubmit={handleChangePassword}
-                      className="space-y-2 pt-1 pb-1"
-                    >
-                      <input
-                        type="password"
-                        autoComplete="current-password"
-                        value={currentPasswordInput}
-                        onChange={(e) => setCurrentPasswordInput(e.target.value)}
-                        placeholder="Mot de passe actuel"
-                        className="w-full px-3 py-2 text-xs bg-[#FAF9F6] dark:bg-[#101418] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F1F0EA] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF]"
-                      />
-                      <input
-                        type="password"
-                        autoComplete="new-password"
-                        value={newPasswordInput}
-                        onChange={(e) => setNewPasswordInput(e.target.value)}
-                        placeholder="Nouveau mot de passe (6+ car.)"
-                        className="w-full px-3 py-2 text-xs bg-[#FAF9F6] dark:bg-[#101418] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F1F0EA] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF]"
-                      />
-                      <input
-                        type="password"
-                        autoComplete="new-password"
-                        value={confirmNewPasswordInput}
-                        onChange={(e) =>
-                          setConfirmNewPasswordInput(e.target.value)
-                        }
-                        placeholder="Confirmer le nouveau mot de passe"
-                        className="w-full px-3 py-2 text-xs bg-[#FAF9F6] dark:bg-[#101418] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F1F0EA] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF]"
-                      />
-                      {passwordChangeStatus && (
-                        <p
-                          className={`text-[11px] leading-snug ${
-                            passwordChangeStatus.type === 'success'
-                              ? 'text-[#0F766E] dark:text-[#2DD4BF]'
-                              : 'text-[#B91C1C] dark:text-[#FCA5A5]'
-                          }`}
-                        >
-                          {passwordChangeStatus.message}
-                        </p>
-                      )}
-                      <button
-                        type="submit"
-                        disabled={changingPassword}
-                        className="w-full py-2 px-3 rounded-lg bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-50 text-white text-xs font-medium transition-colors cursor-pointer"
-                      >
-                        {changingPassword ? 'Mise à jour...' : 'Enregistrer'}
-                      </button>
-                    </form>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => void handleLockWorkspace()}
-                    className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-[#B91C1C] dark:text-[#FCA5A5] hover:bg-[#FEF2F2] dark:hover:bg-[#2C1618] inline-flex items-center gap-2 transition-colors cursor-pointer"
-                  >
-                    <LogOut className="w-3.5 h-3.5 shrink-0" />
-                    Se déconnecter
-                  </button>
-                </div>
-              </>
-            )}
-
+          <div className="shrink-0 flex items-center gap-2">
             <button
               type="button"
               onClick={handleNewSession}
@@ -1448,7 +1128,6 @@ export default function App() {
       {activeView === 'osint' && (
         <main className="flex-1">
           <OsintPanel
-            authToken={authToken}
             findings={osintFindings}
             onAddFindings={(items) =>
               setOsintFindings((prev) => [...items, ...prev])
@@ -1674,7 +1353,7 @@ export default function App() {
                       onDisconnect={liveAudio.disconnect}
                       onToggleMic={() => setMicEnabled((m) => !m)}
                       onToggleSoraVoice={handleToggleSoraVoice}
-                      onInterruptSora={liveAudio.stopPlayback}
+                      onInterruptSora={liveAudio.interruptSora}
                       onSelectVoice={handleVoiceChange}
                     />
                   )}

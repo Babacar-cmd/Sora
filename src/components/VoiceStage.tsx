@@ -452,21 +452,33 @@ export function VoiceStage({
 
             <div className="flex flex-wrap items-center justify-center gap-2.5 w-full">
               {!isConnected ? (
-                <button
-                  type="button"
-                  disabled={isConnecting}
-                  onClick={onConnect}
-                  className="min-h-[48px] inline-flex items-center justify-center gap-2.5 px-7 py-3 text-sm font-medium rounded-2xl bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 shadow-sm cursor-pointer"
-                >
-                  <Phone className="w-4 h-4" />
-                  <span>
-                    {isConnecting
-                      ? 'Connexion...'
-                      : connectionState === 'error'
-                      ? 'Réessayer l’appel'
-                      : 'Démarrer l’appel'}
-                  </span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    disabled={isConnecting}
+                    onClick={onConnect}
+                    className="min-h-[48px] inline-flex items-center justify-center gap-2.5 px-7 py-3 text-sm font-medium rounded-2xl bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 shadow-sm cursor-pointer"
+                  >
+                    <Phone className="w-4 h-4" />
+                    <span>
+                      {isConnecting
+                        ? 'Connexion...'
+                        : connectionState === 'error'
+                        ? 'Réessayer l’appel'
+                        : 'Démarrer l’appel'}
+                    </span>
+                  </button>
+                  {isConnecting && (
+                    <button
+                      type="button"
+                      onClick={onDisconnect}
+                      className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-medium rounded-2xl border border-[#DCDCD5] dark:border-[#2C353C] bg-white dark:bg-[#181E23] text-[#18181B] dark:text-[#F1F0EA] hover:bg-[#EFEFE9] dark:hover:bg-[#20282F] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <PhoneOff className="w-4 h-4" />
+                      <span>Annuler</span>
+                    </button>
+                  )}
+                </>
               ) : (
                 <>
                   <button
@@ -690,21 +702,35 @@ export function VoiceStage({
 
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full md:w-auto shrink-0">
           {!isConnected ? (
-            <button
-              type="button"
-              disabled={isConnecting}
-              onClick={onConnect}
-              className="col-span-2 sm:col-span-1 w-full sm:w-auto min-h-[46px] sm:min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium rounded-xl bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Phone className="w-4 h-4" />
-              <span>
-                {isConnecting
-                  ? 'Connexion...'
-                  : connectionState === 'error'
-                  ? 'Réessayer l’appel'
-                  : 'Démarrer l’appel'}
-              </span>
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={isConnecting}
+                onClick={onConnect}
+                className={`${
+                  isConnecting ? 'col-span-1' : 'col-span-2 sm:col-span-1'
+                } w-full sm:w-auto min-h-[46px] sm:min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium rounded-xl bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer`}
+              >
+                <Phone className="w-4 h-4" />
+                <span>
+                  {isConnecting
+                    ? 'Connexion...'
+                    : connectionState === 'error'
+                    ? 'Réessayer l’appel'
+                    : 'Démarrer l’appel'}
+                </span>
+              </button>
+              {isConnecting && (
+                <button
+                  type="button"
+                  onClick={onDisconnect}
+                  className="col-span-1 w-full sm:w-auto min-h-[46px] sm:min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium rounded-xl border border-[#DCDCD5] dark:border-[#2C353C] bg-white dark:bg-[#1C2328] text-[#18181B] dark:text-[#F1F0EA] hover:bg-[#EFEFE9] dark:hover:bg-[#242D33] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <PhoneOff className="w-4 h-4" />
+                  <span>Annuler</span>
+                </button>
+              )}
+            </>
           ) : (
             <>
               <button

@@ -19,7 +19,6 @@ export interface AudioInputDevice {
 }
 
 interface UseSoraLiveAudioOptions {
-  authToken: string | null;
   voiceName: string;
   mode: CommunicationMode;
   memoryEnabled: boolean;
@@ -179,8 +178,10 @@ function pcmFloat32ToBase64(float32: Float32Array): string {
 
 function base64ToPcmFloat32(base64: string): Float32Array {
   const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
+  const evenLen = binary.length - (binary.length % 2);
+  if (evenLen === 0) return new Float32Array(0);
+  const bytes = new Uint8Array(evenLen);
+  for (let i = 0; i < evenLen; i++) {
     bytes[i] = binary.charCodeAt(i);
   }
   const int16 = new Int16Array(bytes.buffer);
@@ -307,8 +308,30 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
   const hangupPendingRef = useRef(false);
   const hangupTimerRef = useRef<number | null>(null);
   const deviceSwapTimerRef = useRef<number | null>(null);
+  const connectTimeoutRef = useRef<number | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
+  const connectAttemptIdRef = useRef(0);
   const isSwappingMicRef = useRef(false);
   const disconnectRef = useRef<() => void>(() => {});
+
+  const clearConnectTimeout = useCallback(() => {
+    if (connectTimeoutRef.current !== null) {
+      window.clearTimeout(connectTimeoutRef.current);
+      connectTimeoutRef.current = null;
+    }
+  }, []);
+
+  const showTransientNotice = useCallback((message: string, durationMs = 4500) => {
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = null;
+    }
+    setStatusNotice(message);
+    noticeTimerRef.current = window.setTimeout(() => {
+      noticeTimerRef.current = null;
+      setStatusNotice((prev) => (prev === message ? null : prev));
+    }, durationMs);
+  }, []);
 
   useEffect(() => {
     connectionStateRef.current = connectionState;
@@ -319,9 +342,17 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
   }, [selectedInputId]);
 
   useEffect(() => {
+    const wasEnabled = micEnabledRef.current;
     micEnabledRef.current = options.micEnabled;
     if (!options.micEnabled) {
       setMicLevel(0);
+      if (
+        wasEnabled &&
+        !hangupPendingRef.current &&
+        wsRef.current?.readyState === WebSocket.OPEN
+      ) {
+        wsRef.current.send(JSON.stringify({ type: 'micMuted' }));
+      }
     }
   }, [options.micEnabled]);
 
@@ -353,6 +384,14 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
     setIsSoraSpeaking(false);
     notifyPlaybackState(false);
   }, [notifyPlaybackState]);
+
+  const interruptSora = useCallback(() => {
+    stopPlayback();
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'interrupt' }));
+    }
+  }, [stopPlayback]);
 
   useEffect(() => {
     soraVoiceEnabledRef.current = options.soraVoiceEnabled;
@@ -555,7 +594,10 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
     source.buffer = audioBuffer;
     source.connect(ctx.destination);
 
-    const startTime = Math.max(ctx.currentTime, nextStartTimeRef.current);
+    const startTime =
+      nextStartTimeRef.current > ctx.currentTime
+        ? nextStartTimeRef.current
+        : ctx.currentTime + 0.02;
     source.start(startTime);
     nextStartTimeRef.current = startTime + audioBuffer.duration;
 
@@ -584,6 +626,11 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
   }, [notifyPlaybackState]);
 
   const releaseMediaAndSocket = useCallback(() => {
+    clearConnectTimeout();
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = null;
+    }
     if (hangupTimerRef.current !== null) {
       window.clearTimeout(hangupTimerRef.current);
       hangupTimerRef.current = null;
@@ -622,12 +669,14 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
     }
     setActiveInputLabel(null);
     setMicLevel(0);
-  }, [stopPlayback, tearDownInputGraph]);
+  }, [clearConnectTimeout, stopPlayback, tearDownInputGraph]);
 
   const disconnect = useCallback(() => {
+    connectAttemptIdRef.current += 1;
     hangupPendingRef.current = false;
     releaseMediaAndSocket();
     setStatusNotice(null);
+    setLiveError(null);
     setConnectionState('idle');
     connectionStateRef.current = 'idle';
   }, [releaseMediaAndSocket]);
@@ -673,6 +722,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
     // Always clean up any stale socket or media stream before starting a fresh call
     releaseMediaAndSocket();
 
+    const attemptId = ++connectAttemptIdRef.current;
     hangupPendingRef.current = false;
     setLiveError(null);
     setStatusNotice(null);
@@ -707,8 +757,18 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
 
       let stream = await openPreferredMicStream(selectedInputIdRef.current || undefined);
 
+      // Abort cleanly if the user cancelled while waiting for mic permission
+      if (connectAttemptIdRef.current !== attemptId) {
+        for (const t of stream.getTracks()) t.stop();
+        return;
+      }
+
       // Once permission is granted, labels become visible: prefer connected headset/earphone mic
       const inputs = await listAudioInputs();
+      if (connectAttemptIdRef.current !== attemptId) {
+        for (const t of stream.getTracks()) t.stop();
+        return;
+      }
       setAudioInputs(inputs);
 
       if (!selectedInputIdRef.current) {
@@ -724,6 +784,11 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
         ) {
           try {
             const headsetStream = await openPreferredMicStream(headset.deviceId);
+            if (connectAttemptIdRef.current !== attemptId) {
+              for (const t of headsetStream.getTracks()) t.stop();
+              for (const t of stream.getTracks()) t.stop();
+              return;
+            }
             for (const t of stream.getTracks()) {
               t.stop();
             }
@@ -754,12 +819,28 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
       const ws = new WebSocket(`${protocol}//${location.host}/ws/live`);
       wsRef.current = ws;
 
+      const armConnectTimeout = () => {
+        clearConnectTimeout();
+        connectTimeoutRef.current = window.setTimeout(() => {
+          if (wsRef.current !== ws || connectionStateRef.current !== 'connecting') {
+            return;
+          }
+          setStatusNotice(null);
+          setLiveError(
+            'La connexion vocale a pris trop de temps. Vérifiez votre réseau et appuyez sur « Réessayer l’appel ».'
+          );
+          setConnectionState('error');
+          connectionStateRef.current = 'error';
+          releaseMediaAndSocket();
+        }, 18000);
+      };
+      armConnectTimeout();
+
       ws.onopen = () => {
         const currentOpts = callbacksRef.current;
         ws.send(
           JSON.stringify({
             type: 'init',
-            authToken: currentOpts.authToken,
             voiceName: currentOpts.voiceName,
             mode: currentOpts.mode,
             memoryEnabled: currentOpts.memoryEnabled,
@@ -795,6 +876,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
         }
 
         if (msg.type === 'ready') {
+          clearConnectTimeout();
           if (audioCtx.state === 'suspended' || (audioCtx.state as string) === 'interrupted') {
             await audioCtx.resume().catch(() => {});
           }
@@ -806,6 +888,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
             bindStreamToAudioCtx(audioCtx, streamRef.current, ws);
           }
         } else if (msg.type === 'reconnecting') {
+          armConnectTimeout();
           setLiveError(null);
           setStatusNotice(
             msg.message ||
@@ -813,6 +896,8 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           );
           setConnectionState('connecting');
           connectionStateRef.current = 'connecting';
+        } else if (msg.type === 'notice' && msg.message) {
+          showTransientNotice(msg.message);
         } else if (msg.type === 'searchStatus') {
           if (msg.active) {
             const q = typeof msg.query === 'string' && msg.query.trim() ? ` : ${msg.query.trim()}` : '';
@@ -942,6 +1027,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
 
       ws.onerror = () => {
         if (wsRef.current !== ws) return;
+        clearConnectTimeout();
         setStatusNotice(null);
         setLiveError('Impossible d’établir l’appel vocal en temps réel.');
         setConnectionState('error');
@@ -951,12 +1037,29 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
 
       ws.onclose = () => {
         if (wsRef.current !== ws) return;
+        clearConnectTimeout();
         wsRef.current = null;
-        setConnectionState((prev) => {
-          const next = prev === 'error' ? 'error' : 'idle';
-          connectionStateRef.current = next;
-          return next;
-        });
+        if (hangupPendingRef.current) {
+          hangupPendingRef.current = false;
+          releaseMediaAndSocket();
+          setStatusNotice(null);
+          setConnectionState('idle');
+          connectionStateRef.current = 'idle';
+          return;
+        }
+        const prev = connectionStateRef.current;
+        releaseMediaAndSocket();
+        if (prev === 'connected' || prev === 'connecting') {
+          setStatusNotice(null);
+          setLiveError(
+            'La liaison vocale a été interrompue. Appuyez sur « Réessayer l’appel » pour vous reconnecter.'
+          );
+          setConnectionState('error');
+          connectionStateRef.current = 'error';
+        } else if (prev !== 'error') {
+          setConnectionState('idle');
+          connectionStateRef.current = 'idle';
+        }
       };
     } catch (err) {
       const msg =
@@ -971,7 +1074,15 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
       connectionStateRef.current = 'error';
       releaseMediaAndSocket();
     }
-  }, [bindStreamToAudioCtx, playPcmChunk, rebindBestMicrophone, releaseMediaAndSocket, stopPlayback]);
+  }, [
+    bindStreamToAudioCtx,
+    clearConnectTimeout,
+    playPcmChunk,
+    rebindBestMicrophone,
+    releaseMediaAndSocket,
+    showTransientNotice,
+    stopPlayback,
+  ]);
 
   const sendLiveText = useCallback((text: string) => {
     const ws = wsRef.current;
@@ -1036,5 +1147,6 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
     syncContext,
     setVoice,
     stopPlayback,
+    interruptSora,
   };
 }
