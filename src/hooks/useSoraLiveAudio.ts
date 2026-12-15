@@ -310,6 +310,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
   const noticeTimerRef = useRef<number | null>(null);
   const connectAttemptIdRef = useRef(0);
   const isSwappingMicRef = useRef(false);
+  const userSpokeForCurrentTurnRef = useRef(false);
   const disconnectRef = useRef<() => void>(() => {});
 
   const clearConnectTimeout = useCallback(() => {
@@ -452,6 +453,13 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
       let speechGateOpen = false;
       let speechFramesStreak = 0;
       let lastSpeechDetectedMs = 0;
+      let noiseFloorRms = 0.012;
+      // Ignore the first 700ms after opening/rebinding the mic so hardware DC pops and
+      // OS AGC startup spikes can never wake Sora before Babacar actually speaks.
+      const micWarmupUntilMs = performance.now() + 700;
+      const frameDurationMs = Math.max(16, (bufferSize / ctx.sampleRate) * 1000);
+      const silentStreakNeeded = Math.max(4, Math.ceil(170 / frameDurationMs));
+      const bargeInStreakNeeded = Math.max(5, Math.ceil(230 / frameDurationMs));
 
       processor.onaudioprocess = (e) => {
         if (
@@ -471,28 +479,47 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
         );
 
         const now = performance.now();
+
+        // Hardware warm-up window: calibrate ambient noise floor without streaming audio
+        if (now < micWarmupUntilMs) {
+          noiseFloorRms = Math.min(
+            0.04,
+            Math.max(0.008, noiseFloorRms * 0.85 + rawRms * 0.15)
+          );
+          if (now - lastLevelUpdate > 65) {
+            lastLevelUpdate = now;
+            setMicLevel(0);
+          }
+          return;
+        }
+
         if (now - lastLevelUpdate > 65) {
           lastLevelUpdate = now;
-          setMicLevel(Math.min(1, rms * 5.2));
+          setMicLevel(speechGateOpen ? Math.min(1, rms * 5.2) : Math.min(0.25, rms * 2.2));
         }
 
         const pcm16k = resampleToTargetRate(conditioned, ctx.sampleRate, 16000);
         const base64 = pcmFloat32ToBase64(pcm16k);
 
-        // Strict voice-activity gate: never stream idle room noise or silence before
-        // Babacar clearly speaks, so Sora stays completely silent until asked.
+        // Strict adaptive voice-activity gate: never stream idle room noise, clicks,
+        // breaths, or silence before Babacar clearly speaks.
         const soraCurrentlyPlaying = activeSourcesRef.current.size > 0;
-        const openThreshold = soraCurrentlyPlaying ? 0.045 : 0.018;
-        const requiredStreak = soraCurrentlyPlaying ? 3 : 2;
+        const openThreshold = soraCurrentlyPlaying
+          ? Math.max(0.068, noiseFloorRms * 3.5)
+          : Math.max(0.026, noiseFloorRms * 2.5);
+        const requiredStreak = soraCurrentlyPlaying
+          ? bargeInStreakNeeded
+          : silentStreakNeeded;
 
         if (!speechGateOpen) {
           preRollFrames.push(base64);
-          if (preRollFrames.length > 3) preRollFrames.shift();
+          if (preRollFrames.length > 5) preRollFrames.shift();
 
           if (rawRms >= openThreshold) {
             speechFramesStreak += 1;
             if (speechFramesStreak >= requiredStreak) {
               speechGateOpen = true;
+              userSpokeForCurrentTurnRef.current = true;
               speechFramesStreak = 0;
               lastSpeechDetectedMs = now;
               for (const frame of preRollFrames) {
@@ -502,18 +529,26 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
             }
           } else {
             speechFramesStreak = 0;
+            // Track steady ambient noise floor only when below speech threshold
+            if (!soraCurrentlyPlaying) {
+              noiseFloorRms = Math.min(
+                0.045,
+                Math.max(0.008, noiseFloorRms * 0.96 + rawRms * 0.04)
+              );
+            }
           }
           return;
         }
 
-        if (rawRms >= 0.013) {
+        const keepOpenThreshold = Math.max(0.015, noiseFloorRms * 1.45);
+        if (rawRms >= keepOpenThreshold) {
           lastSpeechDetectedMs = now;
         }
         ws.send(JSON.stringify({ type: 'audio', data: base64 }));
 
-        // Keep streaming clean digital silence for 1100ms after speech ends so server VAD
+        // Keep streaming clean digital silence for 1050ms after speech ends so server VAD
         // finalizes the turn cleanly, then close the gate again until Babacar speaks next.
-        if (now - lastSpeechDetectedMs >= 1100) {
+        if (now - lastSpeechDetectedMs >= 1050) {
           speechGateOpen = false;
           speechFramesStreak = 0;
           preRollFrames.length = 0;
@@ -694,6 +729,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
       window.clearTimeout(deviceSwapTimerRef.current);
       deviceSwapTimerRef.current = null;
     }
+    userSpokeForCurrentTurnRef.current = false;
     stopPlayback();
     tearDownInputGraph();
 
@@ -953,18 +989,23 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           connectionStateRef.current = 'connecting';
         } else if (msg.type === 'notice' && msg.message) {
           showTransientNotice(msg.message);
+        } else if (msg.type === 'toolContinuing') {
+          userSpokeForCurrentTurnRef.current = true;
         } else if (msg.type === 'searchStatus') {
           if (msg.active) {
+            userSpokeForCurrentTurnRef.current = true;
             const q = typeof msg.query === 'string' && msg.query.trim() ? ` : ${msg.query.trim()}` : '';
             setStatusNotice(`Recherche web en direct${q}...`);
           } else {
             setStatusNotice(null);
           }
         } else if (msg.type === 'audio' && msg.data) {
+          if (!userSpokeForCurrentTurnRef.current) return;
           playPcmChunk(msg.data);
         } else if (msg.type === 'voiceApplied' && msg.voiceName) {
           setStatusNotice(null);
         } else if (msg.type === 'speakFallback' && msg.text) {
+          if (!userSpokeForCurrentTurnRef.current) return;
           if (
             soraVoiceEnabledRef.current &&
             typeof window !== 'undefined' &&
@@ -1010,13 +1051,16 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
             }
           }
         } else if (msg.type === 'inputTranscript' && msg.text) {
+          userSpokeForCurrentTurnRef.current = true;
           callbacksRef.current.onUserTranscript(msg.text, false);
         } else if (msg.type === 'outputTranscript' && msg.text) {
+          if (!userSpokeForCurrentTurnRef.current) return;
           callbacksRef.current.onSoraTranscript(msg.text, false);
         } else if (msg.type === 'interrupted') {
           stopPlayback();
           callbacksRef.current.onSoraTranscript('', true);
         } else if (msg.type === 'turnComplete') {
+          userSpokeForCurrentTurnRef.current = false;
           setStatusNotice(null);
           callbacksRef.current.onUserTranscript('', true);
           callbacksRef.current.onSoraTranscript('', true);
@@ -1135,6 +1179,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
   const sendLiveText = useCallback((text: string) => {
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    userSpokeForCurrentTurnRef.current = true;
     ws.send(JSON.stringify({ type: 'text', text }));
     return true;
   }, []);

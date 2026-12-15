@@ -1707,6 +1707,24 @@ function computePcm16Rms(pcmBuffer: Buffer): number {
   return Math.sqrt(sumSq / sampleCount);
 }
 
+function isRealSpokenTranscript(raw: string): boolean {
+  if (!raw) return false;
+  const cleaned = raw
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\[[^\]]+\]/g, ' ')
+    .replace(
+      /\((?:silence|bruit|noise|inaudible|musique|music|toux|cough|souffle|breath|rire|laughter|applause|background[^)]*)\)/gi,
+      ' '
+    )
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+  if (cleaned.length < 2) return false;
+  if (/^(?:silence|bruit|noise|inaudible|hum|hmm|hm|uh|uhm|euh|ah|oh)$/i.test(cleaned)) {
+    return false;
+  }
+  return true;
+}
+
 function cleanTextForSpeech(text: string): string {
   return text
     .replace(/```[\s\S]*?```/g, ' ')
@@ -3084,6 +3102,13 @@ async function startServer() {
     let liveRetryCount = 0;
     let currentUserTurnText = '';
     let currentSoraTurnText = '';
+    let liveTurnAuthorized = false;
+    let liveTurnSawNoiseOnly = false;
+    let liveUserActiveAudioMs = 0;
+    let liveUserPeakRms = 0;
+    let livePendingOutputs: Array<Record<string, unknown>> = [];
+    let livePendingSoraText = '';
+    let liveGraceAuthorizeTimer: ReturnType<typeof setTimeout> | null = null;
     const liveSearchSources: GroundingSource[] = [];
 
     // Voice Relay (high-availability fallback when gemini-4-live is experiencing high demand)
@@ -3194,7 +3219,41 @@ async function startServer() {
       );
     };
 
+    const clearLiveGraceTimer = () => {
+      if (liveGraceAuthorizeTimer) {
+        clearTimeout(liveGraceAuthorizeTimer);
+        liveGraceAuthorizeTimer = null;
+      }
+    };
+
+    const resetLiveTurnGate = () => {
+      clearLiveGraceTimer();
+      liveTurnAuthorized = false;
+      liveTurnSawNoiseOnly = false;
+      liveUserActiveAudioMs = 0;
+      liveUserPeakRms = 0;
+      livePendingOutputs = [];
+      livePendingSoraText = '';
+    };
+
+    const authorizeAndFlushLiveOutputs = () => {
+      clearLiveGraceTimer();
+      liveTurnAuthorized = true;
+      if (livePendingSoraText) {
+        currentSoraTurnText += livePendingSoraText;
+        livePendingSoraText = '';
+      }
+      if (livePendingOutputs.length > 0) {
+        const queued = livePendingOutputs;
+        livePendingOutputs = [];
+        for (const payload of queued) {
+          safeSend(payload);
+        }
+      }
+    };
+
     const clearTimers = () => {
+      clearLiveGraceTimer();
       if (hangupTimer) {
         clearTimeout(hangupTimer);
         hangupTimer = null;
@@ -3670,7 +3729,11 @@ async function startServer() {
             contents: { parts: [audioPart, promptPart] },
           });
           const text = (res.text ?? '').trim();
-          if (!text || text.includes('[SILENCE]') || text.length < 2) {
+          if (
+            !text ||
+            text.includes('[SILENCE]') ||
+            !isRealSpokenTranscript(text)
+          ) {
             return '';
           }
           return text;
@@ -3687,7 +3750,7 @@ async function startServer() {
     };
 
     const processRelayAudioTurn = async (pcmBuffer: Buffer) => {
-      if (closed || hangupRequested || pcmBuffer.length < 16000 * 2 * 0.25) {
+      if (closed || hangupRequested || pcmBuffer.length < 16000 * 2 * 0.35) {
         return;
       }
       const myToken = ++relayCancelToken;
@@ -3771,9 +3834,9 @@ async function startServer() {
       }
 
       if (!relaySpeechActive) {
-        if (rms >= 0.026) {
+        if (rms >= 0.03) {
           relayLoudStreak += 1;
-          if (relayLoudStreak >= 3) {
+          if (relayLoudStreak >= 4) {
             relaySpeechActive = true;
             relaySpeechStartMs = now;
             relayLastVoiceMs = now;
@@ -3900,6 +3963,7 @@ async function startServer() {
       // web_search_osint) already provide full live web + social search without breaking Live audio.
       const connectSession = async (chosenVoice: string) => {
         sessionClosedLocally = false;
+        resetLiveTurnGate();
         const liveToolConfig: Array<Record<string, unknown>> = [
           {
             functionDeclarations: [
@@ -3953,7 +4017,7 @@ async function startServer() {
                   }
                 )?.groundingMetadata?.groundingChunks
               );
-              if (liveGroundingSources.length > 0) {
+              if (liveGroundingSources.length > 0 && liveTurnAuthorized) {
                 for (const src of liveGroundingSources) {
                   if (!liveSearchSources.some((s) => s.uri === src.uri)) {
                     liveSearchSources.push(src);
@@ -3963,20 +4027,93 @@ async function startServer() {
               }
 
               if (content?.inputTranscription?.text) {
-                currentUserTurnText += ` ${content.inputTranscription.text}`;
-                safeSend({
-                  type: 'inputTranscript',
-                  text: content.inputTranscription.text,
-                });
+                const rawChunk = content.inputTranscription.text;
+                if (isRealSpokenTranscript(rawChunk)) {
+                  liveTurnSawNoiseOnly = false;
+                  currentUserTurnText += ` ${rawChunk}`;
+                  safeSend({
+                    type: 'inputTranscript',
+                    text: rawChunk,
+                  });
+                  authorizeAndFlushLiveOutputs();
+                } else {
+                  currentUserTurnText += ` ${rawChunk}`;
+                  if (isRealSpokenTranscript(currentUserTurnText)) {
+                    liveTurnSawNoiseOnly = false;
+                    safeSend({
+                      type: 'inputTranscript',
+                      text: rawChunk,
+                    });
+                    authorizeAndFlushLiveOutputs();
+                  } else if (!liveTurnAuthorized) {
+                    liveTurnSawNoiseOnly = true;
+                    livePendingOutputs = [];
+                    livePendingSoraText = '';
+                    clearLiveGraceTimer();
+                  }
+                }
               }
 
-              if (content?.outputTranscription?.text) {
-                currentSoraTurnText += ` ${content.outputTranscription.text}`;
-                safeSend({
-                  type: 'outputTranscript',
-                  text: content.outputTranscription.text,
-                });
+              const maybeQueueOrSendSoraOutput = (
+                payload: Record<string, unknown>,
+                transcriptPiece?: string
+              ) => {
+                if (liveTurnAuthorized) {
+                  if (transcriptPiece) {
+                    currentSoraTurnText += ` ${transcriptPiece}`;
+                  }
+                  safeSend(payload);
+                  return;
+                }
+                // Hard gate: never speak on session start, silence, context updates,
+                // or noise-only triggers before Babacar actually speaks.
                 if (
+                  liveTurnSawNoiseOnly ||
+                  liveUserActiveAudioMs < 320 ||
+                  liveUserPeakRms < 0.04
+                ) {
+                  return;
+                }
+                if (transcriptPiece) {
+                  livePendingSoraText += ` ${transcriptPiece}`;
+                }
+                livePendingOutputs.push(payload);
+                // Short grace window so inputTranscription can confirm real words,
+                // while still allowing strong sustained Wolof/short phrases (>= 420ms).
+                if (!liveGraceAuthorizeTimer) {
+                  liveGraceAuthorizeTimer = setTimeout(() => {
+                    liveGraceAuthorizeTimer = null;
+                    if (
+                      closed ||
+                      attemptEpoch !== sessionEpoch ||
+                      liveTurnAuthorized ||
+                      liveTurnSawNoiseOnly
+                    ) {
+                      return;
+                    }
+                    if (
+                      isRealSpokenTranscript(currentUserTurnText) ||
+                      (liveUserActiveAudioMs >= 420 && liveUserPeakRms >= 0.045)
+                    ) {
+                      authorizeAndFlushLiveOutputs();
+                    } else {
+                      livePendingOutputs = [];
+                      livePendingSoraText = '';
+                    }
+                  }, 280);
+                }
+              };
+
+              if (content?.outputTranscription?.text) {
+                maybeQueueOrSendSoraOutput(
+                  {
+                    type: 'outputTranscript',
+                    text: content.outputTranscription.text,
+                  },
+                  content.outputTranscription.text
+                );
+                if (
+                  liveTurnAuthorized &&
                   !hangupRequested &&
                   isSoraHangupConfirmation(currentSoraTurnText)
                 ) {
@@ -3986,19 +4123,44 @@ async function startServer() {
 
               for (const part of content?.modelTurn?.parts ?? []) {
                 if (part.inlineData?.data) {
-                  safeSend({ type: 'audio', data: part.inlineData.data });
+                  maybeQueueOrSendSoraOutput({
+                    type: 'audio',
+                    data: part.inlineData.data,
+                  });
                 }
               }
 
               if (content?.interrupted) {
                 currentSoraTurnText = '';
-                safeSend({ type: 'interrupted' });
+                livePendingOutputs = [];
+                livePendingSoraText = '';
+                clearLiveGraceTimer();
+                if (liveTurnAuthorized) {
+                  safeSend({ type: 'interrupted' });
+                }
               }
 
               if (content?.turnComplete) {
+                const callsInMessage = message.toolCall?.functionCalls ?? [];
+                if (
+                  !liveTurnAuthorized &&
+                  !liveTurnSawNoiseOnly &&
+                  livePendingOutputs.length > 0 &&
+                  (isRealSpokenTranscript(currentUserTurnText) ||
+                    (liveUserActiveAudioMs >= 420 && liveUserPeakRms >= 0.045))
+                ) {
+                  authorizeAndFlushLiveOutputs();
+                }
+                if (!liveTurnAuthorized) {
+                  // Unsolicited model output before user spoke -> discard silently
+                  currentUserTurnText = '';
+                  currentSoraTurnText = '';
+                  resetLiveTurnGate();
+                  return;
+                }
                 const completedUserTurn = currentUserTurnText.trim();
                 const completedSoraTurn = currentSoraTurnText.trim();
-                if (completedUserTurn) {
+                if (completedUserTurn && isRealSpokenTranscript(completedUserTurn)) {
                   pushRecentTurn('user', completedUserTurn);
                 }
                 if (completedSoraTurn) {
@@ -4021,6 +4183,9 @@ async function startServer() {
                 }
                 currentUserTurnText = '';
                 currentSoraTurnText = '';
+                if (callsInMessage.length === 0) {
+                  resetLiveTurnGate();
+                }
                 safeSend({ type: 'turnComplete' });
                 if (hangupRequested) {
                   if (hangupTimer) clearTimeout(hangupTimer);
@@ -4030,6 +4195,18 @@ async function startServer() {
 
               const calls = message.toolCall?.functionCalls ?? [];
               if (calls.length > 0 && liveSession) {
+                if (!liveTurnAuthorized) {
+                  if (
+                    !liveTurnSawNoiseOnly &&
+                    (isRealSpokenTranscript(currentUserTurnText) ||
+                      (liveUserActiveAudioMs >= 350 && liveUserPeakRms >= 0.04))
+                  ) {
+                    authorizeAndFlushLiveOutputs();
+                  } else {
+                    return;
+                  }
+                }
+                safeSend({ type: 'toolContinuing' });
                 const responses = [];
                 for (const call of calls) {
                   if (!call.name) continue;
@@ -4246,6 +4423,7 @@ async function startServer() {
         transportMode = 'idle';
         currentUserTurnText = '';
         currentSoraTurnText = '';
+        resetLiveTurnGate();
 
         currentMemoryEnabled = Boolean(parsed.memoryEnabled);
         currentMemories = Array.isArray(parsed.memories) ? parsed.memories : [];
@@ -4269,6 +4447,17 @@ async function startServer() {
       if (parsed.type === 'audio' && typeof parsed.data === 'string') {
         if (transportMode === 'live' && liveSession) {
           try {
+            const pcmBuf = Buffer.from(parsed.data, 'base64');
+            if (pcmBuf.length >= 4) {
+              const rms = computePcm16Rms(pcmBuf);
+              const chunkMs = (pcmBuf.length / (16000 * 2)) * 1000;
+              if (rms >= 0.018) {
+                liveUserActiveAudioMs += chunkMs;
+                if (rms > liveUserPeakRms) {
+                  liveUserPeakRms = rms;
+                }
+              }
+            }
             liveSession.sendRealtimeInput({
               audio: { data: parsed.data, mimeType: 'audio/pcm;rate=16000' },
             });
@@ -4283,6 +4472,7 @@ async function startServer() {
         if (!cleanText) return;
         if (transportMode === 'live' && liveSession) {
           currentUserTurnText += ` ${cleanText}`;
+          authorizeAndFlushLiveOutputs();
           try {
             liveSession.sendRealtimeInput({ text: cleanText });
           } catch {
