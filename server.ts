@@ -2211,33 +2211,8 @@ async function startServer() {
       .send(renderPublicShareHtml(found.resource, found.slides));
   });
 
-  app.get('/api/voices', async (_req, res) => {
-    try {
-      const { voices = [] } = await liveAi.voices.list({
-        type: ['prebuilt'],
-        gender: ['female'],
-        page_size: 40,
-      });
-      const curatedById = new Map(CURATED_FEMALE_VOICES.map((v) => [v.id, v]));
-      const matched = voices
-        .filter((v) => v.id && (curatedById.has(v.id) || v.language_code?.startsWith('fr')))
-        .slice(0, 8)
-        .map((v) => {
-          const curated = v.id ? curatedById.get(v.id) : undefined;
-          return {
-            id: v.id as string,
-            label: curated?.label || v.display_name || (v.id as string),
-            description:
-              curated?.description || v.description || 'Voix féminine posée et naturelle',
-          };
-        });
-
-      res.json({
-        voices: matched.length > 0 ? matched : CURATED_FEMALE_VOICES,
-      });
-    } catch {
-      res.json({ voices: CURATED_FEMALE_VOICES });
-    }
+  app.get('/api/voices', (_req, res) => {
+    res.json({ voices: CURATED_FEMALE_VOICES });
   });
 
   app.post('/api/chat', async (req, res) => {
@@ -2700,20 +2675,12 @@ async function startServer() {
     }
   });
 
-  const VOICE_SPEECH_STYLES: Record<string, string> = {
-    Aoede:
-      'Voix féminine chaleureuse, ample et posée, au timbre médium riche et rassurant, diction française naturelle et expressive avec bienveillance.',
-    Leda:
-      'Voix féminine plus grave, feutrée, sereine et distinguée, cadence calme et posée, ton cultivé, profond et apaisant.',
-    Kore:
-      'Voix féminine claire, cristalline, douce et articulée, timbre léger et précis, diction française nette, posée et mesurée.',
-    Zephyr:
-      'Voix féminine lumineuse, fluide, dynamique et souriante, timbre aérien et vivant, rythme naturel et enjoué.',
-  };
+  const CALM_SORA_VOICE = 'Leda';
 
-  const getVoiceSpeechStyle = (voiceName: string): string =>
-    VOICE_SPEECH_STYLES[voiceName] ??
-    'Voix féminine naturelle, claire, chaleureuse et bienveillante en français.';
+  const CALM_VOICE_STYLE =
+    'Voix féminine très calme, douce, feutrée, lente et profondément apaisante, sans précipitation, avec des respirations sereines et un timbre posé et rassurant en français.';
+
+  const getVoiceSpeechStyle = (_voiceName: string): string => CALM_VOICE_STYLE;
 
   const isInvalidVoiceError = (err: unknown): boolean => {
     const raw = err instanceof Error ? err.message : String(err ?? '');
@@ -2727,10 +2694,7 @@ async function startServer() {
   app.post('/api/tts', async (req, res) => {
     const body = req.body as { text?: string; voiceName?: string };
     const text = typeof body?.text === 'string' ? body.text.trim() : '';
-    const requestedVoice =
-      typeof body?.voiceName === 'string' && body.voiceName.trim()
-        ? body.voiceName.trim()
-        : 'Aoede';
+    const requestedVoice = CALM_SORA_VOICE;
 
     if (!text) {
       res.status(400).json({ error: 'Texte requis pour la synthèse vocale.' });
@@ -2957,7 +2921,7 @@ async function startServer() {
     let currentMemoryEnabled = false;
     let currentMemories: MemoryItem[] = [];
     let currentMode: CommunicationMode = 'voice';
-    let currentVoiceName = 'Aoede';
+    let currentVoiceName = CALM_SORA_VOICE;
     let recentTurns: Array<{ role: 'user' | 'sora'; text: string }> = [];
     let closed = false;
     let hangupRequested = false;
@@ -3155,7 +3119,7 @@ async function startServer() {
         });
       };
 
-      const targetVoice = currentVoiceName || 'Aoede';
+      const targetVoice = CALM_SORA_VOICE;
       const now = Date.now();
       const ttsAttempts: Array<{ model: string; voice: string }> = [];
       if (now >= flashLiteTtsCooldownUntil) {
@@ -3629,9 +3593,9 @@ async function startServer() {
       }
 
       if (!relaySpeechActive) {
-        if (rms >= 0.022) {
+        if (rms >= 0.026) {
           relayLoudStreak += 1;
-          if (relayLoudStreak >= 2) {
+          if (relayLoudStreak >= 3) {
             relaySpeechActive = true;
             relaySpeechStartMs = now;
             relayLastVoiceMs = now;
@@ -3781,10 +3745,10 @@ async function startServer() {
             },
             realtimeInputConfig: {
               automaticActivityDetection: {
-                startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
+                startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW,
                 endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_HIGH,
-                prefixPaddingMs: 180,
-                silenceDurationMs: 420,
+                prefixPaddingMs: 240,
+                silenceDurationMs: 550,
               },
             },
             inputAudioTranscription: {},
@@ -4108,7 +4072,7 @@ async function startServer() {
         currentMemoryEnabled = Boolean(parsed.memoryEnabled);
         currentMemories = Array.isArray(parsed.memories) ? parsed.memories : [];
         currentMode = parsed.mode === 'mixed' ? 'mixed' : 'voice';
-        currentVoiceName = parsed.voiceName || 'Aoede';
+        currentVoiceName = CALM_SORA_VOICE;
         recentTurns = Array.isArray(parsed.recentHistory)
           ? parsed.recentHistory
               .slice(-10)
@@ -4174,35 +4138,14 @@ async function startServer() {
         }
         clientPlaybackActive = isPlaying;
       } else if (parsed.type === 'setVoice' && typeof parsed.voiceName === 'string') {
-        const nextVoice = parsed.voiceName.trim();
-        if (!nextVoice || nextVoice === currentVoiceName) return;
-        currentVoiceName = nextVoice;
-        relayCancelToken += 1;
-        if (transportMode === 'live') {
-          clearTimers();
-          closeLiveSessionQuietly();
-          sessionEpoch += 1;
-          safeSend({
-            type: 'reconnecting',
-            message: `Application de la voix ${currentVoiceName}...`,
-          });
-          void startLiveConnection(sessionEpoch);
-        } else {
-          safeSend({ type: 'voiceApplied', voiceName: currentVoiceName });
-        }
+        currentVoiceName = CALM_SORA_VOICE;
+        safeSend({ type: 'voiceApplied', voiceName: currentVoiceName });
       } else if (parsed.type === 'context') {
         currentMemoryEnabled = Boolean(parsed.memoryEnabled);
         currentMemories = Array.isArray(parsed.memories) ? parsed.memories : [];
         currentMode = parsed.mode === 'mixed' ? 'mixed' : 'voice';
-        const nextVoice =
-          typeof parsed.voiceName === 'string' && parsed.voiceName.trim()
-            ? parsed.voiceName.trim()
-            : currentVoiceName;
-        const voiceChanged = nextVoice !== currentVoiceName;
-        if (voiceChanged) {
-          currentVoiceName = nextVoice;
-          relayCancelToken += 1;
-        }
+        currentVoiceName = CALM_SORA_VOICE;
+        const voiceChanged = false;
         if (transportMode === 'live' && liveSession) {
           if (voiceChanged) {
             clearTimers();

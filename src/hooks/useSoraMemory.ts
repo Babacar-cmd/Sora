@@ -37,10 +37,11 @@ export function useSoraMemory() {
 
   const [selectedVoice, setSelectedVoiceState] = useState<string>(() => {
     try {
-      return localStorage.getItem(VOICE_PREF_KEY) || 'Aoede';
+      localStorage.setItem(VOICE_PREF_KEY, 'Leda');
     } catch {
-      return 'Aoede';
+      // ignore
     }
+    return 'Leda';
   });
 
   useEffect(() => {
@@ -59,10 +60,10 @@ export function useSoraMemory() {
     }
   }, [memories]);
 
-  const setSelectedVoice = useCallback((voiceId: string) => {
-    setSelectedVoiceState(voiceId);
+  const setSelectedVoice = useCallback((_voiceId: string) => {
+    setSelectedVoiceState('Leda');
     try {
-      localStorage.setItem(VOICE_PREF_KEY, voiceId);
+      localStorage.setItem(VOICE_PREF_KEY, 'Leda');
     } catch {
       // ignore
     }

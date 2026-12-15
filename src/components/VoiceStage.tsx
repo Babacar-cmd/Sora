@@ -100,13 +100,13 @@ export function VoiceStage({
     ? statusNotice
       ? statusNotice
       : isSoraSpeaking
-      ? 'Sora vous répond — vous pouvez l’interrompre ou lui demander de raccrocher'
+      ? 'Sora vous répond calmement — vous pouvez l’interrompre ou lui demander de raccrocher'
       : micEnabled
-      ? 'À l’écoute — parlez naturellement, dites « raccroche » quand vous voulez terminer'
+      ? 'En écoute silencieuse — parlez quand vous voulez, Sora attend votre demande'
       : 'Microphone coupé — réactivez le micro pour parler'
     : mode === 'voice'
-    ? 'Prête à t’écouter, Babacar — comment vas-tu aujourd’hui ?'
-    : 'Mode mixte — lance l’appel, Babacar, pour parler et écrire dans le même fil';
+    ? 'À ton écoute en silence, Babacar — démarre l’appel puis parle quand tu le souhaites'
+    : 'Mode mixte — lance l’appel pour parler et écrire quand tu le souhaites';
 
   const clampedMic = Math.min(1, Math.max(0, micLevel));
   const isBabacarSpeaking = isConnected && micEnabled && clampedMic > 0.05 && !isSoraSpeaking;
@@ -391,25 +391,27 @@ export function VoiceStage({
             )}
 
             <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
-              <label
-                htmlFor="voice-select-fullscreen"
-                className="text-[#71717A] dark:text-[#9CA3AF]"
-              >
-                Voix :
-              </label>
-              <select
-                id="voice-select-fullscreen"
-                value={selectedVoice}
-                disabled={isConnecting}
-                onChange={(e) => onSelectVoice(e.target.value)}
-                className="min-h-[40px] sm:min-h-0 text-base sm:text-xs px-3 py-1.5 bg-white dark:bg-[#161B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] disabled:opacity-60 focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF] max-w-full"
-              >
-                {voices.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.label} — {v.description}
-                  </option>
-                ))}
-              </select>
+              <span className="text-[#71717A] dark:text-[#9CA3AF]">Voix :</span>
+              {voices.length > 1 ? (
+                <select
+                  id="voice-select-fullscreen"
+                  aria-label="Voix de Sora"
+                  value={selectedVoice}
+                  disabled={isConnecting}
+                  onChange={(e) => onSelectVoice(e.target.value)}
+                  className="min-h-[40px] sm:min-h-0 text-base sm:text-xs px-3 py-1.5 bg-white dark:bg-[#161B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] disabled:opacity-60 focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF] max-w-full"
+                >
+                  {voices.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label} — {v.description}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="px-2.5 py-1 bg-white/80 dark:bg-[#161B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] font-medium">
+                  {voices[0]?.label || 'Leda · Calme & apaisée'}
+                </span>
+              )}
             </div>
 
             {isConnected && (audioInputs.length > 1 || activeInputLabel) && (
@@ -641,22 +643,29 @@ export function VoiceStage({
 
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs min-w-0">
               <div className="flex items-center gap-2 min-w-0 max-w-full">
-                <label htmlFor="voice-select" className="text-[#71717A] dark:text-[#9CA3AF] shrink-0">
+                <span className="text-[#71717A] dark:text-[#9CA3AF] shrink-0">
                   Voix :
-                </label>
-                <select
-                  id="voice-select"
-                  value={selectedVoice}
-                  disabled={isConnecting}
-                  onChange={(e) => onSelectVoice(e.target.value)}
-                  className="min-h-[40px] sm:min-h-0 min-w-0 max-w-full text-base sm:text-xs px-2.5 py-1.5 bg-[#F6F6F3] dark:bg-[#1B2126] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F1F0EA] disabled:opacity-60 focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF] truncate"
-                >
-                  {voices.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.label} — {v.description}
-                    </option>
-                  ))}
-                </select>
+                </span>
+                {voices.length > 1 ? (
+                  <select
+                    id="voice-select"
+                    aria-label="Voix de Sora"
+                    value={selectedVoice}
+                    disabled={isConnecting}
+                    onChange={(e) => onSelectVoice(e.target.value)}
+                    className="min-h-[40px] sm:min-h-0 min-w-0 max-w-full text-base sm:text-xs px-2.5 py-1.5 bg-[#F6F6F3] dark:bg-[#1B2126] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F1F0EA] disabled:opacity-60 focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF] truncate"
+                  >
+                    {voices.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.label} — {v.description}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="px-2.5 py-1 bg-[#F6F6F3] dark:bg-[#1B2126] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F1F0EA] font-medium truncate">
+                    {voices[0]?.label || 'Leda · Calme & apaisée'}
+                  </span>
+                )}
               </div>
 
               {isConnected && (audioInputs.length > 1 || activeInputLabel) && (

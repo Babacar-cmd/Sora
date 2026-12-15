@@ -109,9 +109,9 @@ function resampleToTargetRate(
 function conditionMicBuffer(
   raw: Float32Array,
   gainState: { gain: number }
-): { conditioned: Float32Array; rms: number } {
+): { conditioned: Float32Array; rms: number; rawRms: number } {
   const len = raw.length;
-  if (len === 0) return { conditioned: raw, rms: 0 };
+  if (len === 0) return { conditioned: raw, rms: 0, rawRms: 0 };
 
   let mean = 0;
   for (let i = 0; i < len; i++) {
@@ -129,20 +129,18 @@ function conditionMicBuffer(
 
   const rawRms = Math.sqrt(sumSq / len);
 
-  // Clean noise gate: attenuate quiet ambient room hum (< 0.007 RMS) so VAD detects
-  // end-of-speech promptly instead of waiting on amplified background noise.
-  if (rawRms < 0.007) {
-    gainState.gain = Math.max(1.0, gainState.gain * 0.88);
-    for (let i = 0; i < len; i++) {
-      centered[i] *= 0.25;
-    }
-    return { conditioned: centered, rms: rawRms * 0.25 };
+  // Clean noise gate: zero out quiet ambient room hum (< 0.011 RMS) so VAD never
+  // triggers on silence or background noise and detects end-of-speech promptly.
+  if (rawRms < 0.011) {
+    gainState.gain = Math.max(1.0, gainState.gain * 0.85);
+    centered.fill(0);
+    return { conditioned: centered, rms: 0, rawRms };
   }
 
-  // Gentle adaptive AGC: lift genuine soft speech (0.012 - 0.09 RMS) toward ~0.13 RMS
+  // Gentle adaptive AGC: lift genuine soft speech (0.014 - 0.09 RMS) toward ~0.13 RMS
   // without over-amplifying room noise or speakerphone bleed.
   const targetGain =
-    rawRms > 0.012 ? Math.min(2.6, Math.max(1.0, 0.13 / rawRms)) : 1.0;
+    rawRms > 0.014 ? Math.min(2.4, Math.max(1.0, 0.13 / rawRms)) : 1.0;
   const alpha = targetGain < gainState.gain ? 0.35 : 0.08;
   gainState.gain = gainState.gain + (targetGain - gainState.gain) * alpha;
 
@@ -155,10 +153,10 @@ function conditionMicBuffer(
       centered[i] = limited;
       boostedSq += limited * limited;
     }
-    return { conditioned: centered, rms: Math.sqrt(boostedSq / len) };
+    return { conditioned: centered, rms: Math.sqrt(boostedSq / len), rawRms };
   }
 
-  return { conditioned: centered, rms: rawRms };
+  return { conditioned: centered, rms: rawRms, rawRms };
 }
 
 function pcmFloat32ToBase64(float32: Float32Array): string {
@@ -450,16 +448,27 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
       silentGainRef.current = silentGain;
 
       let lastLevelUpdate = 0;
+      const preRollFrames: string[] = [];
+      let speechGateOpen = false;
+      let speechFramesStreak = 0;
+      let lastSpeechDetectedMs = 0;
+
       processor.onaudioprocess = (e) => {
         if (
           hangupPendingRef.current ||
           !micEnabledRef.current ||
           ws.readyState !== WebSocket.OPEN
         ) {
+          speechGateOpen = false;
+          speechFramesStreak = 0;
+          preRollFrames.length = 0;
           return;
         }
         const channel = e.inputBuffer.getChannelData(0);
-        const { conditioned, rms } = conditionMicBuffer(channel, agcGainRef.current);
+        const { conditioned, rms, rawRms } = conditionMicBuffer(
+          channel,
+          agcGainRef.current
+        );
 
         const now = performance.now();
         if (now - lastLevelUpdate > 65) {
@@ -469,7 +478,46 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
 
         const pcm16k = resampleToTargetRate(conditioned, ctx.sampleRate, 16000);
         const base64 = pcmFloat32ToBase64(pcm16k);
+
+        // Strict voice-activity gate: never stream idle room noise or silence before
+        // Babacar clearly speaks, so Sora stays completely silent until asked.
+        const soraCurrentlyPlaying = activeSourcesRef.current.size > 0;
+        const openThreshold = soraCurrentlyPlaying ? 0.045 : 0.018;
+        const requiredStreak = soraCurrentlyPlaying ? 3 : 2;
+
+        if (!speechGateOpen) {
+          preRollFrames.push(base64);
+          if (preRollFrames.length > 3) preRollFrames.shift();
+
+          if (rawRms >= openThreshold) {
+            speechFramesStreak += 1;
+            if (speechFramesStreak >= requiredStreak) {
+              speechGateOpen = true;
+              speechFramesStreak = 0;
+              lastSpeechDetectedMs = now;
+              for (const frame of preRollFrames) {
+                ws.send(JSON.stringify({ type: 'audio', data: frame }));
+              }
+              preRollFrames.length = 0;
+            }
+          } else {
+            speechFramesStreak = 0;
+          }
+          return;
+        }
+
+        if (rawRms >= 0.013) {
+          lastSpeechDetectedMs = now;
+        }
         ws.send(JSON.stringify({ type: 'audio', data: base64 }));
+
+        // Keep streaming clean digital silence for 1100ms after speech ends so server VAD
+        // finalizes the turn cleanly, then close the gate again until Babacar speaks next.
+        if (now - lastSpeechDetectedMs >= 1100) {
+          speechGateOpen = false;
+          speechFramesStreak = 0;
+          preRollFrames.length = 0;
+        }
       };
 
       source.connect(processor);
@@ -919,14 +967,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
               window.speechSynthesis.cancel();
               const utterance = new SpeechSynthesisUtterance(msg.text);
               utterance.lang = 'fr-FR';
-              const targetVoice = msg.voiceName || callbacksRef.current.voiceName || 'Aoede';
-              const voiceProfiles: Record<string, { pitch: number; rate: number; idx: number }> = {
-                Aoede: { pitch: 1.0, rate: 0.97, idx: 0 },
-                Leda: { pitch: 0.88, rate: 0.92, idx: 1 },
-                Kore: { pitch: 1.08, rate: 0.99, idx: 2 },
-                Zephyr: { pitch: 1.14, rate: 1.04, idx: 3 },
-              };
-              const profile = voiceProfiles[targetVoice] ?? voiceProfiles.Aoede;
+              const profile = { pitch: 0.9, rate: 0.88, idx: 0 };
               utterance.pitch = profile.pitch;
               utterance.rate = profile.rate;
               const voices = window.speechSynthesis.getVoices();

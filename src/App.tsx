@@ -563,17 +563,15 @@ export default function App() {
   );
 
   const handlePreviewVoice = useCallback(
-    (voiceId: string) => {
+    (_voiceId: string) => {
       liveAudio.stopPlayback();
-      const chosen = voices.find((v) => v.id === voiceId);
-      const label = chosen?.label ?? voiceId;
       void tts.speak(
         'voice-preview',
-        `Bonjour Babacar, c’est Sora avec ma voix ${label}.`,
-        voiceId
+        'Bonjour Babacar, c’est Sora. Je suis là, à ton écoute avec une voix calme et apaisée.',
+        'Leda'
       );
     },
-    [voices, tts, liveAudio]
+    [tts, liveAudio]
   );
 
   const handleModeChange = (nextMode: CommunicationMode) => {
@@ -2101,24 +2099,28 @@ export default function App() {
                     </button>
                   </div>
                   <div className="flex items-center gap-2">
-                    <label
-                      htmlFor="sidebar-voice-select"
-                      className="text-[#71717A] dark:text-[#8A9199] shrink-0"
-                    >
+                    <span className="text-[#71717A] dark:text-[#8A9199] shrink-0">
                       Voix :
-                    </label>
-                    <select
-                      id="sidebar-voice-select"
-                      value={selectedVoice}
-                      onChange={(e) => handleVoiceChange(e.target.value)}
-                      className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white dark:bg-[#1A2025] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F1F0EA] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF] truncate"
-                    >
-                      {voices.map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {v.label} — {v.description}
-                        </option>
-                      ))}
-                    </select>
+                    </span>
+                    {voices.length > 1 ? (
+                      <select
+                        id="sidebar-voice-select"
+                        aria-label="Voix de Sora"
+                        value={selectedVoice}
+                        onChange={(e) => handleVoiceChange(e.target.value)}
+                        className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white dark:bg-[#1A2025] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F1F0EA] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF] truncate"
+                      >
+                        {voices.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.label} — {v.description}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white dark:bg-[#1A2025] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F1F0EA] font-medium truncate">
+                        {voices[0]?.label || 'Leda · Calme & apaisée'}
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -2457,18 +2459,29 @@ export default function App() {
                     )}
                   </button>
                 </div>
-                <select
-                  id="mobile-voice-select"
-                  value={selectedVoice}
-                  onChange={(e) => handleVoiceChange(e.target.value)}
-                  className="w-full min-h-[44px] px-3 py-2 text-sm bg-[#F6F6F3] dark:bg-[#1A2025] border border-[#DCDCD5] dark:border-[#2C353C] rounded-xl text-[#18181B] dark:text-[#F1F0EA] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF]"
-                >
-                  {voices.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.label} — {v.description}
-                    </option>
-                  ))}
-                </select>
+                {voices.length > 1 ? (
+                  <select
+                    id="mobile-voice-select"
+                    value={selectedVoice}
+                    onChange={(e) => handleVoiceChange(e.target.value)}
+                    className="w-full min-h-[44px] px-3 py-2 text-sm bg-[#F6F6F3] dark:bg-[#1A2025] border border-[#DCDCD5] dark:border-[#2C353C] rounded-xl text-[#18181B] dark:text-[#F1F0EA] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF]"
+                  >
+                    {voices.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.label} — {v.description}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="w-full px-3 py-2.5 text-sm bg-[#F6F6F3] dark:bg-[#1A2025] border border-[#DCDCD5] dark:border-[#2C353C] rounded-xl text-[#18181B] dark:text-[#F1F0EA]">
+                    <span className="font-medium">
+                      {voices[0]?.label || 'Leda · Calme & apaisée'}
+                    </span>
+                    <span className="block text-xs text-[#71717A] dark:text-[#9CA3AF] mt-0.5">
+                      {voices[0]?.description || 'Voix douce, calme, posée et apaisante'}
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div>

@@ -179,25 +179,12 @@ export const MEMORY_CATEGORY_LABELS: Record<MemoryCategory, string> = {
   notes: 'Informations à retrouver',
 };
 
+export const CALM_SORA_VOICE_ID = 'Leda';
+
 export const CURATED_FEMALE_VOICES: VoiceOption[] = [
   {
-    id: 'Aoede',
-    label: 'Aoede',
-    description: 'Posée, chaleureuse, digne et expressive',
-  },
-  {
     id: 'Leda',
-    label: 'Leda',
-    description: 'Calme, distinguée, cultivée et sereine',
-  },
-  {
-    id: 'Kore',
-    label: 'Kore',
-    description: 'Claire, douce, mesurée et naturelle',
-  },
-  {
-    id: 'Zephyr',
-    label: 'Zephyr',
-    description: 'Fluide, lumineuse et bienveillante',
+    label: 'Leda · Calme & apaisée',
+    description: 'Voix douce, calme, posée et apaisante',
   },
 ];

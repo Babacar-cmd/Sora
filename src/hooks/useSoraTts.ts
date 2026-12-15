@@ -1,14 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 
-const BROWSER_VOICE_PROFILES: Record<
-  string,
-  { pitch: number; rate: number; idx: number }
-> = {
-  Aoede: { pitch: 1.0, rate: 0.97, idx: 0 },
-  Leda: { pitch: 0.88, rate: 0.92, idx: 1 },
-  Kore: { pitch: 1.08, rate: 0.99, idx: 2 },
-  Zephyr: { pitch: 1.14, rate: 1.04, idx: 3 },
-};
+const CALM_BROWSER_VOICE_PROFILE = { pitch: 0.9, rate: 0.88, idx: 0 };
 
 export function useSoraTts() {
   const [isSpeakingId, setIsSpeakingId] = useState<string | null>(null);
@@ -45,8 +37,7 @@ export function useSoraTts() {
         window.speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(text);
         utterance.lang = 'fr-FR';
-        const profile =
-          BROWSER_VOICE_PROFILES[voiceName] ?? BROWSER_VOICE_PROFILES.Aoede;
+        const profile = CALM_BROWSER_VOICE_PROFILE;
         utterance.pitch = profile.pitch;
         utterance.rate = profile.rate;
         const voices = window.speechSynthesis.getVoices();
@@ -85,7 +76,7 @@ export function useSoraTts() {
         const res = await fetch('/api/tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text, voiceName }),
+          body: JSON.stringify({ text, voiceName: 'Leda' }),
           signal: controller.signal,
         });
         if (!res.ok) {
