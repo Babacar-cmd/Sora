@@ -974,7 +974,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
               window.speechSynthesis.cancel();
               const utterance = new SpeechSynthesisUtterance(msg.text);
               utterance.lang = 'fr-FR';
-              const profile = { pitch: 0.9, rate: 0.88, idx: 0 };
+              const profile = { pitch: 0.92, rate: 0.8, idx: 0 };
               utterance.pitch = profile.pitch;
               utterance.rate = profile.rate;
               const voices = window.speechSynthesis.getVoices();

@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 
-const CALM_BROWSER_VOICE_PROFILE = { pitch: 0.9, rate: 0.88, idx: 0 };
+const CALM_BROWSER_VOICE_PROFILE = { pitch: 0.92, rate: 0.8, idx: 0 };
+const SORA_TTS_PLAYBACK_RATE = 0.93;
 
 export function useSoraTts() {
   const [isSpeakingId, setIsSpeakingId] = useState<string | null>(null);
@@ -103,6 +104,15 @@ export function useSoraTts() {
         }
 
         const audio = new Audio(`data:audio/wav;base64,${data.audioBase64}`);
+        const pitchAwareAudio = audio as HTMLAudioElement & {
+          preservesPitch?: boolean;
+          mozPreservesPitch?: boolean;
+          webkitPreservesPitch?: boolean;
+        };
+        pitchAwareAudio.preservesPitch = true;
+        pitchAwareAudio.mozPreservesPitch = true;
+        pitchAwareAudio.webkitPreservesPitch = true;
+        audio.playbackRate = SORA_TTS_PLAYBACK_RATE;
         audioRef.current = audio;
         audio.onended = () => {
           setIsSpeakingId(null);

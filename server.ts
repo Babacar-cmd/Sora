@@ -1713,10 +1713,47 @@ function cleanTextForSpeech(text: string): string {
     .replace(/`([^`]+)`/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/<laugh>/gi, ' Hahaha ! ')
+    .replace(/<(?:gasp|breath)>/gi, ' ')
+    .replace(
+      /[*([](?:\s*(?:éclate de rire|éclat de rire|fou rire|rit aux éclats|rit|rires?|rigole)\s*)[*)\]]/gi,
+      ' Hahaha ! '
+    )
     .replace(/[*_#>-]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 1800);
+}
+
+function prepareSpeechTextForModel(text: string, ttsModel: string): string {
+  const base = text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/https?:\/\/\S+/g, ' ');
+
+  if (ttsModel === 'gemini-3.8-flash-tts') {
+    // gemini-3.8-flash-tts natively performs real human laughter via <laugh> vocal bursts
+    const withLaughTokens = base
+      .replace(
+        /[*([](?:\s*(?:éclate de rire|éclat de rire|fou rire|rit aux éclats|rit|rires?|rigole)\s*)[*)\]]/gi,
+        ' __SORA_LAUGH__ '
+      )
+      .replace(
+        /\b(?:a?ha(?:ha)+|hi(?:hi)+|hé(?:hé)+|hoho+|mdr+|ptdr+)\b[!?.]*/gi,
+        ' __SORA_LAUGH__ '
+      )
+      .replace(/<laugh>/gi, ' __SORA_LAUGH__ ')
+      .replace(/[*_#>-]/g, ' ')
+      .replace(/(?:__SORA_LAUGH__\s*){2,}/g, '__SORA_LAUGH__ ')
+      .replace(/__SORA_LAUGH__/g, '<laugh>')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 1800);
+    return withLaughTokens;
+  }
+
+  return cleanTextForSpeech(base);
 }
 
 function extractReadableErrorText(raw: string): string {
@@ -2688,7 +2725,7 @@ async function startServer() {
   const CALM_SORA_FALLBACK_VOICE = 'fr-fr-advisor-9';
 
   const CALM_VOICE_STYLE =
-    'Authentic, natural, warm French human female voice speaking calmly and soothingly, with gentle natural breath, unhurried conversational rhythm, soft intonation, and zero robotic stiffness.';
+    'Authentic, natural, warm French human female voice speaking calmly and soothingly at a slightly slower, relaxed, unhurried pace (about 12 to 15% slower than normal conversational speed), with gentle natural breaths, unhurried articulation, soft pauses between phrases, warm expressive intonation, and zero robotic stiffness. When laughter appears in the text, burst into a genuine, warm, spontaneous, joyful human laugh, then smoothly return to her calm soothing tone.';
 
   const getVoiceSpeechStyle = (_voiceName: string): string => CALM_VOICE_STYLE;
 
@@ -2740,7 +2777,7 @@ async function startServer() {
                 },
               },
               systemInstruction:
-                'Tu es un lecteur vocal humain francophone. Lis UNIQUEMENT et EXACTEMENT le texte fourni à voix haute avec une voix humaine féminine française très naturelle, douce, calme, posée et apaisée, avec des respirations naturelles. Ne rajoute aucun mot, aucune salutation et aucun commentaire.',
+                'Tu es un lecteur vocal humain francophone. Lis UNIQUEMENT et EXACTEMENT le texte fourni à voix haute avec une voix humaine féminine française très naturelle, douce, calme, posée et apaisée, à un débit légèrement ralenti et tranquille (environ 15 % plus lent que la vitesse normale), en prenant de douces respirations et de courtes pauses naturelles entre les phrases. Si le texte contient un rire (comme Hahaha, Ahaha, Hihi ou une indication de rire), éclate vraiment d’un rire humain franc, chaleureux et spontané à cet endroit au lieu d’épeler les lettres, puis reprends ta voix calme. Ne rajoute aucun mot, aucune salutation et aucun commentaire.',
             },
             callbacks: {
               onmessage: (message: LiveServerMessage) => {
@@ -2797,14 +2834,7 @@ async function startServer() {
       return;
     }
 
-    const cleanSpeechText = text
-      .replace(/```[\s\S]*?```/g, ' ')
-      .replace(/`([^`]+)`/g, '$1')
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-      .replace(/[*_#>-]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 1800);
+    const cleanSpeechText = cleanTextForSpeech(text);
 
     if (!cleanSpeechText) {
       res.status(400).json({ error: 'Aucun texte lisible.' });
@@ -2815,6 +2845,7 @@ async function startServer() {
       ttsModel: string,
       voiceName: string
     ): Promise<string | null> => {
+      const modelSpeechText = prepareSpeechTextForModel(text, ttsModel);
       const interaction = (await (
         ttsAi as unknown as {
           interactions: {
@@ -2828,7 +2859,7 @@ async function startServer() {
         input: [
           {
             type: 'text',
-            text: cleanSpeechText,
+            text: modelSpeechText || cleanSpeechText,
             annotations: [
               {
                 type: 'speech_metadata',
@@ -3214,6 +3245,7 @@ async function startServer() {
       if (!cleanSpeech || closed || myToken !== relayCancelToken) return false;
 
       const tryStream = async (ttsModel: string, voiceName: string) => {
+        const modelSpeechText = prepareSpeechTextForModel(text, ttsModel);
         return (
           ttsAi as unknown as {
             interactions: {
@@ -3230,7 +3262,7 @@ async function startServer() {
           input: [
             {
               type: 'text',
-              text: cleanSpeech,
+              text: modelSpeechText || cleanSpeech,
               annotations: [
                 {
                   type: 'speech_metadata',
