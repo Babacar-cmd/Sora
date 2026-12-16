@@ -4501,8 +4501,16 @@ async function startServer() {
     }
   });
 
-  wss.on('connection', (clientWs: WebSocket) => {
+  wss.on('connection', (clientWs: WebSocket, wsReq: http.IncomingMessage) => {
     let wsAuthenticated = false;
+    const rawWsCookies = typeof wsReq?.headers?.cookie === 'string' ? wsReq.headers.cookie : '';
+    const wsGithubSid = rawWsCookies
+      .split(';')
+      .map((part) => part.trim())
+      .find((part) => part.startsWith(`${SESSION_COOKIE_NAME}=`))
+      ?.slice(SESSION_COOKIE_NAME.length + 1);
+    const decodedWsGithubSid = wsGithubSid ? decodeURIComponent(wsGithubSid) : undefined;
+    const getWsGithubToken = () => getGitHubSession(decodedWsGithubSid)?.accessToken;
     let liveSession: Awaited<ReturnType<typeof liveAi.live.connect>> | null = null;
     let transportMode: 'idle' | 'live' | 'relay' = 'idle';
     let currentMemoryEnabled = false;
@@ -5049,6 +5057,7 @@ async function startServer() {
               detectedVisitorName: relaySpeaker.visitorName,
               latestUserMessage: userText,
               recentSearchSources: liveSearchSources,
+              githubToken: getWsGithubToken(),
               onMemoryMutation: (ev) =>
                 safeSend({ type: 'memoryAction', event: ev }),
               onOsintFinding: (finding) =>
@@ -5688,6 +5697,7 @@ async function startServer() {
                       detectedVisitorName: liveSpeaker.visitorName,
                       latestUserMessage: currentUserTurnText.trim(),
                       recentSearchSources: liveSearchSources,
+                      githubToken: getWsGithubToken(),
                       onMemoryMutation: (ev) =>
                         safeSend({ type: 'memoryAction', event: ev }),
                       onOsintFinding: (finding) =>

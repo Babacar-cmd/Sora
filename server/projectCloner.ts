@@ -494,6 +494,65 @@ async function readBoundedResponseBuffer(res: Response): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
+async function downloadGitHubArchiveViaCodeload(
+  target: ParsedGitHubTarget
+): Promise<{
+  zipBuffer: Buffer | null;
+  refUsed: string;
+  lastStatus: number;
+}> {
+  const ownerEnc = encodeURIComponent(target.owner);
+  const repoEnc = encodeURIComponent(target.repo);
+
+  const candidates: Array<{ url: string; refLabel: string }> = target.ref
+    ? [
+        {
+          url: `https://codeload.github.com/${ownerEnc}/${repoEnc}/zip/refs/heads/${encodeURIComponent(
+            target.ref
+          )}`,
+          refLabel: target.ref,
+        },
+        {
+          url: `https://codeload.github.com/${ownerEnc}/${repoEnc}/zip/${encodeURIComponent(
+            target.ref
+          )}`,
+          refLabel: target.ref,
+        },
+      ]
+    : [
+        {
+          url: `https://codeload.github.com/${ownerEnc}/${repoEnc}/zip/HEAD`,
+          refLabel: 'HEAD',
+        },
+        {
+          url: `https://codeload.github.com/${ownerEnc}/${repoEnc}/zip/refs/heads/main`,
+          refLabel: 'main',
+        },
+        {
+          url: `https://codeload.github.com/${ownerEnc}/${repoEnc}/zip/refs/heads/master`,
+          refLabel: 'master',
+        },
+      ];
+
+  let lastStatus = 404;
+  for (const candidate of candidates) {
+    try {
+      const res = await fetchSafeWithPublicRedirects(candidate.url, {
+        Accept: 'application/zip, application/octet-stream, */*',
+      });
+      if (res.ok) {
+        const zipBuffer = await readBoundedResponseBuffer(res);
+        return { zipBuffer, refUsed: candidate.refLabel, lastStatus: res.status };
+      }
+      lastStatus = res.status;
+    } catch {
+      // Try next archive URL candidate
+    }
+  }
+
+  return { zipBuffer: null, refUsed: target.ref || 'main', lastStatus };
+}
+
 async function cloneFromGitHubTarget(
   target: ParsedGitHubTarget,
   options: {
@@ -501,58 +560,79 @@ async function cloneFromGitHubTarget(
     githubToken?: string;
   }
 ): Promise<{ project: CodeProject; skippedCount: number }> {
-  const metaUrl = `https://api.github.com/repos/${encodeURIComponent(
-    target.owner
-  )}/${encodeURIComponent(target.repo)}`;
+  let zipBuffer: Buffer | null = null;
+  let ref = target.ref || 'main';
+  let repoDisplayName = target.repo;
+  let repoDescription: string | null = null;
+  let lastStatus = 404;
 
-  const metaRes = await fetchSafeWithPublicRedirects(
-    metaUrl,
-    {
-      Accept: 'application/vnd.github+json',
-      'X-GitHub-Api-Version': '2022-11-28',
-    },
-    options.githubToken
-  );
+  // 1. If user has an authenticated GitHub OAuth token, query GitHub API first (supports private repos + higher quota)
+  if (options.githubToken) {
+    const metaUrl = `https://api.github.com/repos/${encodeURIComponent(
+      target.owner
+    )}/${encodeURIComponent(target.repo)}`;
 
-  if (metaRes.status === 404) {
+    const metaRes = await fetchSafeWithPublicRedirects(
+      metaUrl,
+      {
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+      options.githubToken
+    );
+
+    lastStatus = metaRes.status;
+    if (metaRes.ok) {
+      const repoMeta = (await metaRes.json().catch(() => ({}))) as {
+        name?: string;
+        description?: string | null;
+        default_branch?: string;
+      };
+      repoDisplayName = repoMeta.name || target.repo;
+      repoDescription = repoMeta.description ?? null;
+      ref = target.ref || repoMeta.default_branch || 'main';
+
+      const zipUrl = `https://api.github.com/repos/${encodeURIComponent(
+        target.owner
+      )}/${encodeURIComponent(target.repo)}/zipball/${encodeURIComponent(ref)}`;
+
+      const zipRes = await fetchSafeWithPublicRedirects(
+        zipUrl,
+        {
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+        },
+        options.githubToken
+      );
+      lastStatus = zipRes.status;
+      if (zipRes.ok) {
+        zipBuffer = await readBoundedResponseBuffer(zipRes);
+      }
+    }
+  }
+
+  // 2. Direct codeload.github.com ZIP download (bypasses api.github.com 60 req/hr 403 rate limits on public repos)
+  if (!zipBuffer) {
+    const direct = await downloadGitHubArchiveViaCodeload(target);
+    if (direct.zipBuffer) {
+      zipBuffer = direct.zipBuffer;
+      ref = direct.refUsed;
+    } else if (!options.githubToken || lastStatus === 200) {
+      lastStatus = direct.lastStatus;
+    }
+  }
+
+  if (!zipBuffer) {
+    if (!options.githubToken) {
+      throw new Error(
+        `Le dépôt GitHub « ${target.owner}/${target.repo} » est privé ou son accès est restreint (HTTP ${lastStatus}). Vous n’avez pas besoin de le rendre public : connectez votre compte GitHub dans Studio Code > 3. GitHub (OAuth) pour cloner vos dépôts privés, ou importez le dossier via « Choisir un dossier sur cet ordinateur » / un fichier ZIP.`
+      );
+    }
     throw new Error(
-      `Dépôt GitHub introuvable ou privé (${target.owner}/${target.repo}). Connectez votre compte GitHub dans Studio Code s’il s’agit d’un dépôt privé.`
+      `Accès refusé par GitHub sur « ${target.owner}/${target.repo} » (HTTP ${lastStatus}). Vérifiez que le compte GitHub connecté a bien accès à ce dépôt (et l’autorisation SSO éventuelle), ou sélectionnez le dossier local / une archive ZIP dans Studio Code.`
     );
   }
-  if (!metaRes.ok) {
-    throw new Error(
-      `Impossible d’accéder au dépôt GitHub ${target.owner}/${target.repo} (HTTP ${metaRes.status}).`
-    );
-  }
 
-  const repoMeta = (await metaRes.json().catch(() => ({}))) as {
-    name?: string;
-    description?: string | null;
-    default_branch?: string;
-    private?: boolean;
-  };
-
-  const ref = target.ref || repoMeta.default_branch || 'main';
-  const zipUrl = `https://api.github.com/repos/${encodeURIComponent(
-    target.owner
-  )}/${encodeURIComponent(target.repo)}/zipball/${encodeURIComponent(ref)}`;
-
-  const zipRes = await fetchSafeWithPublicRedirects(
-    zipUrl,
-    {
-      Accept: 'application/vnd.github+json',
-      'X-GitHub-Api-Version': '2022-11-28',
-    },
-    options.githubToken
-  );
-
-  if (!zipRes.ok) {
-    throw new Error(
-      `Impossible de télécharger la branche « ${ref} » de ${target.owner}/${target.repo} (HTTP ${zipRes.status}).`
-    );
-  }
-
-  const zipBuffer = await readBoundedResponseBuffer(zipRes);
   const { files, skippedCount } = await extractTextFilesFromZipBuffer(
     zipBuffer,
     target.subpath
@@ -560,12 +640,12 @@ async function cloneFromGitHubTarget(
 
   const fallbackName = target.subpath
     ? `${target.repo}-${path.basename(target.subpath)}`
-    : repoMeta.name || target.repo;
+    : repoDisplayName || target.repo;
 
   const project = createClonedCodeProject({
     name: normalizeCloneTargetName(options.customName, fallbackName),
     description:
-      repoMeta.description?.trim() ||
+      repoDescription?.trim() ||
       `Clone complet depuis GitHub (${target.owner}/${target.repo}, branche ${ref})`,
     sourceKind: 'github',
     sourcePath: target.displayPath,
@@ -930,7 +1010,7 @@ export async function cloneProjectFromPath(options: {
     };
   }
 
-  // 5. Remote HTTPS ZIP URL (SSRF-validated)
+  // 5. GitLab repository or Remote HTTPS ZIP URL (SSRF-validated)
   if (/^https?:\/\//i.test(rawPath)) {
     let parsedUrl: URL;
     try {
@@ -942,9 +1022,61 @@ export async function cloneProjectFromPath(options: {
       throw new Error('Seules les URL HTTP/HTTPS publiques sont supportées.');
     }
 
+    // Support GitLab public repo URLs (https://gitlab.com/group/repo)
+    if (parsedUrl.hostname.toLowerCase() === 'gitlab.com') {
+      const glParts = parsedUrl.pathname.replace(/\.git$/i, '').split('/').filter(Boolean);
+      const treeIdx = glParts.indexOf('-');
+      const repoParts = treeIdx > 0 ? glParts.slice(0, treeIdx) : glParts;
+      if (repoParts.length >= 2) {
+        const repoSlug = repoParts[repoParts.length - 1];
+        const branchRef =
+          treeIdx > 0 && glParts[treeIdx + 1] === 'tree' && glParts[treeIdx + 2]
+            ? glParts[treeIdx + 2]
+            : 'main';
+        const subpath =
+          treeIdx > 0 && glParts[treeIdx + 1] === 'tree' && glParts.length > treeIdx + 3
+            ? glParts.slice(treeIdx + 3).join('/')
+            : undefined;
+        const baseProjectPath = repoParts.map(encodeURIComponent).join('/');
+        for (const candidateRef of Array.from(new Set([branchRef, 'main', 'master']))) {
+          const archiveUrl = `https://gitlab.com/${baseProjectPath}/-/archive/${encodeURIComponent(
+            candidateRef
+          )}/${encodeURIComponent(repoSlug)}-${encodeURIComponent(candidateRef)}.zip`;
+          const glRes = await fetchSafeWithPublicRedirects(archiveUrl, {
+            Accept: 'application/zip, application/octet-stream, */*',
+          });
+          if (glRes.ok) {
+            const buf = await readBoundedResponseBuffer(glRes);
+            const { files, skippedCount } = await extractTextFilesFromZipBuffer(
+              buf,
+              subpath
+            );
+            const cloned = createClonedCodeProject({
+              name: normalizeCloneTargetName(options.customName, repoSlug),
+              description: `Clone depuis GitLab (${repoParts.join('/')}, branche ${candidateRef})`,
+              sourceKind: 'zip-url',
+              sourcePath: rawPath,
+              files,
+            });
+            return {
+              status: 'cloned',
+              project: cloned,
+              skippedCount,
+              sourceKind: 'zip-url',
+            };
+          }
+        }
+      }
+    }
+
     const res = await fetchSafeWithPublicRedirects(parsedUrl.toString(), {
       Accept: 'application/zip, application/octet-stream, */*',
     });
+    if (res.status === 401 || res.status === 403) {
+      throw new Error(
+        `Le serveur distant (${parsedUrl.hostname}) a refusé l’accès (HTTP ${res.status}). S’il s’agit d’un dépôt privé ou protégé, connectez votre compte dans Studio Code, ou importez le dossier via « Choisir un dossier sur cet ordinateur » / envoyez le fichier .zip.`
+      );
+    }
     if (!res.ok) {
       throw new Error(
         `Impossible de télécharger l’archive depuis cette URL (HTTP ${res.status}).`
@@ -958,7 +1090,7 @@ export async function cloneProjectFromPath(options: {
 
     if (!isZipLike) {
       throw new Error(
-        'Cette URL ne pointe pas vers un dépôt GitHub ni une archive ZIP téléchargeable.'
+        'Cette URL ne pointe pas vers un dépôt GitHub/GitLab ni une archive ZIP téléchargeable.'
       );
     }
 

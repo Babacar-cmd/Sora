@@ -1041,6 +1041,7 @@ export default function App() {
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        credentials: 'include',
         body: JSON.stringify({
           messages: nextHistory,
           mode,
