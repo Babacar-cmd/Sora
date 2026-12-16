@@ -9,6 +9,9 @@ import type {
   SharedResource,
   SocialMediaResult,
 } from '../types/sora';
+import { StreamingWsolaTimeStretcher } from '../utils/wsolaTimeStretch';
+
+const LIVE_VOICE_TEMPO = 0.88;
 
 export type LiveConnectionState = 'idle' | 'connecting' | 'connected' | 'error';
 
@@ -297,6 +300,9 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
   const silentGainRef = useRef<GainNode | null>(null);
   const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
   const nextStartTimeRef = useRef<number>(0);
+  const wsolaRef = useRef<StreamingWsolaTimeStretcher>(
+    new StreamingWsolaTimeStretcher(LIVE_VOICE_TEMPO, 24000)
+  );
   const agcGainRef = useRef<{ gain: number }>({ gain: 1.0 });
 
   const micEnabledRef = useRef(options.micEnabled);
@@ -373,6 +379,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
     }
     activeSourcesRef.current.clear();
     nextStartTimeRef.current = 0;
+    wsolaRef.current.reset();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -518,6 +525,10 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           if (rawRms >= openThreshold) {
             speechFramesStreak += 1;
             if (speechFramesStreak >= requiredStreak) {
+              if (soraCurrentlyPlaying) {
+                // Immediately yield the floor so Sora listens as soon as Babacar speaks
+                stopPlayback();
+              }
               speechGateOpen = true;
               userSpokeForCurrentTurnRef.current = true;
               speechFramesStreak = 0;
@@ -546,9 +557,9 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
         }
         ws.send(JSON.stringify({ type: 'audio', data: base64 }));
 
-        // Keep streaming clean digital silence for 1050ms after speech ends so server VAD
-        // finalizes the turn cleanly, then close the gate again until Babacar speaks next.
-        if (now - lastSpeechDetectedMs >= 1050) {
+        // Keep streaming clean digital silence for 1650ms after speech ends so patient
+        // server VAD (1150ms pause tolerance) never cuts Babacar off mid-thought.
+        if (now - lastSpeechDetectedMs >= 1650) {
           speechGateOpen = false;
           speechFramesStreak = 0;
           preRollFrames.length = 0;
@@ -559,7 +570,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
       processor.connect(silentGain);
       silentGain.connect(ctx.destination);
     },
-    [tearDownInputGraph]
+    [stopPlayback, tearDownInputGraph]
   );
 
   const rebindBestMicrophone = useCallback(
@@ -658,62 +669,82 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
     [rebindBestMicrophone]
   );
 
-  const playPcmChunk = useCallback((base64Audio: string) => {
-    if (!soraVoiceEnabledRef.current) return;
-    const ctx = audioCtxRef.current;
-    if (!ctx) return;
-    if (ctx.state === 'suspended' || (ctx.state as string) === 'interrupted') {
-      void ctx.resume().catch(() => {});
-    }
-
-    const float32 = base64ToPcmFloat32(base64Audio);
-    if (float32.length === 0) return;
-
-    const wasEmpty = activeSourcesRef.current.size === 0;
-    if (wasEmpty) {
-      const fadeSamples = Math.min(48, float32.length);
-      for (let i = 0; i < fadeSamples; i++) {
-        float32[i] *= i / fadeSamples;
+  const enqueueFloat32Pcm = useCallback(
+    (samples: Float32Array) => {
+      if (!soraVoiceEnabledRef.current || samples.length === 0) return;
+      const ctx = audioCtxRef.current;
+      if (!ctx) return;
+      if (ctx.state === 'suspended' || (ctx.state as string) === 'interrupted') {
+        void ctx.resume().catch(() => {});
       }
-    }
 
-    // Web Audio automatically resamples 24kHz AudioBuffer to hardware ctx.sampleRate
-    const audioBuffer = ctx.createBuffer(1, float32.length, 24000);
-    audioBuffer.getChannelData(0).set(float32);
-
-    const source = ctx.createBufferSource();
-    source.buffer = audioBuffer;
-    source.connect(ctx.destination);
-
-    const startTime =
-      nextStartTimeRef.current > ctx.currentTime
-        ? nextStartTimeRef.current
-        : ctx.currentTime + 0.02;
-    source.start(startTime);
-    nextStartTimeRef.current = startTime + audioBuffer.duration;
-
-    activeSourcesRef.current.add(source);
-    setIsSoraSpeaking(true);
-    if (wasEmpty) {
-      notifyPlaybackState(true);
-    }
-
-    source.onended = () => {
-      activeSourcesRef.current.delete(source);
-      if (activeSourcesRef.current.size === 0) {
-        setIsSoraSpeaking(false);
-        notifyPlaybackState(false);
-        if (hangupPendingRef.current) {
-          if (hangupTimerRef.current !== null) {
-            window.clearTimeout(hangupTimerRef.current);
-          }
-          hangupTimerRef.current = window.setTimeout(() => {
-            disconnectRef.current();
-          }, 280);
+      const wasEmpty = activeSourcesRef.current.size === 0;
+      if (wasEmpty) {
+        const fadeSamples = Math.min(48, samples.length);
+        for (let i = 0; i < fadeSamples; i++) {
+          samples[i] *= i / fadeSamples;
         }
       }
-    };
-  }, [notifyPlaybackState]);
+
+      // Web Audio automatically resamples 24kHz AudioBuffer to hardware ctx.sampleRate
+      const audioBuffer = ctx.createBuffer(1, samples.length, 24000);
+      audioBuffer.getChannelData(0).set(samples);
+
+      const source = ctx.createBufferSource();
+      source.buffer = audioBuffer;
+      source.connect(ctx.destination);
+
+      const startTime =
+        nextStartTimeRef.current > ctx.currentTime
+          ? nextStartTimeRef.current
+          : ctx.currentTime + 0.02;
+      source.start(startTime);
+      nextStartTimeRef.current = startTime + audioBuffer.duration;
+
+      activeSourcesRef.current.add(source);
+      setIsSoraSpeaking(true);
+      if (wasEmpty) {
+        notifyPlaybackState(true);
+      }
+
+      source.onended = () => {
+        activeSourcesRef.current.delete(source);
+        if (activeSourcesRef.current.size === 0) {
+          setIsSoraSpeaking(false);
+          notifyPlaybackState(false);
+          if (hangupPendingRef.current) {
+            if (hangupTimerRef.current !== null) {
+              window.clearTimeout(hangupTimerRef.current);
+            }
+            hangupTimerRef.current = window.setTimeout(() => {
+              disconnectRef.current();
+            }, 280);
+          }
+        }
+      };
+    },
+    [notifyPlaybackState]
+  );
+
+  const playPcmChunk = useCallback(
+    (base64Audio: string) => {
+      if (!soraVoiceEnabledRef.current) return;
+      const float32 = base64ToPcmFloat32(base64Audio);
+      if (float32.length === 0) return;
+      const stretched = wsolaRef.current.process(float32);
+      if (stretched.length > 0) {
+        enqueueFloat32Pcm(stretched);
+      }
+    },
+    [enqueueFloat32Pcm]
+  );
+
+  const flushPendingPcm = useCallback(() => {
+    const tail = wsolaRef.current.flush();
+    if (tail.length > 0) {
+      enqueueFloat32Pcm(tail);
+    }
+  }, [enqueueFloat32Pcm]);
 
   const releaseMediaAndSocket = useCallback(() => {
     clearConnectTimeout();
@@ -1015,7 +1046,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
               window.speechSynthesis.cancel();
               const utterance = new SpeechSynthesisUtterance(msg.text);
               utterance.lang = 'fr-FR';
-              const profile = { pitch: 0.92, rate: 0.8, idx: 0 };
+              const profile = { pitch: 0.92, rate: 0.75, idx: 0 };
               utterance.pitch = profile.pitch;
               utterance.rate = profile.rate;
               const voices = window.speechSynthesis.getVoices();
@@ -1060,6 +1091,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           stopPlayback();
           callbacksRef.current.onSoraTranscript('', true);
         } else if (msg.type === 'turnComplete') {
+          flushPendingPcm();
           userSpokeForCurrentTurnRef.current = false;
           setStatusNotice(null);
           callbacksRef.current.onUserTranscript('', true);
@@ -1169,6 +1201,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
   }, [
     bindStreamToAudioCtx,
     clearConnectTimeout,
+    flushPendingPcm,
     playPcmChunk,
     rebindBestMicrophone,
     releaseMediaAndSocket,

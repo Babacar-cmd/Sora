@@ -2743,7 +2743,7 @@ async function startServer() {
   const CALM_SORA_FALLBACK_VOICE = 'fr-fr-advisor-9';
 
   const CALM_VOICE_STYLE =
-    'Authentic, natural, warm French human female voice speaking calmly and soothingly at a slightly slower, relaxed, unhurried pace (about 12 to 15% slower than normal conversational speed), with gentle natural breaths, unhurried articulation, soft pauses between phrases, warm expressive intonation, and zero robotic stiffness. When laughter appears in the text, burst into a genuine, warm, spontaneous, joyful human laugh, then smoothly return to her calm soothing tone.';
+    'Authentic, natural, warm French human female voice speaking with a gentle audible smile, warmth, and calm soothing presence at a noticeably slower, relaxed, unhurried pace (about 18 to 20% slower than normal conversational speed), with soft natural breaths, unhurried articulation, peaceful pauses between phrases, warm welcoming intonation, and zero robotic stiffness. When laughter appears in the text, burst into a genuine, warm, spontaneous, joyful human laugh, then smoothly return to her smiling, calm, soothing tone.';
 
   const getVoiceSpeechStyle = (_voiceName: string): string => CALM_VOICE_STYLE;
 
@@ -2795,7 +2795,7 @@ async function startServer() {
                 },
               },
               systemInstruction:
-                'Tu es un lecteur vocal humain francophone. Lis UNIQUEMENT et EXACTEMENT le texte fourni à voix haute avec une voix humaine féminine française très naturelle, douce, calme, posée et apaisée, à un débit légèrement ralenti et tranquille (environ 15 % plus lent que la vitesse normale), en prenant de douces respirations et de courtes pauses naturelles entre les phrases. Si le texte contient un rire (comme Hahaha, Ahaha, Hihi ou une indication de rire), éclate vraiment d’un rire humain franc, chaleureux et spontané à cet endroit au lieu d’épeler les lettres, puis reprends ta voix calme. Ne rajoute aucun mot, aucune salutation et aucun commentaire.',
+                'Tu es un lecteur vocal humain francophone. Lis UNIQUEMENT et EXACTEMENT le texte fourni à voix haute avec une voix humaine féminine française très naturelle, souriante, chaleureuse, douce, calme et apaisée, à un débit lent, tranquille et sans hâte (environ 20 % plus lent que la vitesse normale), en laissant entendre un vrai sourire doux dans ta voix, avec de douces respirations et de vraies pauses naturelles entre les phrases. Si le texte contient un rire (comme Hahaha, Ahaha, Hihi ou une indication de rire), éclate vraiment d’un rire humain franc, chaleureux et spontané à cet endroit au lieu d’épeler les lettres, puis reprends ta voix souriante et calme. Ne rajoute aucun mot, aucune salutation et aucun commentaire.',
             },
             callbacks: {
               onmessage: (message: LiveServerMessage) => {
@@ -3857,7 +3857,8 @@ async function startServer() {
 
       const elapsedMs = now - relaySpeechStartMs;
       const silenceMs = now - relayLastVoiceMs;
-      if ((silenceMs >= 520 && elapsedMs >= 260) || elapsedMs >= 14000) {
+      // Patient listening: allow ~1.05s of natural thinking pause mid-sentence before replying
+      if ((silenceMs >= 1050 && elapsedMs >= 320) || elapsedMs >= 22000) {
         const utterance = Buffer.concat(relaySpeechChunks);
         relaySpeechActive = false;
         relaySpeechChunks = [];
@@ -3988,9 +3989,9 @@ async function startServer() {
             realtimeInputConfig: {
               automaticActivityDetection: {
                 startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW,
-                endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_HIGH,
-                prefixPaddingMs: 240,
-                silenceDurationMs: 550,
+                endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
+                prefixPaddingMs: 300,
+                silenceDurationMs: 1150,
               },
             },
             inputAudioTranscription: {},

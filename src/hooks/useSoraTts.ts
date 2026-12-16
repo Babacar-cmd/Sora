@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 
-const CALM_BROWSER_VOICE_PROFILE = { pitch: 0.92, rate: 0.8, idx: 0 };
-const SORA_TTS_PLAYBACK_RATE = 0.93;
+const CALM_BROWSER_VOICE_PROFILE = { pitch: 0.92, rate: 0.75, idx: 0 };
+const SORA_TTS_PLAYBACK_RATE = 0.86;
 
 export function useSoraTts() {
   const [isSpeakingId, setIsSpeakingId] = useState<string | null>(null);

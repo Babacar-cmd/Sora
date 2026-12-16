@@ -24,6 +24,7 @@ import {
   Phone,
   Plus,
   Presentation,
+  RefreshCw,
   Scale,
   ShieldCheck,
   Square,
@@ -67,34 +68,65 @@ type ActiveView = 'conversation' | 'shares' | 'memory' | 'osint' | 'about';
 
 type StarterIcon = 'chat' | 'presentation' | 'layers' | 'scale';
 
-const STARTER_PROMPTS: Array<{
-  kicker: string;
-  prompt: string;
-  icon: StarterIcon;
-}> = [
-  {
-    kicker: 'Conversation · Wolof',
-    prompt: 'Nanga def Sora ? On peut discuter un peu ?',
-    icon: 'chat',
-  },
-  {
-    kicker: 'Présentations · PDF / Word / PPT',
-    prompt:
-      'Prépare-moi une présentation claire sur notre architecture cloud et envoie-la avec un lien public PDF, Word et PowerPoint.',
-    icon: 'presentation',
-  },
-  {
-    kicker: 'Comparatif systèmes & Stack',
-    prompt:
-      'Compare les différents systèmes, architectures et technologies pour concevoir et déployer une plateforme web ou mobile solide.',
-    icon: 'layers',
-  },
-  {
-    kicker: 'Droit sénégalais · Sécurité · Data',
-    prompt:
-      'Analyse un point de droit sénégalais (Code du travail, COCC, OHADA, CDP), sécurise une API ou explore des données chiffrées.',
-    icon: 'scale',
-  },
+const DISCUSSION_TOPIC_SETS: Array<
+  Array<{
+    kicker: string;
+    prompt: string;
+    icon: StarterIcon;
+  }>
+> = [
+  [
+    {
+      kicker: 'Accueil & discussion libre · Wolof',
+      prompt:
+        'Nanga def Sora ! Je suis content de te parler, propose-moi un sujet sympa pour qu’on discute et qu’on rigole un peu.',
+      icon: 'chat',
+    },
+    {
+      kicker: 'Actualité & société · Sénégal',
+      prompt:
+        'Quels sont les grands sujets d’actualité ou de société qui font réagir aujourd’hui au Sénégal et en Afrique ? Parlons-en ensemble.',
+      icon: 'scale',
+    },
+    {
+      kicker: 'Tech, IA & projets innovants',
+      prompt:
+        'Quelle idée de projet numérique ou d’application utile au quotidien à Dakar mériterait selon toi d’être lancée cette année ?',
+      icon: 'layers',
+    },
+    {
+      kicker: 'Panel & présentation multi-formats',
+      prompt:
+        'Anime-moi un panel passionnant sur l’avenir de l’intelligence artificielle en Afrique avec des ressources vérifiées et un dossier téléchargeable.',
+      icon: 'presentation',
+    },
+  ],
+  [
+    {
+      kicker: 'Détente, humour & anecdotes',
+      prompt:
+        'Sora, j’ai envie de me détendre un peu : raconte-moi une anecdote drôle ou lance un sujet léger pour sourire ensemble !',
+      icon: 'chat',
+    },
+    {
+      kicker: 'Débat d’idées · Gouvernance & Droit',
+      prompt:
+        'Parlons d’un sujet de droit ou de gouvernance au Sénégal : quels défis majeurs pour la protection des données personnelles et le numérique ?',
+      icon: 'scale',
+    },
+    {
+      kicker: 'Comparatif systèmes & architecture',
+      prompt:
+        'Compare les meilleures architectures et technologies actuelles pour concevoir une plateforme web et mobile solide et rapide.',
+      icon: 'layers',
+    },
+    {
+      kicker: 'Support de présentation clé en main',
+      prompt:
+        'Prépare-moi une présentation claire et structurée sur un sujet stratégique, avec lien public PDF, Word et PowerPoint.',
+      icon: 'presentation',
+    },
+  ],
 ];
 
 const MODE_LABELS: Record<CommunicationMode, string> = {
@@ -124,6 +156,7 @@ function isSafeHttpUrl(url: string | undefined): boolean {
 export default function App() {
   const [activeView, setActiveView] = useState<ActiveView>('conversation');
   const [mode, setMode] = useState<CommunicationMode>('text');
+  const [topicSetIndex, setTopicSetIndex] = useState<number>(0);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
       return window.localStorage.getItem('sora-theme') === 'dark' ? 'dark' : 'light';
@@ -567,7 +600,7 @@ export default function App() {
       liveAudio.stopPlayback();
       void tts.speak(
         'voice-preview',
-        'Bonjour Babacar, c’est Sora. Je suis là, à ton écoute avec une voix humaine, calme et apaisée.',
+        'Ahaha, bonjour Babacar ! C’est Sora. Je suis ravie de te retrouver. Prends ton temps, je t’écoute et on peut discuter du sujet qui te fait plaisir.',
         'fr-fr-csagent-3'
       );
     },
@@ -1439,11 +1472,11 @@ export default function App() {
                             </div>
 
                             <h1 className="mt-2.5 text-[clamp(1.45rem,4.5vw,2.3rem)] font-semibold tracking-tight leading-[1.14] text-[#18181B] dark:text-[#F5F4EF]">
-                              Bonjour Babacar, je suis Sora.
+                              Bonjour Babacar, ravie de te retrouver !
                             </h1>
 
                             <p className="mt-2.5 sm:mt-3 text-sm sm:text-[15px] text-[#4B4B53] dark:text-[#B4BAC2] leading-relaxed max-w-xl mx-auto md:mx-0">
-                              Comment vas-tu aujourd’hui ? Dis-moi ce que tu as en tête ou ce qui te préoccupe : on peut échanger sereinement, analyser tes projets, comparer des architectures, consulter le droit sénégalais ou préparer tes présentations.
+                              Je suis Sora, toujours heureuse d’échanger avec toi avec le sourire et une vraie écoute. Comment tu te sens aujourd’hui ? Choisis l’un des sujets que je te propose ci-dessous, ou lance librement ce qui te passe par la tête !
                             </p>
 
                             <div className="mt-5 sm:mt-6 flex flex-col min-[420px]:flex-row flex-wrap items-stretch min-[420px]:items-center justify-center md:justify-start gap-2.5 sm:gap-3">
@@ -1470,17 +1503,26 @@ export default function App() {
                       </div>
 
                       <div className="mt-6 sm:mt-8">
-                        <div className="flex items-center justify-between mb-3 sm:mb-3.5 px-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-3 sm:mb-3.5 px-1">
                           <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[#71717A] dark:text-[#9CA3AF]">
-                            Quelques pistes pour commencer
+                            Sujets de discussion proposés par Sora
                           </p>
-                          <span className="hidden sm:inline text-xs text-[#71717A] dark:text-[#8A9199]">
-                            Cliquez pour lancer directement la discussion
-                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTopicSetIndex(
+                                (prev) => (prev + 1) % DISCUSSION_TOPIC_SETS.length
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0F766E] dark:text-[#2DD4BF] hover:underline cursor-pointer"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            <span>Autres sujets</span>
+                          </button>
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-                          {STARTER_PROMPTS.map((item) => {
+                          {DISCUSSION_TOPIC_SETS[topicSetIndex].map((item) => {
                             const IconComp =
                               item.icon === 'presentation'
                                 ? Presentation
