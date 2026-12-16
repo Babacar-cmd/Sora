@@ -41,7 +41,10 @@ const pendingStates = (globalStore.__soraGithubPendingStates ??= new Map());
 const sessions = (globalStore.__soraGithubSessions ??= new Map());
 
 export function getAppUrl(): string {
-  const raw = process.env['APP_URL'] || 'http://localhost:3000';
+  const raw =
+    process.env['APP_URL']?.trim() ||
+    process.env['RENDER_EXTERNAL_URL']?.trim() ||
+    'http://localhost:3000';
   return raw.replace(/\/+$/, '');
 }
 
@@ -57,11 +60,16 @@ export function getRedirectUri(callbackPath = '/auth/callback'): string {
   return `${getAppUrl()}${callbackPath}`;
 }
 
+export function getMissingGitHubEnvVars(): string[] {
+  const missing: string[] = [];
+  if (!process.env['GITHUB_CLIENT_ID']?.trim()) missing.push('GITHUB_CLIENT_ID');
+  if (!process.env['GITHUB_CLIENT_SECRET']?.trim())
+    missing.push('GITHUB_CLIENT_SECRET');
+  return missing;
+}
+
 export function isGitHubOAuthConfigured(): boolean {
-  return Boolean(
-    process.env['GITHUB_CLIENT_ID']?.trim() &&
-      process.env['GITHUB_CLIENT_SECRET']?.trim()
-  );
+  return getMissingGitHubEnvVars().length === 0;
 }
 
 function sha256Hex(value: string): string {

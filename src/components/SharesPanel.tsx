@@ -4,6 +4,8 @@ import {
   Copy,
   Download,
   ExternalLink,
+  FileArchive,
+  FileSpreadsheet,
   FileText,
   Film,
   Globe,
@@ -36,18 +38,39 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} Mo`;
 }
 
-function getKindLabel(kind: SharedItemKind): string {
-  switch (kind) {
+function getKindLabel(resource: SharedResource): string {
+  const ext = resource.fileExtension?.toUpperCase();
+  switch (resource.kind) {
     case 'presentation':
       return 'Présentation · PDF, Word, PowerPoint';
     case 'research':
       return 'Recherche web & liens publics';
     case 'video':
-      return 'Vidéo partagée';
+      return resource.createdBy === 'sora'
+        ? 'Vidéo créée par Sora'
+        : 'Vidéo partagée';
     case 'illustration':
       return 'Illustration vectorielle';
+    case 'archive':
+      return 'Dossier compressé ZIP';
+    case 'document':
+      if (ext === 'XLSX' || ext === 'XLS' || ext === 'CSV') {
+        return `Classeur Excel (${ext})`;
+      }
+      if (ext === 'PPTX' || ext === 'PPT') {
+        return `PowerPoint (${ext})`;
+      }
+      if (ext === 'DOCX' || ext === 'DOC') {
+        return `Document Word (${ext})`;
+      }
+      if (ext === 'PDF') {
+        return 'Document PDF';
+      }
+      return ext ? `Document (${ext})` : 'Document partagé';
     default:
-      return 'Image partagée';
+      return resource.createdBy === 'sora'
+        ? 'Image créée par Sora'
+        : 'Image partagée';
   }
 }
 
@@ -116,10 +139,20 @@ export function SharedResourceCard({
                 <Globe className="w-3.5 h-3.5 shrink-0" />
               ) : resource.kind === 'video' ? (
                 <Film className="w-3.5 h-3.5 shrink-0" />
+              ) : resource.kind === 'archive' ? (
+                <FileArchive className="w-3.5 h-3.5 shrink-0" />
+              ) : resource.kind === 'document' ? (
+                resource.fileExtension === 'xlsx' ||
+                resource.fileExtension === 'xls' ||
+                resource.fileExtension === 'csv' ? (
+                  <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <FileText className="w-3.5 h-3.5 shrink-0" />
+                )
               ) : (
                 <ImageIcon className="w-3.5 h-3.5 shrink-0" />
               )}
-              <span>{getKindLabel(resource.kind)}</span>
+              <span>{getKindLabel(resource)}</span>
             </span>
             <span className="text-[#A1A1AA] dark:text-[#525B63]" aria-hidden="true">
               ·
@@ -182,27 +215,94 @@ export function SharedResourceCard({
         </button>
       </div>
 
-      {/* Media Preview */}
-      {!compact && resource.isPublic && (resource.kind === 'image' || resource.kind === 'illustration') && (
-        <div className="rounded-xl overflow-hidden border border-[#EFEFE9] dark:border-[#252D33] bg-[#FAF9F6] dark:bg-[#101417]">
-          <img
-            src={resource.rawUrl}
-            alt={resource.title}
-            className="w-full max-h-80 object-contain mx-auto"
-            loading="lazy"
-          />
+      {/* Media Preview & Direct Download */}
+      {resource.isPublic && (resource.kind === 'image' || resource.kind === 'illustration') && (
+        <div className="space-y-2.5">
+          {!compact && (
+            <div className="rounded-xl overflow-hidden border border-[#EFEFE9] dark:border-[#252D33] bg-[#FAF9F6] dark:bg-[#101417]">
+              <img
+                src={resource.rawUrl}
+                alt={resource.title}
+                className="w-full max-h-96 object-contain mx-auto"
+                loading="lazy"
+              />
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={`${resource.rawUrl}?download=1`}
+              download
+              className="min-h-[42px] sm:min-h-0 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] transition-colors whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              <span>Télécharger l’image</span>
+            </a>
+          </div>
         </div>
       )}
 
-      {!compact && resource.isPublic && resource.kind === 'video' && (
-        <div className="rounded-xl overflow-hidden border border-[#EFEFE9] dark:border-[#252D33] bg-[#18181B]">
-          <video
-            controls
-            playsInline
-            preload="metadata"
-            src={resource.rawUrl}
-            className="w-full max-h-80"
-          />
+      {resource.isPublic && resource.kind === 'video' && (
+        <div className="space-y-2.5">
+          {!compact && (
+            <div className="rounded-xl overflow-hidden border border-[#EFEFE9] dark:border-[#252D33] bg-[#18181B]">
+              <video
+                controls
+                playsInline
+                preload="metadata"
+                src={resource.rawUrl}
+                className="w-full max-h-96"
+              />
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={`${resource.rawUrl}?download=1`}
+              download
+              className="min-h-[42px] sm:min-h-0 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] transition-colors whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              <span>Télécharger la vidéo</span>
+            </a>
+          </div>
+        </div>
+      )}
+
+      {resource.isPublic && (resource.kind === 'document' || resource.kind === 'archive') && (
+        <div className="space-y-2.5">
+          {resource.summary && (
+            <p className="text-xs sm:text-sm text-[#3F3F46] dark:text-[#CBD5E1] bg-[#FAF9F6] dark:bg-[#1A2025] border border-[#EFEFE9] dark:border-[#252D33] rounded-xl px-3.5 py-2.5">
+              {resource.summary}
+            </p>
+          )}
+          {!compact && resource.entriesPreview && resource.entriesPreview.length > 0 && (
+            <div className="bg-[#FAF9F6] dark:bg-[#1A2025] border border-[#EFEFE9] dark:border-[#252D33] rounded-xl px-3.5 py-2.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#0F766E] dark:text-[#2DD4BF] mb-1.5">
+                Aperçu ({resource.entryCount ?? resource.entriesPreview.length})
+              </div>
+              <ul className="max-h-32 overflow-y-auto space-y-0.5 text-xs font-mono text-[#52525B] dark:text-[#9CA3AF]">
+                {resource.entriesPreview.slice(0, 12).map((entry) => (
+                  <li key={entry} className="truncate">
+                    {entry}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={`${resource.rawUrl}?download=1`}
+              download
+              className="min-h-[42px] sm:min-h-0 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] transition-colors whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                Télécharger
+                {resource.fileExtension
+                  ? ` (.${resource.fileExtension})`
+                  : ' le fichier'}
+              </span>
+            </a>
+          </div>
         </div>
       )}
 
@@ -452,7 +552,13 @@ interface SharesPanelProps {
   onDiscussWithSora: (resource: SharedResource) => void;
 }
 
-type ShareFilter = 'all' | 'research' | 'presentation' | 'images' | 'video';
+type ShareFilter =
+  | 'all'
+  | 'documents'
+  | 'images'
+  | 'video'
+  | 'presentation'
+  | 'research';
 
 export function SharesPanel({
   shares,
@@ -468,6 +574,9 @@ export function SharesPanel({
 
   const filtered = shares.filter((s) => {
     if (filter === 'all') return true;
+    if (filter === 'documents') {
+      return s.kind === 'document' || s.kind === 'archive';
+    }
     if (filter === 'research') return s.kind === 'research';
     if (filter === 'presentation') return s.kind === 'presentation';
     if (filter === 'video') return s.kind === 'video';
@@ -479,10 +588,10 @@ export function SharesPanel({
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-[#E6E5DF] dark:border-[#242C32]">
         <div className="min-w-0">
           <h1 className="text-lg sm:text-xl font-semibold text-[#18181B] dark:text-[#F5F4EF]">
-            Médias, présentations &amp; liens publics
+            Fichiers, médias créés &amp; liens publics
           </h1>
           <p className="mt-1 text-sm text-[#52525B] dark:text-[#A1A8B0] max-w-xl">
-            Retrouvez les images, vidéos, visuels et présentations (PDF, Word, PowerPoint) partagés avec Sora. Vous pouvez aussi demander directement à Sora dans la discussion de créer une présentation ou de modifier un lien public.
+            Partagez avec Sora vos fichiers Word, PowerPoint, PDF, Excel, dossiers ZIP, images ou vidéos, et téléchargez ici les images et vidéos créées par Sora.
           </p>
         </div>
 
@@ -491,7 +600,7 @@ export function SharesPanel({
             ref={fileInputRef}
             type="file"
             multiple
-            accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
+            accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.csv,.zip,image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
             className="hidden"
             onChange={(e) => {
               if (e.target.files && e.target.files.length > 0) {
@@ -508,7 +617,7 @@ export function SharesPanel({
           >
             <Upload className="w-4 h-4" />
             <span>
-              {isUploading ? 'Envoi en cours...' : 'Partager image ou vidéo'}
+              {isUploading ? 'Envoi en cours...' : 'Partager fichier ou média'}
             </span>
           </button>
         </div>
@@ -527,10 +636,11 @@ export function SharesPanel({
         {(
           [
             { id: 'all', label: `Tout (${shares.length})` },
-            { id: 'research', label: 'Recherches & Liens' },
-            { id: 'presentation', label: 'Présentations' },
+            { id: 'documents', label: 'Word · PPT · PDF · Excel · ZIP' },
             { id: 'images', label: 'Images & Visuels' },
             { id: 'video', label: 'Vidéos' },
+            { id: 'presentation', label: 'Présentations' },
+            { id: 'research', label: 'Recherches & Liens' },
           ] as const
         ).map((tab) => (
           <button
@@ -554,7 +664,7 @@ export function SharesPanel({
             Aucun élément partagé dans cette section
           </p>
           <p className="mt-1.5 text-sm text-[#71717A] dark:text-[#9CA3AF] max-w-md mx-auto">
-            Joignez une image ou une vidéo depuis la conversation, ou demandez à Sora de vous préparer une présentation en PDF, Word et PowerPoint.
+            Partagez un Word, PowerPoint, PDF, Excel, dossier ZIP, image ou vidéo, ou demandez à Sora de créer une image ou vidéo téléchargeable à partir de votre description.
           </p>
         </div>
       ) : (

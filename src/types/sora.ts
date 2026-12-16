@@ -58,7 +58,9 @@ export type SharedItemKind =
   | 'video'
   | 'presentation'
   | 'illustration'
-  | 'research';
+  | 'research'
+  | 'document'
+  | 'archive';
 
 export type PresentationFormat = 'pdf' | 'docx' | 'pptx';
 
@@ -82,6 +84,9 @@ export interface SharedResource {
   title: string;
   subtitle?: string;
   summary?: string;
+  fileExtension?: string;
+  entryCount?: number;
+  entriesPreview?: string[];
   links?: ResearchLinkItem[];
   linkCount?: number;
   mimeType: string;
@@ -100,9 +105,11 @@ export interface ChatAttachment {
   id: string;
   shareId: string;
   slug: string;
-  kind: 'image' | 'video';
+  kind: 'image' | 'video' | 'document' | 'archive';
   title: string;
   mimeType: string;
+  fileExtension?: string;
+  summary?: string;
   publicUrl: string;
   rawUrl: string;
 }

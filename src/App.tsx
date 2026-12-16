@@ -9,7 +9,11 @@ import {
   ChevronDown,
   Code2,
   Copy,
+  Download,
   ExternalLink,
+  FileArchive,
+  FileSpreadsheet,
+  FileText,
   Film,
   FolderOpen,
   Globe,
@@ -147,6 +151,32 @@ const DISCUSSION_TOPIC_SETS: Array<
       prompt:
         'Prépare-moi une présentation claire et structurée sur un sujet stratégique, avec lien public PDF, Word et PowerPoint.',
       icon: 'presentation',
+    },
+  ],
+  [
+    {
+      kicker: 'Direction artistique · Image téléchargeable',
+      prompt:
+        'En tant que designeuse hors pair, crée-moi une image haute qualité téléchargeable : une architecture contemporaine dakaroise au coucher du soleil doré, baignée de lumière chaude et de végétation.',
+      icon: 'layers',
+    },
+    {
+      kicker: 'Studio motion · Vidéo téléchargeable',
+      prompt:
+        'Crée-moi une vidéo fluide et cinématique de 6 secondes d’un studio de design minimaliste et lumineux avec vue sur l’océan Atlantique.',
+      icon: 'presentation',
+    },
+    {
+      kicker: 'Audit de documents & archives ZIP',
+      prompt:
+        'Explique-moi comment partager mes fichiers Word, PowerPoint, PDF, Excel ou un dossier ZIP avec toi pour que tu les analyses en profondeur.',
+      icon: 'chat',
+    },
+    {
+      kicker: 'Identité visuelle & Design UI/UX',
+      prompt:
+        'Conçois-moi une direction artistique complète (palette, typographies, grille et composants clés) pour lancer une application premium.',
+      icon: 'scale',
     },
   ],
 ];
@@ -1132,6 +1162,14 @@ export default function App() {
             } else {
               turnSharedResources.push(evt.resource);
             }
+            const nextSharesSnapshot = [...turnSharedResources];
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? { ...m, sharedResources: nextSharesSnapshot }
+                  : m
+              )
+            );
           } else if (evt.type === 'panel' && evt.panel) {
             turnPanel = evt.panel;
             setMessages((prev) =>
@@ -1820,7 +1858,7 @@ export default function App() {
                                 className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4.5 py-2.5 text-xs font-medium rounded-xl bg-white dark:bg-[#1B2227] text-[#18181B] dark:text-[#F1F0EA] border border-[#DCDAD1] dark:border-[#2C353C] hover:border-[#0F766E]/45 dark:hover:border-[#2DD4BF]/50 hover:bg-[#FAF9F6] dark:hover:bg-[#222A30] transition-all whitespace-nowrap shrink-0 shadow-[0_1px_3px_rgba(24,24,27,0.04)] cursor-pointer"
                               >
                                 <Paperclip className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF] shrink-0" />
-                                <span>Joindre un média</span>
+                                <span>Joindre un fichier ou média</span>
                               </button>
                             </div>
                           </div>
@@ -1927,24 +1965,54 @@ export default function App() {
                                             src={att.rawUrl}
                                             className="w-full max-h-56 sm:max-h-60 rounded-xl bg-[#18181B]"
                                           />
-                                        ) : (
+                                        ) : att.kind === 'image' ? (
                                           <img
                                             src={att.rawUrl}
                                             alt={att.title}
                                             className="w-full max-h-56 sm:max-h-60 object-contain rounded-xl bg-[#FAF9F6] dark:bg-[#101417]"
                                           />
+                                        ) : (
+                                          <div className="flex items-center gap-3 px-2.5 py-2.5 rounded-xl bg-[#FAF9F6] dark:bg-[#1A2025] border border-[#EFEFE9] dark:border-[#252D33]">
+                                            <span className="w-9 h-9 rounded-lg bg-[#EEF6F4] dark:bg-[#152524] text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center shrink-0">
+                                              {att.kind === 'archive' ? (
+                                                <FileArchive className="w-4 h-4" />
+                                              ) : att.fileExtension === 'xlsx' ||
+                                                att.fileExtension === 'xls' ||
+                                                att.fileExtension === 'csv' ? (
+                                                <FileSpreadsheet className="w-4 h-4" />
+                                              ) : (
+                                                <FileText className="w-4 h-4" />
+                                              )}
+                                            </span>
+                                            <div className="min-w-0 flex-1">
+                                              <div className="text-xs font-semibold text-[#18181B] dark:text-[#F1F0EA] truncate">
+                                                {att.title}
+                                              </div>
+                                              <div className="text-[11px] text-[#71717A] dark:text-[#9CA3AF] truncate">
+                                                {att.summary ||
+                                                  (att.fileExtension
+                                                    ? `Fichier .${att.fileExtension}`
+                                                    : 'Fichier partagé')}
+                                              </div>
+                                            </div>
+                                          </div>
                                         )}
                                         <div className="mt-1.5 px-1 flex items-center justify-between gap-2 text-[11px] text-[#52525B] dark:text-[#9CA3AF] min-w-0">
                                           <span className="truncate font-medium text-[#18181B] dark:text-[#F1F0EA] min-w-0">
                                             {att.title}
+                                            {att.fileExtension &&
+                                            att.kind !== 'image' &&
+                                            att.kind !== 'video'
+                                              ? ` (.${att.fileExtension})`
+                                              : ''}
                                           </span>
                                           <a
-                                            href={att.publicUrl}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="text-[#0F766E] dark:text-[#2DD4BF] hover:underline shrink-0 font-mono truncate max-w-[130px] sm:max-w-[190px]"
+                                            href={`${att.rawUrl}?download=1`}
+                                            download
+                                            className="inline-flex items-center gap-1 text-[#0F766E] dark:text-[#2DD4BF] hover:underline shrink-0 font-medium"
                                           >
-                                            {att.publicUrl}
+                                            <Download className="w-3 h-3" />
+                                            <span>Télécharger</span>
                                           </a>
                                         </div>
                                       </div>
@@ -2292,6 +2360,20 @@ export default function App() {
                               <span className="w-8 h-8 rounded-lg bg-[#F3F7F5] dark:bg-[#152524] text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center shrink-0">
                                 <Film className="w-4 h-4" />
                               </span>
+                            ) : att.kind === 'archive' ? (
+                              <span className="w-8 h-8 rounded-lg bg-[#F3F7F5] dark:bg-[#152524] text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center shrink-0">
+                                <FileArchive className="w-4 h-4" />
+                              </span>
+                            ) : att.kind === 'document' ? (
+                              <span className="w-8 h-8 rounded-lg bg-[#F3F7F5] dark:bg-[#152524] text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center shrink-0">
+                                {att.fileExtension === 'xlsx' ||
+                                att.fileExtension === 'xls' ||
+                                att.fileExtension === 'csv' ? (
+                                  <FileSpreadsheet className="w-4 h-4" />
+                                ) : (
+                                  <FileText className="w-4 h-4" />
+                                )}
+                              </span>
                             ) : att.rawUrl ? (
                               <img
                                 src={att.rawUrl}
@@ -2303,7 +2385,12 @@ export default function App() {
                                 <ImageIcon className="w-4 h-4" />
                               </span>
                             )}
-                            <span className="truncate font-medium min-w-0">{att.title}</span>
+                            <span className="truncate font-medium min-w-0">
+                              {att.title}
+                              {att.fileExtension && att.kind !== 'image' && att.kind !== 'video'
+                                ? ` (.${att.fileExtension})`
+                                : ''}
+                            </span>
                             <button
                               type="button"
                               onClick={() =>
@@ -2325,7 +2412,7 @@ export default function App() {
                       ref={chatFileInputRef}
                       type="file"
                       multiple
-                      accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
+                      accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.csv,.zip,image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
                       className="hidden"
                       onChange={(e) => {
                         if (e.target.files && e.target.files.length > 0) {
@@ -2365,8 +2452,8 @@ export default function App() {
                         type="button"
                         disabled={isUploadingMedia || isSending}
                         onClick={() => chatFileInputRef.current?.click()}
-                        title="Joindre une image ou une vidéo"
-                        aria-label="Joindre une image ou une vidéo"
+                        title="Joindre Word, PowerPoint, PDF, Excel, ZIP, image ou vidéo"
+                        aria-label="Joindre un fichier ou média"
                         className="row-start-2 col-start-1 sm:row-auto sm:col-auto min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2.5 rounded-xl text-[#52525B] dark:text-[#9CA3AF] hover:text-[#0F766E] dark:hover:text-[#2DD4BF] hover:bg-[#F3F7F5] dark:hover:bg-[#1B2428] disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
                       >
                         <Paperclip className="w-5 h-5 sm:w-4 sm:h-4" />
@@ -2400,14 +2487,14 @@ export default function App() {
                         onKeyDown={handleKeyDown}
                         placeholder={
                           isDraggingMedia
-                            ? 'Déposez votre image ou vidéo ici...'
+                            ? 'Déposez Word, PowerPoint, PDF, Excel, ZIP, image ou vidéo ici...'
                             : isUploadingMedia
-                            ? 'Envoi du média en cours...'
+                            ? 'Analyse et envoi du fichier en cours...'
                             : mode === 'mixed'
-                            ? 'Écris, colle un lien ou parle à Sora...'
+                            ? 'Écris, partage un fichier (Word, PPT, PDF, Excel, ZIP) ou demande une image/vidéo...'
                             : webSearchEnabled
-                            ? 'Pose une question, demande une recherche web ou colle un lien...'
-                            : 'Écris à Sora, joins un média ou demande une présentation...'
+                            ? 'Écris à Sora, partage Word/PPT/PDF/Excel/ZIP, ou demande une image/vidéo...'
+                            : 'Écris à Sora, joins un fichier ou demande une création visuelle...'
                         }
                         className="row-start-1 col-span-5 sm:row-auto sm:col-auto w-full sm:w-auto sm:flex-1 min-w-0 resize-none px-2 py-1.5 sm:py-2 text-base sm:text-[15px] text-[#18181B] dark:text-[#F1F0EA] placeholder:text-[#71717A] dark:placeholder:text-[#7E8790] bg-transparent focus:outline-none max-h-32 sm:max-h-40 leading-relaxed"
                       />
@@ -2440,7 +2527,7 @@ export default function App() {
 
                     <div className="mt-1.5 hidden sm:flex items-center justify-between px-1 text-[11px] text-[#71717A] dark:text-[#8A9199]">
                       <span>
-                        Entrée pour envoyer · Glisse une image ou vidéo pour la partager
+                        Glisse un fichier Word, PowerPoint, PDF, Excel, ZIP, image ou vidéo pour l’analyser
                       </span>
                       <span>
                         {mode === 'mixed'

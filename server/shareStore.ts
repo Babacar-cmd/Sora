@@ -42,6 +42,7 @@ const memoryFiles = new Map<string, Buffer>();
 interface StoredShareRecord extends SharedResource {
   files: Record<string, string>; // key: 'default' | 'pdf' | 'docx' | 'pptx', value: relative filename inside SHARES_DIR
   slides?: PresentationSlide[];
+  extractedContext?: string;
 }
 
 const records = new Map<string, StoredShareRecord>();
@@ -159,6 +160,9 @@ function toPublicResource(rec: StoredShareRecord): SharedResource {
     title: rec.title,
     subtitle: rec.subtitle,
     summary: rec.summary,
+    fileExtension: rec.fileExtension,
+    entryCount: rec.entryCount,
+    entriesPreview: rec.entriesPreview,
     links: rec.links,
     linkCount: rec.linkCount,
     mimeType: rec.mimeType,
@@ -174,7 +178,8 @@ function toPublicResource(rec: StoredShareRecord): SharedResource {
   };
 }
 
-function mimeToExt(mime: string): string {
+function mimeToExt(mime: string, originalName?: string): string {
+  const cleanMime = mime.split(';')[0].trim().toLowerCase();
   const map: Record<string, string> = {
     'image/png': 'png',
     'image/jpeg': 'jpg',
@@ -184,8 +189,20 @@ function mimeToExt(mime: string): string {
     'video/mp4': 'mp4',
     'video/webm': 'webm',
     'video/quicktime': 'mov',
+    'application/pdf': 'pdf',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+    'application/msword': 'doc',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+    'application/vnd.ms-powerpoint': 'ppt',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+    'application/vnd.ms-excel': 'xls',
+    'text/csv': 'csv',
+    'application/zip': 'zip',
+    'application/x-zip-compressed': 'zip',
   };
-  return map[mime] ?? 'bin';
+  if (map[cleanMime]) return map[cleanMime];
+  const ext = originalName ? path.extname(originalName).replace(/^\./, '').toLowerCase() : '';
+  return ext || 'bin';
 }
 
 export function sanitizeSvgMarkup(rawSvg: string): string {
@@ -207,21 +224,44 @@ export function createUploadShare(options: {
   buffer: Buffer;
   originalName: string;
   mimeType: string;
+  kind?: SharedItemKind;
+  fileExtension?: string;
   title?: string;
+  subtitle?: string;
+  summary?: string;
+  entryCount?: number;
+  entriesPreview?: string[];
+  extractedContext?: string;
   createdBy?: 'user' | 'sora';
 }): SharedResource {
   const id = `shr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  const kind: SharedItemKind = options.mimeType.startsWith('video/')
-    ? 'video'
-    : 'image';
-  const ext = mimeToExt(options.mimeType);
+  const ext = options.fileExtension || mimeToExt(options.mimeType, options.originalName);
+  const kind: SharedItemKind =
+    options.kind ??
+    (options.mimeType.startsWith('video/')
+      ? 'video'
+      : options.mimeType.startsWith('image/')
+      ? 'image'
+      : ext === 'zip'
+      ? 'archive'
+      : 'document');
+
   const filename = `${id}.${ext}`;
   writeShareBinary(filename, options.buffer);
+
+  const defaultLabel =
+    kind === 'video'
+      ? 'Vidéo partagée'
+      : kind === 'archive'
+      ? 'Archive ZIP partagée'
+      : kind === 'document'
+      ? 'Document partagé'
+      : 'Image partagée';
 
   const cleanTitle =
     options.title?.trim() ||
     path.basename(options.originalName, path.extname(options.originalName)) ||
-    (kind === 'video' ? 'Vidéo partagée' : 'Image partagée');
+    defaultLabel;
   const slug = makeUniqueSlug(cleanTitle);
   const now = Date.now();
 
@@ -230,6 +270,12 @@ export function createUploadShare(options: {
     slug,
     kind,
     title: cleanTitle.slice(0, 140),
+    subtitle: options.subtitle?.trim().slice(0, 220) || undefined,
+    summary: options.summary?.trim().slice(0, 1200) || undefined,
+    fileExtension: ext,
+    entryCount: options.entryCount,
+    entriesPreview: options.entriesPreview?.slice(0, 30),
+    extractedContext: options.extractedContext?.slice(0, 26000),
     mimeType: options.mimeType,
     sizeBytes: options.buffer.length,
     publicUrl: `/share/${slug}`,
@@ -488,6 +534,13 @@ export function readShareFileBuffer(
     filename: `${rec.slug}.${ext}`,
     resource: toPublicResource(rec),
   };
+}
+
+export function readShareExtractedContext(idOrSlug: string): string | null {
+  const found = findShareByIdOrSlug(idOrSlug);
+  if (!found) return null;
+  const rec = records.get(found.resource.id);
+  return rec?.extractedContext ?? null;
 }
 
 export function updateSharePublicLink(options: {

@@ -44,9 +44,18 @@ import {
   deleteShare,
   findShareByIdOrSlug,
   listShares,
+  readShareExtractedContext,
   readShareFileBuffer,
   updateSharePublicLink,
 } from './server/shareStore.ts';
+import {
+  parseUploadedDocumentOrArchive,
+  resolveSupportedUploadFile,
+} from './server/documentParser.ts';
+import {
+  generateArtDirectedImage,
+  generateArtDirectedVideo,
+} from './server/mediaGenerator.ts';
 import {
   checkDomainSecurity,
   inspectEmailDomainContext,
@@ -89,6 +98,7 @@ import {
   deployProjectToGitHub,
   fetchGitHubUserProfile,
   getGitHubSession,
+  getMissingGitHubEnvVars,
   getRedirectUri,
   isAllowedRequestOrigin,
   isGitHubOAuthConfigured,
@@ -768,6 +778,76 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
         },
       },
       required: ['brief'],
+    },
+  },
+  {
+    name: 'generate_image_asset',
+    description:
+      'Génère une image haute qualité téléchargeable (PNG) à partir d’une description donnée par Babacar, enrichie par la direction artistique de designeuse hors pair de Sora, puis la partage avec lien public et bouton de téléchargement.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        description: {
+          type: Type.STRING,
+          description:
+            'Description visuelle riche et précise (sujet, ambiance, lumière, composition, textures, couleurs).',
+        },
+        title: {
+          type: Type.STRING,
+          description: 'Titre court et élégant donné à l’image.',
+        },
+        aspectRatio: {
+          type: Type.STRING,
+          description: 'Format d’image souhaité : 1:1, 16:9, 9:16, 4:3, 3:4, 3:2 ou 2:3 (défaut 16:9).',
+        },
+        quality: {
+          type: Type.STRING,
+          description: '"standard" (rapide, défaut) ou "hd" (ultra-détaillé).',
+        },
+        styleDirective: {
+          type: Type.STRING,
+          description:
+            'Notes de direction artistique de Sora (lumière, typographie visuelle, esthétique, palette chromatique).',
+        },
+      },
+      required: ['description'],
+    },
+  },
+  {
+    name: 'generate_video_asset',
+    description:
+      'Génère une vidéo MP4 téléchargeable et lisible en ligne à partir d’une description donnée par Babacar, avec mise en scène et direction artistique de Sora.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        description: {
+          type: Type.STRING,
+          description:
+            'Description cinématique détaillée de la scène, de l’action, des mouvements de caméra, de la lumière et de l’atmosphère.',
+        },
+        title: {
+          type: Type.STRING,
+          description: 'Titre court de la vidéo.',
+        },
+        aspectRatio: {
+          type: Type.STRING,
+          description: 'Format vidéo : 16:9 (paysage, défaut) ou 9:16 (vertical/mobile).',
+        },
+        durationSeconds: {
+          type: Type.NUMBER,
+          description: 'Durée souhaitée en secondes entre 5 et 12 (défaut 6).',
+        },
+        resolution: {
+          type: Type.STRING,
+          description: '"720p" (défaut) ou "1080p".',
+        },
+        styleDirective: {
+          type: Type.STRING,
+          description:
+            'Direction artistique et mouvement de caméra (travelling, lumière dorée, étalonnage).',
+        },
+      },
+      required: ['description'],
     },
   },
 ];
@@ -1675,6 +1755,88 @@ Règles :
     }
   }
 
+  if (name === 'generate_image_asset') {
+    const description =
+      typeof args.description === 'string' ? args.description.trim() : '';
+    if (!description) {
+      return { error: 'Une description visuelle est requise pour créer l’image.' };
+    }
+    try {
+      const resource = await generateArtDirectedImage({
+        description,
+        title: typeof args.title === 'string' ? args.title : undefined,
+        aspectRatio:
+          typeof args.aspectRatio === 'string' ? args.aspectRatio : undefined,
+        quality: args.quality === 'hd' ? 'hd' : 'standard',
+        styleDirective:
+          typeof args.styleDirective === 'string' ? args.styleDirective : undefined,
+      });
+      context.onShareCreated?.(resource);
+      return {
+        created: true,
+        id: resource.id,
+        slug: resource.slug,
+        title: resource.title,
+        publicUrl: resource.publicUrl,
+        rawUrl: resource.rawUrl,
+        downloadUrl: `${resource.rawUrl}?download=1`,
+        instruction:
+          'L’image générée s’affiche déjà directement dans la discussion avec son aperçu haute qualité, son bouton « Télécharger l’image » et son lien public. Présente ta direction artistique brièvement à Babacar.',
+      };
+    } catch (err) {
+      return {
+        created: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de générer l’image pour le moment.',
+      };
+    }
+  }
+
+  if (name === 'generate_video_asset') {
+    const description =
+      typeof args.description === 'string' ? args.description.trim() : '';
+    if (!description) {
+      return { error: 'Une description de scène est requise pour créer la vidéo.' };
+    }
+    try {
+      const resource = await generateArtDirectedVideo({
+        description,
+        title: typeof args.title === 'string' ? args.title : undefined,
+        aspectRatio:
+          typeof args.aspectRatio === 'string' ? args.aspectRatio : undefined,
+        durationSeconds:
+          typeof args.durationSeconds === 'number'
+            ? args.durationSeconds
+            : undefined,
+        resolution: args.resolution === '1080p' ? '1080p' : '720p',
+        styleDirective:
+          typeof args.styleDirective === 'string' ? args.styleDirective : undefined,
+      });
+      context.onShareCreated?.(resource);
+      return {
+        created: true,
+        id: resource.id,
+        slug: resource.slug,
+        title: resource.title,
+        publicUrl: resource.publicUrl,
+        rawUrl: resource.rawUrl,
+        downloadUrl: `${resource.rawUrl}?download=1`,
+        instruction:
+          'La vidéo MP4 générée s’affiche déjà directement dans la discussion avec lecteur intégré, bouton « Télécharger la vidéo » et lien public. Décris brièvement le rendu et propose à Babacar des ajustements si besoin.',
+      };
+    } catch (err) {
+      return {
+        created: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de générer la vidéo pour le moment.',
+      };
+    }
+  }
+
   return { error: `Outil inconnu : ${name}` };
 }
 
@@ -2051,24 +2213,18 @@ function formatErrorMessage(err: unknown): { status: number; message: string } {
   };
 }
 
-const ALLOWED_UPLOAD_MIMES = new Set<string>([
-  'image/png',
-  'image/jpeg',
-  'image/webp',
-  'image/gif',
-  'video/mp4',
-  'video/webm',
-  'video/quicktime',
-]);
-
 const uploadMiddleware = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 25 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    if (!ALLOWED_UPLOAD_MIMES.has(file.mimetype)) {
+    const descriptor = resolveSupportedUploadFile(
+      file.originalname || '',
+      file.mimetype || ''
+    );
+    if (!descriptor) {
       cb(
         new Error(
-          'Format non pris en charge. Utilisez PNG, JPEG, WebP, GIF, MP4, WebM ou MOV.'
+          'Format non pris en charge. Utilisez Word (.doc, .docx), PowerPoint (.ppt, .pptx), PDF, Excel (.xls, .xlsx, .csv), ZIP, image (PNG, JPEG, WebP, GIF) ou vidéo (MP4, WebM, MOV).'
         )
       );
       return;
@@ -2094,6 +2250,9 @@ function renderPublicShareHtml(
   const safeSubtitle = resource.subtitle ? escapeHtml(resource.subtitle) : '';
   const safeSlug = escapeHtml(resource.slug);
   const safeRawUrl = escapeHtml(resource.rawUrl);
+  const safeExt = resource.fileExtension
+    ? escapeHtml(resource.fileExtension.toUpperCase())
+    : '';
 
   const kindLabel =
     resource.kind === 'presentation'
@@ -2104,6 +2263,10 @@ function renderPublicShareHtml(
       ? 'Vidéo partagée'
       : resource.kind === 'illustration'
       ? 'Illustration vectorielle'
+      : resource.kind === 'archive'
+      ? 'Dossier compressé ZIP'
+      : resource.kind === 'document'
+      ? `Document${safeExt ? ` ${safeExt}` : ''} partagé`
       : 'Image partagée';
 
   let mediaBlock = '';
@@ -2123,6 +2286,24 @@ function renderPublicShareHtml(
       <div class="actions">
         <a class="btn primary" href="${safeRawUrl}?download=1">Télécharger l’image</a>
       </div>`;
+  } else if (resource.kind === 'document' || resource.kind === 'archive') {
+    const safeSummary = resource.summary ? escapeHtml(resource.summary) : '';
+    const entriesList =
+      resource.entriesPreview && resource.entriesPreview.length > 0
+        ? `<div class="media-frame summary-box"><div class="slide-num">Aperçu du contenu (${resource.entryCount ?? resource.entriesPreview.length})</div><ul style="margin:10px 0 0;padding-left:18px;font-family:ui-monospace,monospace;font-size:13px;">${resource.entriesPreview
+            .map((e) => `<li>${escapeHtml(e)}</li>`)
+            .join('')}</ul></div>`
+        : '';
+    mediaBlock = `
+      <div class="actions">
+        <a class="btn primary" href="${safeRawUrl}?download=1">Télécharger${safeExt ? ` (.${escapeHtml(resource.fileExtension || '')})` : ''}</a>
+      </div>
+      ${
+        safeSummary
+          ? `<div class="media-frame summary-box"><div class="slide-num">Informations</div><p class="summary-text">${safeSummary}</p></div>`
+          : ''
+      }
+      ${entriesList}`;
   } else if (resource.kind === 'research') {
     const safeSummary = resource.summary
       ? escapeHtml(resource.summary).replace(/\n/g, '<br />')
@@ -2285,9 +2466,39 @@ async function buildGeminiAttachmentParts(
     const fileData = readShareFileBuffer(att.shareId);
     if (!fileData) continue;
 
+    const extractedContext = readShareExtractedContext(att.shareId);
+    const kindLabel =
+      fileData.resource.kind === 'archive'
+        ? 'Archive ZIP'
+        : fileData.resource.kind === 'document'
+        ? `Document (${fileData.resource.fileExtension?.toUpperCase() || fileData.mimeType})`
+        : fileData.resource.kind === 'video'
+        ? 'Vidéo'
+        : 'Image';
+
     parts.push({
-      text: `[Média partagé par l’utilisateur — id: ${fileData.resource.id}, titre: "${fileData.resource.title}", slug: "${fileData.resource.slug}", lien public: ${fileData.resource.publicUrl}]`,
+      text: `[${kindLabel} partagé par Babacar — id: ${fileData.resource.id}, titre: "${fileData.resource.title}", slug: "${fileData.resource.slug}", lien public: ${fileData.resource.publicUrl}${fileData.resource.summary ? `, résumé: ${fileData.resource.summary}` : ''}]`,
     });
+
+    if (extractedContext && extractedContext.trim().length > 0) {
+      parts.push({
+        text: `CONTENU EXTRAIT DU FICHIER « ${fileData.resource.title} » :\n${extractedContext}`,
+      });
+    }
+
+    const canSendInlineBinary =
+      fileData.mimeType.startsWith('image/') ||
+      fileData.mimeType.startsWith('video/') ||
+      fileData.mimeType === 'application/pdf';
+
+    if (!canSendInlineBinary) {
+      if (!extractedContext || extractedContext.trim().length === 0) {
+        parts.push({
+          text: `(Note : le fichier « ${fileData.resource.title} » [${fileData.mimeType}] est enregistré sur ${fileData.resource.publicUrl}, mais aucun texte brut n’a pu en être extrait.)`,
+        });
+      }
+      continue;
+    }
 
     if (fileData.buffer.length <= 15 * 1024 * 1024) {
       parts.push({
@@ -2325,7 +2536,7 @@ async function buildGeminiAttachmentParts(
         }
       } catch {
         parts.push({
-          text: `(Note : la vidéo "${fileData.resource.title}" est bien partagée sur ${fileData.resource.publicUrl} mais dépasse la limite de transfert direct vers le modèle.)`,
+          text: `(Note : le fichier "${fileData.resource.title}" est bien partagé sur ${fileData.resource.publicUrl} mais dépasse la limite de transfert direct vers le modèle.)`,
         });
       } finally {
         try {
@@ -2412,13 +2623,18 @@ async function startServer() {
     });
   });
 
-  app.get('/api/github/auth/url', requireSoraAuth, (_req, res) => {
+  app.get('/api/github/auth/url', requireSoraAuth, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    const missing = getMissingGitHubEnvVars();
     const clientId = process.env['GITHUB_CLIENT_ID']?.trim();
-    if (!clientId || !process.env['GITHUB_CLIENT_SECRET']?.trim()) {
+    if (missing.length > 0 || !clientId) {
+      const host = String(req.headers.host || '');
+      const onRender =
+        host.includes('onrender.com') || Boolean(process.env['RENDER']);
       res.status(500).json({
-        error:
-          'Configurez GITHUB_CLIENT_ID et GITHUB_CLIENT_SECRET dans Settings > Secrets pour connecter le compte GitHub de Babacar.',
+        error: onRender
+          ? `Variables manquantes sur Render : ${missing.join(', ')}. Ajoutez-les dans dashboard.render.com → Environment (pas seulement dans AI Studio) puis redéployez.`
+          : `Variables manquantes sur le serveur : ${missing.join(', ')}. Vérifiez leur orthographe exacte dans Settings > Secrets puis rechargez.`,
         callbackUrl: getRedirectUri('/auth/callback'),
       });
       return;
@@ -2866,7 +3082,7 @@ async function startServer() {
   );
 
   app.post('/api/upload', requireSoraAuth, (req, res) => {
-    uploadMiddleware.single('file')(req, res, (err) => {
+    uploadMiddleware.single('file')(req, res, async (err) => {
       if (err) {
         if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
           res
@@ -2887,14 +3103,35 @@ async function startServer() {
       }
 
       try {
+        const descriptor = resolveSupportedUploadFile(
+          req.file.originalname || 'fichier',
+          req.file.mimetype || ''
+        );
+        if (!descriptor) {
+          res.status(400).json({ error: 'Format de fichier non pris en charge.' });
+          return;
+        }
+
+        const parsed = await parseUploadedDocumentOrArchive(
+          req.file.buffer,
+          descriptor
+        );
+
         const share = createUploadShare({
           buffer: req.file.buffer,
-          originalName: req.file.originalname || 'media',
-          mimeType: req.file.mimetype,
+          originalName: req.file.originalname || `fichier.${descriptor.extension}`,
+          mimeType: descriptor.mimeType,
+          kind: descriptor.shareKind,
+          fileExtension: parsed.fileExtension,
           title:
             typeof req.body?.title === 'string' && req.body.title.trim()
               ? req.body.title.trim()
               : undefined,
+          subtitle: parsed.label,
+          summary: parsed.summary,
+          entryCount: parsed.entryCount,
+          entriesPreview: parsed.entriesPreview,
+          extractedContext: parsed.extractedText,
           createdBy: 'user',
         });
 
@@ -2902,9 +3139,11 @@ async function startServer() {
           id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           shareId: share.id,
           slug: share.slug,
-          kind: share.kind === 'video' ? 'video' : 'image',
+          kind: parsed.kind,
           title: share.title,
           mimeType: share.mimeType,
+          fileExtension: parsed.fileExtension,
+          summary: parsed.summary,
           publicUrl: share.publicUrl,
           rawUrl: share.rawUrl,
         };
@@ -2915,10 +3154,89 @@ async function startServer() {
           error:
             saveErr instanceof Error
               ? saveErr.message
-              : 'Erreur lors de l’enregistrement du média.',
+              : 'Erreur lors de l’enregistrement du fichier.',
         });
       }
     });
+  });
+
+  app.post('/api/studio/generate-image', requireSoraAuth, async (req, res) => {
+    const body = req.body as {
+      description?: unknown;
+      title?: unknown;
+      aspectRatio?: unknown;
+      quality?: unknown;
+      styleDirective?: unknown;
+    };
+    const description =
+      typeof body?.description === 'string' ? body.description.trim() : '';
+    if (!description) {
+      res.status(400).json({ error: 'Une description visuelle est requise.' });
+      return;
+    }
+    try {
+      const share = await generateArtDirectedImage({
+        description,
+        title: typeof body.title === 'string' ? body.title : undefined,
+        aspectRatio:
+          typeof body.aspectRatio === 'string' ? body.aspectRatio : undefined,
+        quality: body.quality === 'hd' ? 'hd' : 'standard',
+        styleDirective:
+          typeof body.styleDirective === 'string'
+            ? body.styleDirective
+            : undefined,
+      });
+      res.status(201).json({ share });
+    } catch (err) {
+      res.status(500).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Erreur lors de la création de l’image.',
+      });
+    }
+  });
+
+  app.post('/api/studio/generate-video', requireSoraAuth, async (req, res) => {
+    const body = req.body as {
+      description?: unknown;
+      title?: unknown;
+      aspectRatio?: unknown;
+      durationSeconds?: unknown;
+      resolution?: unknown;
+      styleDirective?: unknown;
+    };
+    const description =
+      typeof body?.description === 'string' ? body.description.trim() : '';
+    if (!description) {
+      res.status(400).json({ error: 'Une description vidéo est requise.' });
+      return;
+    }
+    try {
+      const share = await generateArtDirectedVideo({
+        description,
+        title: typeof body.title === 'string' ? body.title : undefined,
+        aspectRatio:
+          typeof body.aspectRatio === 'string' ? body.aspectRatio : undefined,
+        durationSeconds:
+          typeof body.durationSeconds === 'number'
+            ? body.durationSeconds
+            : undefined,
+        resolution: body.resolution === '1080p' ? '1080p' : '720p',
+        styleDirective:
+          typeof body.styleDirective === 'string'
+            ? body.styleDirective
+            : undefined,
+      });
+      res.status(201).json({ share });
+    } catch (err) {
+      res.status(500).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Erreur lors de la création de la vidéo.',
+      });
+    }
   });
 
   app.get('/api/shares', requireSoraAuth, (_req, res) => {
