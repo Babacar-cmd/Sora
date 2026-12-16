@@ -201,6 +201,17 @@ export interface CodeProject {
   totalBytes: number;
   zipUrl: string;
   githubDeployment?: GitHubDeploymentInfo;
+  clonedFrom?: {
+    sourceKind:
+      | 'github'
+      | 'workspace'
+      | 'studio'
+      | 'share'
+      | 'zip-url'
+      | 'local-folder';
+    sourcePath: string;
+    clonedAt: number;
+  };
   createdAt: number;
   updatedAt: number;
 }

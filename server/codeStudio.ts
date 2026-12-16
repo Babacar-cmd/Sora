@@ -32,8 +32,8 @@ function resolveProjectsRoot(): string {
 
 const PROJECTS_ROOT = resolveProjectsRoot();
 const PROJECT_ID_RE = /^proj-[a-f0-9]{12}$/;
-const MAX_FILES_PER_PROJECT = 60;
-const MAX_FILE_BYTES = 512 * 1024; // 512 KB per file
+export const MAX_FILES_PER_PROJECT = 150;
+export const MAX_FILE_BYTES = 512 * 1024; // 512 KB per file
 
 function slugifyProjectName(value: string): string {
   return (
@@ -253,7 +253,7 @@ export async function buildProjectZipBuffer(
   });
 }
 
-function inferLanguageFromPath(filePath: string): string {
+export function inferLanguageFromPath(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
   const map: Record<string, string> = {
     '.ts': 'typescript',
@@ -485,6 +485,146 @@ Exigences de qualité d'ingénierie (STRICTES) :
 
   saveProjectToDisk(project);
   return project;
+}
+
+export function createClonedCodeProject(options: {
+  name: string;
+  description: string;
+  sourceKind:
+    | 'github'
+    | 'workspace'
+    | 'studio'
+    | 'share'
+    | 'zip-url'
+    | 'local-folder';
+  sourcePath: string;
+  files: Array<{
+    path: string;
+    content: string;
+    language?: string;
+    description?: string;
+  }>;
+  architectureSummary?: string;
+  setupCommands?: string[];
+  runCommands?: string[];
+  prototypes?: PrototypeScreen[];
+}): CodeProject {
+  const normalizedFiles: CodeProjectFile[] = [];
+  const seenPaths = new Set<string>();
+  const languageCounts = new Map<string, number>();
+
+  for (const rawFile of options.files) {
+    if (normalizedFiles.length >= MAX_FILES_PER_PROJECT) break;
+    const safePath = sanitizeProjectFilePath(rawFile.path);
+    if (!safePath || seenPaths.has(safePath)) continue;
+    if (typeof rawFile.content !== 'string') continue;
+    const sizeBytes = Buffer.byteLength(rawFile.content, 'utf8');
+    if (sizeBytes > MAX_FILE_BYTES) continue;
+
+    const lang = rawFile.language || inferLanguageFromPath(safePath);
+    seenPaths.add(safePath);
+    normalizedFiles.push({
+      path: safePath,
+      language: lang,
+      description: rawFile.description,
+      content: rawFile.content,
+      sizeBytes,
+    });
+
+    if (lang !== 'json' && lang !== 'markdown' && lang !== 'text' && lang !== 'yaml') {
+      languageCounts.set(lang, (languageCounts.get(lang) ?? 0) + 1);
+    }
+  }
+
+  if (normalizedFiles.length === 0) {
+    throw new Error(
+      'Aucun fichier texte/code exploitable n’a été trouvé dans ce dossier ou chemin.'
+    );
+  }
+
+  normalizedFiles.sort((a, b) => a.path.localeCompare(b.path));
+
+  const rankedLangs = Array.from(languageCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([lang]) => formatLanguageLabel(lang));
+  const primaryLanguage = rankedLangs[0] || 'Multi-langages';
+  const languages =
+    rankedLangs.length > 0 ? rankedLangs.slice(0, 6) : [primaryLanguage];
+
+  const filePathsSet = new Set(normalizedFiles.map((f) => f.path.toLowerCase()));
+  let framework = 'Projet cloné';
+  if (filePathsSet.has('package.json')) framework = 'Node.js / JavaScript / TypeScript';
+  else if (filePathsSet.has('requirements.txt') || filePathsSet.has('pyproject.toml')) framework = 'Python';
+  else if (filePathsSet.has('go.mod')) framework = 'Go Module';
+  else if (filePathsSet.has('cargo.toml')) framework = 'Rust / Cargo';
+  else if (filePathsSet.has('pom.xml') || filePathsSet.has('build.gradle')) framework = 'Java / JVM';
+  else if (filePathsSet.has('composer.json')) framework = 'PHP / Composer';
+  else if (filePathsSet.has('pubspec.yaml')) framework = 'Dart / Flutter';
+
+  const id = `proj-${crypto.randomBytes(6).toString('hex')}`;
+  const slug = slugifyProjectName(options.name || 'projet-clone');
+  const metrics = computeProjectMetrics(normalizedFiles);
+  const now = Date.now();
+
+  const project: CodeProject = {
+    id,
+    name: options.name.trim() || 'Projet cloné',
+    slug,
+    description: options.description.trim() || `Copie clonée depuis ${options.sourcePath}`,
+    prompt: `Clonage de projet depuis : ${options.sourcePath}`,
+    primaryLanguage,
+    languages,
+    framework,
+    architectureSummary:
+      options.architectureSummary ||
+      `Projet cloné fidèlement depuis « ${options.sourcePath} » (${metrics.totalFiles} fichiers). Prêt pour inspection, édition, audit de sécurité, téléchargement ZIP et déploiement GitHub.`,
+    setupCommands: options.setupCommands ?? [],
+    runCommands: options.runCommands ?? [],
+    files: normalizedFiles,
+    prototypes: options.prototypes ?? [],
+    totalFiles: metrics.totalFiles,
+    totalBytes: metrics.totalBytes,
+    zipUrl: `/api/studio/projects/${id}/zip`,
+    clonedFrom: {
+      sourceKind: options.sourceKind,
+      sourcePath: options.sourcePath,
+      clonedAt: now,
+    },
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  saveProjectToDisk(project);
+  return project;
+}
+
+function formatLanguageLabel(lang: string): string {
+  const labels: Record<string, string> = {
+    typescript: 'TypeScript',
+    tsx: 'TypeScript (TSX)',
+    javascript: 'JavaScript',
+    jsx: 'JavaScript (JSX)',
+    python: 'Python',
+    go: 'Go',
+    rust: 'Rust',
+    java: 'Java',
+    kotlin: 'Kotlin',
+    csharp: 'C#',
+    cpp: 'C++',
+    c: 'C',
+    php: 'PHP',
+    ruby: 'Ruby',
+    swift: 'Swift',
+    dart: 'Dart',
+    sql: 'SQL',
+    solidity: 'Solidity',
+    html: 'HTML',
+    css: 'CSS',
+    scss: 'SCSS',
+    bash: 'Bash',
+    dockerfile: 'Docker',
+  };
+  return labels[lang] || lang;
 }
 
 export async function iterateOnCodeProject(

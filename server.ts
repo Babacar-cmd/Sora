@@ -90,6 +90,10 @@ import {
   saveProjectGitHubDeployment,
   updateCodeProjectFile,
 } from './server/codeStudio.ts';
+import {
+  cloneProjectFromPath,
+  cloneProjectFromUploadedFolder,
+} from './server/projectCloner.ts';
 import { generatePrototypeScreens } from './server/prototypeEngine.ts';
 import {
   GITHUB_AUTHORIZE_URL,
@@ -786,6 +790,26 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'clone_project_folder',
+    description:
+      'Clone un dossier de projet ou un ensemble de fichiers dans Studio Code à partir d’un chemin ou d’une URL : dépôt/sous-dossier GitHub (https://github.com/owner/repo, owner/repo, .../tree/branch/subpath), dossier/fichier autorisé de l’espace de travail (ex. src/components), URL d’archive .zip publique, projet Studio existant (proj-...) ou archive ZIP partagée (shr-...). Prépare automatiquement l’éditeur de fichiers, l’archive ZIP complète et le déploiement GitHub.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        sourcePath: {
+          type: Type.STRING,
+          description:
+            'Chemin du dossier, chemin de fichier, URL GitHub (ou owner/repo), URL ZIP ou identifiant (proj-... / shr-...) à cloner.',
+        },
+        customName: {
+          type: Type.STRING,
+          description: 'Nom personnalisé optionnel donné au projet cloné.',
+        },
+      },
+      required: ['sourcePath'],
+    },
+  },
+  {
     name: 'generate_image_asset',
     description:
       'Génère une image haute qualité téléchargeable (PNG) à partir d’une description donnée par Babacar, enrichie par la direction artistique de designeuse hors pair de Sora, puis la partage avec lien public et bouton de téléchargement.',
@@ -1020,6 +1044,7 @@ async function executeSoraTool(
     detectedVisitorName?: string;
     latestUserMessage?: string;
     recentSearchSources?: GroundingSource[];
+    githubToken?: string;
     onMemoryMutation: (ev: MemoryMutationEvent) => void;
     onOsintFinding: (finding: OsintFinding) => void;
     onSourcesFound?: (sources: GroundingSource[]) => void;
@@ -1820,6 +1845,61 @@ Règles :
           err instanceof Error
             ? err.message
             : 'Impossible de générer le projet de code pour le moment.',
+      };
+    }
+  }
+
+  if (name === 'clone_project_folder') {
+    const sourcePath =
+      typeof args.sourcePath === 'string' ? args.sourcePath.trim() : '';
+    if (!sourcePath) {
+      return {
+        error: 'Indique le chemin ou l’URL du dossier/projet à cloner.',
+      };
+    }
+    try {
+      const result = await cloneProjectFromPath({
+        sourcePath,
+        customName:
+          typeof args.customName === 'string' ? args.customName : undefined,
+        githubToken: context.githubToken,
+      });
+
+      if (result.status === 'local_machine_path_detected') {
+        return {
+          cloned: false,
+          status: 'local_machine_path_detected',
+          requestedPath: result.requestedPath,
+          message: result.message,
+          instruction:
+            'Explique poliment et honnêtement à Babacar que ce chemin désigne un dossier sur son ordinateur personnel auquel le serveur distant ne peut pas accéder directement depuis un texte, puis invite-le à utiliser le bouton « Choisir un dossier sur cet ordinateur » dans l’onglet Studio Code (ou à déposer un fichier .zip ici).',
+        };
+      }
+
+      context.onCodeProjectCreated?.(result.project);
+      return {
+        cloned: true,
+        status: 'cloned',
+        sourceKind: result.sourceKind,
+        projectId: result.project.id,
+        name: result.project.name,
+        primaryLanguage: result.project.primaryLanguage,
+        languages: result.project.languages,
+        framework: result.project.framework,
+        totalFiles: result.project.totalFiles,
+        skippedCount: result.skippedCount,
+        files: result.project.files.map((f) => f.path),
+        zipReady: true,
+        instruction:
+          'Le dossier ou projet cloné (tous ses fichiers éditables, le bouton de téléchargement du dossier complet en ZIP et le déploiement GitHub) s’affiche déjà directement dans la discussion. Confirme à Babacar ce qui a été cloné (nombre de fichiers, langages détectés, fichiers clés) et indique-lui qu’il peut télécharger le ZIP, éditer ou auditer le code dans Studio Code, ou le pousser sur GitHub.',
+      };
+    } catch (err) {
+      return {
+        cloned: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de cloner ce chemin ou dossier.',
       };
     }
   }
@@ -2720,8 +2800,9 @@ async function buildGeminiAttachmentParts(
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '2mb' }));
   app.use(cookieParser());
+  app.use('/api/studio/clone-local', express.json({ limit: '10mb' }));
+  app.use(express.json({ limit: '2mb' }));
 
   const OAUTH_BASE_COOKIE_OPTIONS = {
     httpOnly: true,
@@ -3143,6 +3224,98 @@ async function startServer() {
           err instanceof Error
             ? err.message
             : 'Impossible de générer le projet pour le moment.',
+      });
+    }
+  });
+
+  app.post('/api/studio/clone', requireSoraAuth, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body as {
+      sourcePath?: unknown;
+      customName?: unknown;
+    };
+    const sourcePath =
+      typeof body?.sourcePath === 'string' ? body.sourcePath.trim() : '';
+    if (!sourcePath) {
+      res.status(400).json({
+        error: 'Indiquez un chemin de dossier, une URL GitHub, une URL ZIP ou un identifiant de projet.',
+      });
+      return;
+    }
+    const ghSession = getGitHubSession(req.cookies?.[SESSION_COOKIE_NAME]);
+    try {
+      const result = await cloneProjectFromPath({
+        sourcePath,
+        customName:
+          typeof body?.customName === 'string' ? body.customName : undefined,
+        githubToken: ghSession?.accessToken,
+      });
+
+      if (result.status === 'local_machine_path_detected') {
+        res.status(422).json({
+          status: 'local_machine_path_detected',
+          error: result.message,
+        });
+        return;
+      }
+
+      res.status(201).json({
+        status: 'cloned',
+        project: result.project,
+        skippedCount: result.skippedCount,
+        sourceKind: result.sourceKind,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de cloner ce dossier ou chemin.',
+      });
+    }
+  });
+
+  app.post('/api/studio/clone-local', requireSoraAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body as {
+      folderName?: unknown;
+      originalPathHint?: unknown;
+      files?: unknown;
+    };
+    const folderName =
+      typeof body?.folderName === 'string' && body.folderName.trim()
+        ? body.folderName.trim()
+        : 'dossier-local';
+    const rawFiles = Array.isArray(body?.files) ? body.files : [];
+    const normalizedInput = rawFiles
+      .filter(
+        (item): item is { path: string; content: string } =>
+          Boolean(item) &&
+          typeof (item as { path?: unknown }).path === 'string' &&
+          typeof (item as { content?: unknown }).content === 'string'
+      )
+      .slice(0, 200);
+
+    try {
+      const { project, skippedCount } = cloneProjectFromUploadedFolder({
+        folderName,
+        originalPathHint:
+          typeof body?.originalPathHint === 'string'
+            ? body.originalPathHint
+            : undefined,
+        files: normalizedInput,
+      });
+      res.status(201).json({
+        status: 'cloned',
+        project,
+        skippedCount,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible d’importer et de cloner ce dossier local.',
       });
     }
   });
@@ -3868,6 +4041,7 @@ async function startServer() {
             });
           }
 
+          const chatGhSession = getGitHubSession(req.cookies?.[SESSION_COOKIE_NAME]);
           const toolResult = await executeSoraTool(call.name, call.args, {
             memoryEnabled,
             channel: mode,
@@ -3875,6 +4049,7 @@ async function startServer() {
             detectedVisitorName: speakerCheck.visitorName,
             latestUserMessage,
             recentSearchSources: allSources,
+            githubToken: chatGhSession?.accessToken,
             onMemoryMutation: (ev) => sendEvent({ type: 'memory', event: ev }),
             onOsintFinding: (finding) => sendEvent({ type: 'osint', finding }),
             onSourcesFound: (foundSources) => {

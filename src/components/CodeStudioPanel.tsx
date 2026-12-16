@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   Check,
@@ -8,6 +8,8 @@ import {
   ExternalLink,
   FileCode2,
   FolderGit2,
+  FolderInput,
+  FolderOpen,
   Image as ImageIcon,
   Layers,
   Loader2,
@@ -116,8 +118,23 @@ export function CodeStudioPanel({
   const [isDeploying, setIsDeploying] = useState(false);
   const [copiedCallback, setCopiedCallback] = useState(false);
 
+  // Clone from path or local folder state
+  const [clonePath, setClonePath] = useState('');
+  const [cloneName, setCloneName] = useState('');
+  const [isCloning, setIsCloning] = useState(false);
+  const [cloneError, setCloneError] = useState<string | null>(null);
+
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
   const popupRef = useRef<Window | null>(null);
   const pollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const el = folderInputRef.current;
+    if (el) {
+      el.setAttribute('webkitdirectory', '');
+      el.setAttribute('directory', '');
+    }
+  }, []);
 
   useEffect(() => {
     setStage(initialStage);
@@ -607,6 +624,184 @@ export function CodeStudioPanel({
     }
   };
 
+  const handleCloneFromPath = async () => {
+    const clean = clonePath.trim();
+    if (!clean) {
+      setCloneError(
+        'Indiquez un chemin ou une URL à cloner (ex. owner/repo, https://github.com/..., src/components, proj-... ou shr-...).'
+      );
+      return;
+    }
+    setCloneError(null);
+    setStudioError(null);
+    setStudioNotice(null);
+    setIsCloning(true);
+    try {
+      const res = await fetch('/api/studio/clone', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        credentials: 'include',
+        body: JSON.stringify({
+          sourcePath: clean,
+          customName: cloneName.trim() || undefined,
+        }),
+      });
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        project?: CodeProject;
+        skippedCount?: number;
+        status?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.project) {
+        throw new Error(data.error || 'Impossible de cloner ce chemin.');
+      }
+      onProjectSaved(data.project);
+      onSelectProject(data.project.id);
+      setClonePath('');
+      setCloneName('');
+      setStage('code');
+      setStudioNotice(
+        `Projet « ${data.project.name} » cloné (${data.project.totalFiles} fichiers${
+          data.skippedCount ? `, ${data.skippedCount} ignorés` : ''
+        }). Archive ZIP et déploiement GitHub prêts.`
+      );
+    } catch (err) {
+      setCloneError(
+        err instanceof Error ? err.message : 'Erreur lors du clonage.'
+      );
+    } finally {
+      setIsCloning(false);
+    }
+  };
+
+  const handleLocalFolderSelected = async (
+    event: ChangeEvent<HTMLInputElement>
+  ) => {
+    const fileList = event.target.files;
+    if (!fileList || fileList.length === 0) return;
+
+    setCloneError(null);
+    setStudioError(null);
+    setStudioNotice(null);
+    setIsCloning(true);
+
+    const skippedDirs = new Set([
+      '.git',
+      'node_modules',
+      'dist',
+      'build',
+      '.next',
+      'coverage',
+      '__pycache__',
+      '.venv',
+      'venv',
+      '.cache',
+    ]);
+    const sensitiveFileRe =
+      /^(\.env(\..+)?|\.(npmrc|netrc|pypirc|htpasswd)|id_(rsa|ed25519|ecdsa|dsa).*|.*\.(pem|key|p12|pfx|jks|keystore))$/i;
+    const binaryExtRe =
+      /\.(png|jpe?g|webp|gif|ico|bmp|mp4|webm|mov|mp3|wav|pdf|docx?|pptx?|xlsx?|zip|tar|gz|7z|woff2?|ttf|eot|exe|dll|so|dylib|bin|sqlite|db)$/i;
+
+    try {
+      const filesArr = Array.from(fileList);
+      const firstRel =
+        (filesArr[0] as File & { webkitRelativePath?: string })
+          ?.webkitRelativePath || filesArr[0].name;
+      const topFolder = firstRel.includes('/')
+        ? firstRel.split('/')[0]
+        : 'dossier-local';
+
+      const collected: Array<{ path: string; content: string }> = [];
+      let totalBytes = 0;
+
+      for (const file of filesArr) {
+        if (collected.length >= 150) break;
+        const rawRel =
+          (file as File & { webkitRelativePath?: string })
+            .webkitRelativePath || file.name;
+        const rel = rawRel.startsWith(`${topFolder}/`)
+          ? rawRel.slice(topFolder.length + 1)
+          : rawRel;
+        if (!rel) continue;
+
+        const segments = rel.split('/');
+        if (segments.some((s) => skippedDirs.has(s.toLowerCase()))) continue;
+        const base = segments[segments.length - 1];
+        const lowerBase = base.toLowerCase();
+        if (
+          lowerBase !== '.env.example' &&
+          lowerBase !== '.env.sample' &&
+          lowerBase !== '.env.template' &&
+          sensitiveFileRe.test(base)
+        ) {
+          continue;
+        }
+        if (binaryExtRe.test(base)) continue;
+        if (file.size > 512 * 1024 || totalBytes + file.size > 8 * 1024 * 1024) {
+          continue;
+        }
+
+        const text = await file.text();
+        if (text.includes('\0')) continue;
+        totalBytes += file.size;
+        collected.push({ path: rel, content: text });
+      }
+
+      if (collected.length === 0) {
+        throw new Error(
+          'Aucun fichier source ou texte exploitable trouvé dans ce dossier.'
+        );
+      }
+
+      const res = await fetch('/api/studio/clone-local', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          folderName: cloneName.trim() || topFolder,
+          originalPathHint: topFolder,
+          files: collected,
+        }),
+      });
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        project?: CodeProject;
+        skippedCount?: number;
+        error?: string;
+      };
+      if (!res.ok || !data.project) {
+        throw new Error(
+          data.error || 'Impossible de cloner ce dossier local.'
+        );
+      }
+
+      onProjectSaved(data.project);
+      onSelectProject(data.project.id);
+      setCloneName('');
+      setStage('code');
+      setStudioNotice(
+        `Dossier local « ${topFolder} » cloné (${data.project.totalFiles} fichiers). ZIP prêt et déploiement GitHub disponible.`
+      );
+    } catch (err) {
+      setCloneError(
+        err instanceof Error
+          ? err.message
+          : 'Erreur lors du clonage du dossier local.'
+      );
+    } finally {
+      setIsCloning(false);
+      if (folderInputRef.current) {
+        folderInputRef.current.value = '';
+      }
+    }
+  };
+
   const activeScreens =
     draftPrototypes.length > 0
       ? draftPrototypes
@@ -812,6 +1007,90 @@ export function CodeStudioPanel({
         {studioNotice && (
           <div className="rounded-xl bg-[#0F766E]/10 dark:bg-[#2DD4BF]/10 border border-[#0F766E]/25 px-3.5 py-2.5 text-xs text-[#0F766E] dark:text-[#5EEAD4]">
             {studioNotice}
+          </div>
+        )}
+      </section>
+
+      {/* Clone Project / Folder by Path or Local Picker */}
+      <section className="rounded-2xl bg-white dark:bg-[#151B1F] border border-[#E4E2DA] dark:border-[#262F35] p-4 sm:p-5 shadow-[0_6px_22px_rgba(24,24,27,0.04)] space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-xl bg-[#0F766E]/10 dark:bg-[#2DD4BF]/15 text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center shrink-0">
+              <FolderInput className="w-4 h-4" />
+            </span>
+            <div>
+              <h2 className="text-xs sm:text-sm font-bold text-[#18181B] dark:text-[#F5F4EF]">
+                Cloner un dossier de projet ou des fichiers depuis un chemin
+              </h2>
+              <p className="text-[11px] text-[#6B6B73] dark:text-[#9CA3AF]">
+                Donnez un lien/chemin GitHub, un dossier d’espace de travail, un ID Studio/Partage ou choisissez un dossier sur votre ordinateur
+              </p>
+            </div>
+          </div>
+
+          <input
+            ref={folderInputRef}
+            type="file"
+            multiple
+            onChange={(e) => void handleLocalFolderSelected(e)}
+            className="hidden"
+            aria-label="Choisir un dossier local à cloner"
+          />
+          <button
+            type="button"
+            onClick={() => folderInputRef.current?.click()}
+            disabled={isCloning}
+            className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-xl border border-[#DCDAD1] dark:border-[#2C353C] bg-[#FAF9F6] dark:bg-[#101518] text-[#18181B] dark:text-[#F5F4EF] hover:border-[#0F766E] disabled:opacity-60 shrink-0 cursor-pointer"
+          >
+            <FolderOpen className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+            Choisir un dossier sur cet ordinateur
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+          <input
+            type="text"
+            value={clonePath}
+            onChange={(e) => setClonePath(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !isCloning) {
+                e.preventDefault();
+                void handleCloneFromPath();
+              }
+            }}
+            placeholder="Ex. https://github.com/owner/repo, owner/repo/tree/main/src, src/components, proj-..., shr-..."
+            aria-label="Chemin ou URL du projet à cloner"
+            className="sm:col-span-7 min-h-[42px] rounded-xl bg-[#FAF9F6] dark:bg-[#101518] border border-[#DCDAD1] dark:border-[#2C353C] px-3.5 py-2 text-xs sm:text-sm font-mono text-[#18181B] dark:text-[#F5F4EF] placeholder:text-[#9CA3AF] focus:outline-none focus:border-[#0F766E]"
+          />
+          <input
+            type="text"
+            value={cloneName}
+            onChange={(e) => setCloneName(e.target.value)}
+            placeholder="Nom du clone (optionnel)"
+            aria-label="Nom personnalisé du projet cloné"
+            className="sm:col-span-3 min-h-[42px] rounded-xl bg-[#FAF9F6] dark:bg-[#101518] border border-[#DCDAD1] dark:border-[#2C353C] px-3 py-2 text-xs sm:text-sm text-[#18181B] dark:text-[#F5F4EF] placeholder:text-[#9CA3AF] focus:outline-none focus:border-[#0F766E]"
+          />
+          <button
+            type="button"
+            onClick={() => void handleCloneFromPath()}
+            disabled={isCloning || !clonePath.trim()}
+            className="sm:col-span-2 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-55 cursor-pointer"
+          >
+            {isCloning ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <FolderInput className="w-3.5 h-3.5" />
+            )}
+            {isCloning ? 'Clonage...' : 'Cloner'}
+          </button>
+        </div>
+
+        {cloneError && (
+          <div
+            role="alert"
+            className="rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300"
+          >
+            {cloneError}
           </div>
         )}
       </section>

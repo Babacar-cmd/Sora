@@ -241,6 +241,11 @@ export function CodeProjectCard({
             <p className="text-xs text-[#52525B] dark:text-[#A1A8B0] mt-0.5 leading-relaxed">
               {project.description}
             </p>
+            {project.clonedFrom && (
+              <p className="text-[11px] font-mono text-[#0F766E] dark:text-[#2DD4BF] mt-0.5 truncate max-w-md">
+                Cloné depuis : {project.clonedFrom.sourcePath}
+              </p>
+            )}
           </div>
         </div>
 
