@@ -10,21 +10,27 @@ import {
   FolderGit2,
   FolderInput,
   FolderOpen,
+  GitFork,
+  Globe,
   Image as ImageIcon,
   Layers,
   Loader2,
+  Lock,
   LogOut,
   Plus,
   RefreshCw,
   Rocket,
   Save,
+  Search,
   Sparkles,
+  Star,
   Terminal,
   Trash2,
 } from 'lucide-react';
 import type {
   CodeProject,
   GitHubAccountStatus,
+  GitHubRepoSummary,
   PrototypeScreen,
 } from '../types/sora';
 import { getAuthHeaders, notifyAuthUnauthorized } from '../utils/authSession';
@@ -118,11 +124,24 @@ export function CodeStudioPanel({
   const [isDeploying, setIsDeploying] = useState(false);
   const [copiedCallback, setCopiedCallback] = useState(false);
 
-  // Clone from path or local folder state
+  // Clone from path, GitHub account, or local folder state
+  const [cloneTab, setCloneTab] = useState<'path' | 'account'>('path');
   const [clonePath, setClonePath] = useState('');
   const [cloneName, setCloneName] = useState('');
   const [isCloning, setIsCloning] = useState(false);
   const [cloneError, setCloneError] = useState<string | null>(null);
+
+  // GitHub account repository browser & batch cloner state
+  const [ghAccountQuery, setGhAccountQuery] = useState('');
+  const [ghAccountResolved, setGhAccountResolved] = useState('');
+  const [ghIncludesPrivate, setGhIncludesPrivate] = useState(false);
+  const [ghRepos, setGhRepos] = useState<GitHubRepoSummary[]>([]);
+  const [ghRepoFilter, setGhRepoFilter] = useState('');
+  const [isListingGhAccount, setIsListingGhAccount] = useState(false);
+  const [cloningGhRepoName, setCloningGhRepoName] = useState<string | null>(null);
+  const [isCloningAllGh, setIsCloningAllGh] = useState(false);
+  const [ghAccountError, setGhAccountError] = useState<string | null>(null);
+  const [ghAccountNotice, setGhAccountNotice] = useState<string | null>(null);
 
   const folderInputRef = useRef<HTMLInputElement | null>(null);
   const popupRef = useRef<Window | null>(null);
@@ -802,6 +821,195 @@ export function CodeStudioPanel({
     }
   };
 
+  const handleListGitHubAccount = async (overrideAccount?: string) => {
+    const rawAccount = (overrideAccount ?? ghAccountQuery).trim();
+    if (!rawAccount) {
+      setGhAccountError(
+        'Indiquez un nom de compte ou une URL GitHub (ex. babacarmbow ou https://github.com/vercel).'
+      );
+      return;
+    }
+    if (overrideAccount) {
+      setGhAccountQuery(overrideAccount);
+    }
+    setGhAccountError(null);
+    setGhAccountNotice(null);
+    setIsListingGhAccount(true);
+    try {
+      const res = await fetch(
+        `/api/studio/github/repos?account=${encodeURIComponent(rawAccount)}&includeForks=true`,
+        {
+          headers: getAuthHeaders(),
+          credentials: 'include',
+          cache: 'no-store',
+        }
+      );
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        account?: string;
+        includesPrivate?: boolean;
+        repositories?: GitHubRepoSummary[];
+        error?: string;
+      };
+      if (!res.ok || !Array.isArray(data.repositories)) {
+        throw new Error(
+          data.error || 'Impossible de lister les projets de ce compte GitHub.'
+        );
+      }
+      setGhAccountResolved(data.account || rawAccount);
+      setGhIncludesPrivate(Boolean(data.includesPrivate));
+      setGhRepos(data.repositories);
+      setGhRepoFilter('');
+      setGhAccountNotice(
+        data.repositories.length > 0
+          ? `${data.repositories.length} projet${
+              data.repositories.length > 1 ? 's' : ''
+            } trouvé${data.repositories.length > 1 ? 's' : ''} sur « ${
+              data.account || rawAccount
+            } »${data.includesPrivate ? ' (dépôts privés inclus)' : ''}.`
+          : `Aucun dépôt accessible trouvé sur « ${data.account || rawAccount} ».`
+      );
+    } catch (err) {
+      setGhRepos([]);
+      setGhAccountError(
+        err instanceof Error
+          ? err.message
+          : 'Impossible de charger les projets de ce compte GitHub.'
+      );
+    } finally {
+      setIsListingGhAccount(false);
+    }
+  };
+
+  const handleCloneSingleGitHubRepo = async (repo: GitHubRepoSummary) => {
+    const account = ghAccountResolved || ghAccountQuery.trim();
+    if (!account) return;
+    setGhAccountError(null);
+    setGhAccountNotice(null);
+    setCloningGhRepoName(repo.name);
+    try {
+      const res = await fetch('/api/studio/github/clone-account', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        credentials: 'include',
+        body: JSON.stringify({
+          account,
+          repoNames: [repo.name],
+        }),
+      });
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        clonedProjects?: CodeProject[];
+        failedRepos?: Array<{ name: string; error: string }>;
+        error?: string;
+      };
+      if (!res.ok || !Array.isArray(data.clonedProjects)) {
+        throw new Error(data.error || `Impossible de cloner ${repo.name}.`);
+      }
+      if (data.clonedProjects.length === 0) {
+        throw new Error(
+          data.failedRepos?.[0]?.error || `Impossible de cloner ${repo.name}.`
+        );
+      }
+      const cloned = data.clonedProjects[0];
+      onProjectSaved(cloned);
+      onSelectProject(cloned.id);
+      setStage('code');
+      setStudioNotice(
+        `Dépôt « ${cloned.name} » cloné (${cloned.totalFiles} fichiers). Archive ZIP et déploiement GitHub prêts.`
+      );
+    } catch (err) {
+      setGhAccountError(
+        err instanceof Error ? err.message : 'Erreur lors du clonage du dépôt.'
+      );
+    } finally {
+      setCloningGhRepoName(null);
+    }
+  };
+
+  const handleCloneAllGitHubRepos = async () => {
+    const account = ghAccountResolved || ghAccountQuery.trim();
+    if (!account) return;
+    setGhAccountError(null);
+    setGhAccountNotice(null);
+    setIsCloningAllGh(true);
+    try {
+      const res = await fetch('/api/studio/github/clone-account', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        credentials: 'include',
+        body: JSON.stringify({
+          account,
+          cloneAll: true,
+          includeForks: true,
+          offset: 0,
+          limit: 25,
+        }),
+      });
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        clonedProjects?: CodeProject[];
+        failedRepos?: Array<{ name: string; error: string }>;
+        hasMore?: boolean;
+        totalListed?: number;
+        error?: string;
+      };
+      if (!res.ok || !Array.isArray(data.clonedProjects)) {
+        throw new Error(
+          data.error || 'Impossible de cloner tous les projets de ce compte.'
+        );
+      }
+      for (const proj of data.clonedProjects) {
+        onProjectSaved(proj);
+      }
+      if (data.clonedProjects.length > 0) {
+        onSelectProject(data.clonedProjects[0].id);
+        setStage('code');
+        const failInfo =
+          data.failedRepos && data.failedRepos.length > 0
+            ? ` (${data.failedRepos.length} ignoré(s)/échec(s))`
+            : '';
+        const moreInfo = data.hasMore
+          ? ` — premier lot de ${data.clonedProjects.length} sur ${data.totalListed ?? ''} dépôts`
+          : '';
+        setStudioNotice(
+          `${data.clonedProjects.length} projet(s) du compte « ${account} » cloné(s) avec succès${failInfo}${moreInfo}.`
+        );
+      } else {
+        throw new Error(
+          data.failedRepos?.[0]?.error ||
+            'Aucun dépôt n’a pu être cloné sur ce compte.'
+        );
+      }
+    } catch (err) {
+      setGhAccountError(
+        err instanceof Error ? err.message : 'Échec du clonage complet.'
+      );
+    } finally {
+      setIsCloningAllGh(false);
+    }
+  };
+
+  const filteredGhRepos = useMemo(() => {
+    const q = ghRepoFilter.trim().toLowerCase();
+    if (!q) return ghRepos;
+    return ghRepos.filter(
+      (r) =>
+        r.name.toLowerCase().includes(q) ||
+        (r.description || '').toLowerCase().includes(q) ||
+        (r.language || '').toLowerCase().includes(q)
+    );
+  }, [ghRepos, ghRepoFilter]);
+
   const activeScreens =
     draftPrototypes.length > 0
       ? draftPrototypes
@@ -1011,8 +1219,8 @@ export function CodeStudioPanel({
         )}
       </section>
 
-      {/* Clone Project / Folder by Path or Local Picker */}
-      <section className="rounded-2xl bg-white dark:bg-[#151B1F] border border-[#E4E2DA] dark:border-[#262F35] p-4 sm:p-5 shadow-[0_6px_22px_rgba(24,24,27,0.04)] space-y-3">
+      {/* Clone Project / Folder by Path, GitHub Account, or Local Picker */}
+      <section className="rounded-2xl bg-white dark:bg-[#151B1F] border border-[#E4E2DA] dark:border-[#262F35] p-4 sm:p-5 shadow-[0_6px_22px_rgba(24,24,27,0.04)] space-y-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <span className="w-8 h-8 rounded-xl bg-[#0F766E]/10 dark:bg-[#2DD4BF]/15 text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center shrink-0">
@@ -1020,10 +1228,10 @@ export function CodeStudioPanel({
             </span>
             <div>
               <h2 className="text-xs sm:text-sm font-bold text-[#18181B] dark:text-[#F5F4EF]">
-                Cloner un dossier de projet ou des fichiers depuis un chemin
+                Cloner un projet, un dossier ou explorer un compte GitHub
               </h2>
               <p className="text-[11px] text-[#6B6B73] dark:text-[#9CA3AF]">
-                Donnez un lien/chemin GitHub, un dossier d’espace de travail, un ID Studio/Partage ou choisissez un dossier sur votre ordinateur
+                Clonage direct par chemin/URL, liste complète d’un compte GitHub (avec clonage unitaire ou complet), ou dossier local
               </p>
             </div>
           </div>
@@ -1047,50 +1255,252 @@ export function CodeStudioPanel({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-          <input
-            type="text"
-            value={clonePath}
-            onChange={(e) => setClonePath(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !isCloning) {
-                e.preventDefault();
-                void handleCloneFromPath();
-              }
-            }}
-            placeholder="Ex. https://github.com/owner/repo, owner/repo/tree/main/src, src/components, proj-..., shr-..."
-            aria-label="Chemin ou URL du projet à cloner"
-            className="sm:col-span-7 min-h-[42px] rounded-xl bg-[#FAF9F6] dark:bg-[#101518] border border-[#DCDAD1] dark:border-[#2C353C] px-3.5 py-2 text-xs sm:text-sm font-mono text-[#18181B] dark:text-[#F5F4EF] placeholder:text-[#9CA3AF] focus:outline-none focus:border-[#0F766E]"
-          />
-          <input
-            type="text"
-            value={cloneName}
-            onChange={(e) => setCloneName(e.target.value)}
-            placeholder="Nom du clone (optionnel)"
-            aria-label="Nom personnalisé du projet cloné"
-            className="sm:col-span-3 min-h-[42px] rounded-xl bg-[#FAF9F6] dark:bg-[#101518] border border-[#DCDAD1] dark:border-[#2C353C] px-3 py-2 text-xs sm:text-sm text-[#18181B] dark:text-[#F5F4EF] placeholder:text-[#9CA3AF] focus:outline-none focus:border-[#0F766E]"
-          />
+        {/* Mode switch: Path vs GitHub Account */}
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#F3F2EC] dark:bg-[#101518] border border-[#E4E2DA] dark:border-[#262F35]">
           <button
             type="button"
-            onClick={() => void handleCloneFromPath()}
-            disabled={isCloning || !clonePath.trim()}
-            className="sm:col-span-2 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-55 cursor-pointer"
+            onClick={() => setCloneTab('path')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              cloneTab === 'path'
+                ? 'bg-white dark:bg-[#1B2329] text-[#0F766E] dark:text-[#2DD4BF] shadow-xs'
+                : 'text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-[#F5F4EF]'
+            }`}
           >
-            {isCloning ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <FolderInput className="w-3.5 h-3.5" />
-            )}
-            {isCloning ? 'Clonage...' : 'Cloner'}
+            Par chemin / URL
+          </button>
+          <button
+            type="button"
+            onClick={() => setCloneTab('account')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+              cloneTab === 'account'
+                ? 'bg-white dark:bg-[#1B2329] text-[#0F766E] dark:text-[#2DD4BF] shadow-xs'
+                : 'text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-[#F5F4EF]'
+            }`}
+          >
+            <FolderGit2 className="w-3.5 h-3.5" />
+            Par compte GitHub (lister &amp; tout cloner)
           </button>
         </div>
 
-        {cloneError && (
-          <div
-            role="alert"
-            className="rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300"
-          >
-            {cloneError}
+        {cloneTab === 'path' ? (
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+              <input
+                type="text"
+                value={clonePath}
+                onChange={(e) => setClonePath(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !isCloning) {
+                    e.preventDefault();
+                    void handleCloneFromPath();
+                  }
+                }}
+                placeholder="Ex. https://github.com/owner/repo, owner/repo/tree/main/src, src/components, proj-..., shr-..."
+                aria-label="Chemin ou URL du projet à cloner"
+                className="sm:col-span-7 min-h-[42px] rounded-xl bg-[#FAF9F6] dark:bg-[#101518] border border-[#DCDAD1] dark:border-[#2C353C] px-3.5 py-2 text-xs sm:text-sm font-mono text-[#18181B] dark:text-[#F5F4EF] placeholder:text-[#9CA3AF] focus:outline-none focus:border-[#0F766E]"
+              />
+              <input
+                type="text"
+                value={cloneName}
+                onChange={(e) => setCloneName(e.target.value)}
+                placeholder="Nom du clone (optionnel)"
+                aria-label="Nom personnalisé du projet cloné"
+                className="sm:col-span-3 min-h-[42px] rounded-xl bg-[#FAF9F6] dark:bg-[#101518] border border-[#DCDAD1] dark:border-[#2C353C] px-3 py-2 text-xs sm:text-sm text-[#18181B] dark:text-[#F5F4EF] placeholder:text-[#9CA3AF] focus:outline-none focus:border-[#0F766E]"
+              />
+              <button
+                type="button"
+                onClick={() => void handleCloneFromPath()}
+                disabled={isCloning || !clonePath.trim()}
+                className="sm:col-span-2 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-55 cursor-pointer"
+              >
+                {isCloning ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <FolderInput className="w-3.5 h-3.5" />
+                )}
+                {isCloning ? 'Clonage...' : 'Cloner'}
+              </button>
+            </div>
+
+            {cloneError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300"
+              >
+                {cloneError}
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <input
+                type="text"
+                value={ghAccountQuery}
+                onChange={(e) => setGhAccountQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !isListingGhAccount) {
+                    e.preventDefault();
+                    void handleListGitHubAccount();
+                  }
+                }}
+                placeholder="Nom de compte ou URL GitHub (ex. babacarmbow, https://github.com/vercel)"
+                aria-label="Nom de compte ou URL GitHub"
+                className="flex-1 min-h-[42px] rounded-xl bg-[#FAF9F6] dark:bg-[#101518] border border-[#DCDAD1] dark:border-[#2C353C] px-3.5 py-2 text-xs sm:text-sm font-mono text-[#18181B] dark:text-[#F5F4EF] placeholder:text-[#9CA3AF] focus:outline-none focus:border-[#0F766E]"
+              />
+              <button
+                type="button"
+                onClick={() => void handleListGitHubAccount()}
+                disabled={isListingGhAccount || !ghAccountQuery.trim()}
+                className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-55 shrink-0 cursor-pointer"
+              >
+                {isListingGhAccount ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Search className="w-3.5 h-3.5" />
+                )}
+                {isListingGhAccount ? 'Chargement...' : 'Lister les projets'}
+              </button>
+              {githubStatus?.connected && githubStatus.user?.login && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleListGitHubAccount(githubStatus.user!.login)
+                  }
+                  disabled={isListingGhAccount}
+                  className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-[#DCDAD1] dark:border-[#2C353C] bg-[#FAF9F6] dark:bg-[#101518] text-[#18181B] dark:text-[#F5F4EF] hover:border-[#0F766E] disabled:opacity-55 shrink-0 cursor-pointer"
+                >
+                  Mon compte (@{githubStatus.user.login})
+                </button>
+              )}
+            </div>
+
+            {ghAccountError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300"
+              >
+                {ghAccountError}
+              </div>
+            )}
+
+            {ghAccountNotice && (
+              <div className="rounded-xl bg-[#0F766E]/10 dark:bg-[#2DD4BF]/10 border border-[#0F766E]/25 px-3.5 py-2 text-xs text-[#0F766E] dark:text-[#5EEAD4]">
+                {ghAccountNotice}
+              </div>
+            )}
+
+            {ghRepos.length > 0 && (
+              <div className="space-y-2.5 pt-1">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-1 min-w-0">
+                    <input
+                      type="text"
+                      value={ghRepoFilter}
+                      onChange={(e) => setGhRepoFilter(e.target.value)}
+                      placeholder="Filtrer les dépôts listés..."
+                      aria-label="Filtrer les dépôts GitHub"
+                      className="w-full sm:max-w-xs min-h-[36px] rounded-lg bg-[#FAF9F6] dark:bg-[#101518] border border-[#DCDAD1] dark:border-[#2C353C] px-3 py-1.5 text-xs text-[#18181B] dark:text-[#F5F4EF] placeholder:text-[#9CA3AF] focus:outline-none focus:border-[#0F766E]"
+                    />
+                    <span className="text-[11px] text-[#6B6B73] dark:text-[#9CA3AF] shrink-0">
+                      {filteredGhRepos.length} / {ghRepos.length} dépôt
+                      {ghRepos.length > 1 ? 's' : ''}
+                      {ghIncludesPrivate ? ' · Privés inclus' : ''}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleCloneAllGitHubRepos()}
+                    disabled={isCloningAllGh || Boolean(cloningGhRepoName)}
+                    className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-1.5 text-xs font-semibold rounded-xl bg-[#18181B] dark:bg-[#F5F4EF] text-white dark:text-[#18181B] hover:opacity-90 disabled:opacity-55 shrink-0 cursor-pointer"
+                  >
+                    {isCloningAllGh ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Download className="w-3.5 h-3.5" />
+                    )}
+                    {isCloningAllGh
+                      ? 'Clonage de tous les projets...'
+                      : `Tout cloner (${Math.min(ghRepos.length, 25)})`}
+                  </button>
+                </div>
+
+                <div className="max-h-72 overflow-y-auto divide-y divide-[#ECEBE4] dark:divide-[#232C32] rounded-xl border border-[#E4E2DA] dark:border-[#262F35] bg-[#FAF9F6] dark:bg-[#101518]">
+                  {filteredGhRepos.map((repo) => {
+                    const busyThis = cloningGhRepoName === repo.name;
+                    return (
+                      <div
+                        key={repo.fullName}
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-2.5"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-semibold font-mono text-[#18181B] dark:text-[#F5F4EF] truncate">
+                              {repo.name}
+                            </span>
+                            <span
+                              className={`inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-md ${
+                                repo.isPrivate
+                                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                  : 'bg-[#0F766E]/10 dark:bg-[#2DD4BF]/15 text-[#0F766E] dark:text-[#5EEAD4]'
+                              }`}
+                            >
+                              {repo.isPrivate ? (
+                                <Lock className="w-2.5 h-2.5" />
+                              ) : (
+                                <Globe className="w-2.5 h-2.5" />
+                              )}
+                              {repo.isPrivate ? 'Privé' : 'Public'}
+                            </span>
+                            {repo.language && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-black/5 dark:bg-white/10 text-[#52525B] dark:text-[#D4D4D8]">
+                                {repo.language}
+                              </span>
+                            )}
+                            {repo.isFork && (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] text-[#71717A] dark:text-[#9CA3AF]">
+                                <GitFork className="w-2.5 h-2.5" />
+                                Fork
+                              </span>
+                            )}
+                            {repo.stars > 0 && (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] text-[#71717A] dark:text-[#9CA3AF]">
+                                <Star className="w-2.5 h-2.5" />
+                                {repo.stars}
+                              </span>
+                            )}
+                          </div>
+                          {repo.description && (
+                            <p className="text-[11px] text-[#6B6B73] dark:text-[#9CA3AF] line-clamp-1">
+                              {repo.description}
+                            </p>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleCloneSingleGitHubRepo(repo)}
+                          disabled={
+                            busyThis ||
+                            isCloningAllGh ||
+                            Boolean(cloningGhRepoName)
+                          }
+                          className="min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-[#0F766E] text-[#0F766E] dark:text-[#2DD4BF] dark:border-[#2DD4BF] hover:bg-[#0F766E]/10 disabled:opacity-55 shrink-0 cursor-pointer"
+                        >
+                          {busyThis ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <FolderInput className="w-3 h-3" />
+                          )}
+                          {busyThis ? 'Clonage...' : 'Cloner'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </section>

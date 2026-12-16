@@ -91,8 +91,10 @@ import {
   updateCodeProjectFile,
 } from './server/codeStudio.ts';
 import {
+  cloneGitHubAccountProjects,
   cloneProjectFromPath,
   cloneProjectFromUploadedFolder,
+  listGitHubAccountRepositories,
 } from './server/projectCloner.ts';
 import { generatePrototypeScreens } from './server/prototypeEngine.ts';
 import {
@@ -810,6 +812,67 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'list_github_account_repos',
+    description:
+      'Liste tous les dépôts/projets d’un compte ou d’une organisation GitHub à partir de son nom d’utilisateur, @identifiant ou URL de profil (inclut aussi les dépôts privés si le compte correspond à celui connecté par Babacar en OAuth). À utiliser dès qu’on présente un compte GitHub à Sora et qu’on lui demande d’afficher ou lister ses projets.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        account: {
+          type: Type.STRING,
+          description:
+            'Nom de compte, @identifiant, organisation ou URL de profil GitHub (ex. babacarmbow, https://github.com/babacarmbow, https://github.com/orgs/vercel).',
+        },
+        includeForks: {
+          type: Type.BOOLEAN,
+          description: 'Inclure les dépôts forkés dans la liste (true par défaut).',
+        },
+      },
+      required: ['account'],
+    },
+  },
+  {
+    name: 'clone_github_account_projects',
+    description:
+      'Clone dans Studio Code un projet précis, plusieurs projets sélectionnés, ou TOUS les projets d’un compte ou d’une organisation GitHub (max 25 par lot avec pagination offset/nextOffset). Chaque projet cloné devient immédiatement inspectable, éditable, téléchargeable en ZIP et déployable sur GitHub.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        account: {
+          type: Type.STRING,
+          description:
+            'Nom de compte, organisation ou URL de profil GitHub (ex. babacarmbow ou https://github.com/babacarmbow).',
+        },
+        repoNames: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description:
+            'Liste optionnelle des noms exacts de dépôts à cloner depuis ce compte (laisser vide si cloneAll vaut true).',
+        },
+        cloneAll: {
+          type: Type.BOOLEAN,
+          description:
+            'Mettre à true pour cloner tous les projets du compte GitHub (ou le lot courant jusqu’à 25 dépôts).',
+        },
+        includeForks: {
+          type: Type.BOOLEAN,
+          description: 'Inclure les forks lorsque cloneAll vaut true (true par défaut).',
+        },
+        offset: {
+          type: Type.NUMBER,
+          description:
+            'Index de départ (0 par défaut) si un compte possède plus de 25 dépôts.',
+        },
+        limit: {
+          type: Type.NUMBER,
+          description:
+            'Nombre maximal de dépôts à cloner dans cet appel (défaut 20, max 25).',
+        },
+      },
+      required: ['account'],
+    },
+  },
+  {
     name: 'generate_image_asset',
     description:
       'Génère une image haute qualité téléchargeable (PNG) à partir d’une description donnée par Babacar, enrichie par la direction artistique de designeuse hors pair de Sora, puis la partage avec lien public et bouton de téléchargement.',
@@ -1045,6 +1108,7 @@ async function executeSoraTool(
     latestUserMessage?: string;
     recentSearchSources?: GroundingSource[];
     githubToken?: string;
+    githubLogin?: string;
     onMemoryMutation: (ev: MemoryMutationEvent) => void;
     onOsintFinding: (finding: OsintFinding) => void;
     onSourcesFound?: (sources: GroundingSource[]) => void;
@@ -1900,6 +1964,131 @@ Règles :
           err instanceof Error
             ? err.message
             : 'Impossible de cloner ce chemin ou dossier.',
+      };
+    }
+  }
+
+  if (name === 'list_github_account_repos') {
+    const account = typeof args.account === 'string' ? args.account.trim() : '';
+    if (!account) {
+      return { error: 'Indique le nom du compte ou l’URL GitHub à lister.' };
+    }
+    try {
+      const includeForks = args.includeForks !== false;
+      const res = await listGitHubAccountRepositories({
+        account,
+        githubToken: context.githubToken,
+        authenticatedLogin: context.githubLogin,
+        includeForks,
+      });
+      return {
+        found: true,
+        account: res.account,
+        source: res.source,
+        includesPrivate: res.includesPrivate,
+        totalReturned: res.totalReturned,
+        repositories: res.repositories.map((r) => ({
+          name: r.name,
+          fullName: r.fullName,
+          description: r.description,
+          language: r.language,
+          isPrivate: r.isPrivate,
+          isFork: r.isFork,
+          stars: r.stars,
+          defaultBranch: r.defaultBranch,
+          htmlUrl: r.htmlUrl,
+        })),
+        instruction:
+          res.totalReturned === 0
+            ? `Aucun dépôt accessible trouvé sur le compte « ${res.account} ». Indique-le honnêtement à Babacar (et précise s'il s'agit de ses dépôts privés qu'il peut connecter son compte GitHub dans Studio Code > 3. GitHub).`
+            : `Présente clairement à Babacar la liste numérotée des ${res.totalReturned} projets trouvés sur « ${res.account} » (nom, langage, visibilité, description courte), et rappelle-lui qu’il peut te demander de cloner n’importe quel projet précis ou tous les projets en une fois.`,
+      };
+    } catch (err) {
+      return {
+        found: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de lister les dépôts de ce compte GitHub.',
+      };
+    }
+  }
+
+  if (name === 'clone_github_account_projects') {
+    const account = typeof args.account === 'string' ? args.account.trim() : '';
+    if (!account) {
+      return { error: 'Indique le nom du compte ou l’URL GitHub à cloner.' };
+    }
+    const repoNames = Array.isArray(args.repoNames)
+      ? args.repoNames
+          .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+          .map((s) => s.trim())
+      : undefined;
+    const cloneAll =
+      typeof args.cloneAll === 'boolean'
+        ? args.cloneAll
+        : !repoNames || repoNames.length === 0;
+    const includeForks = args.includeForks !== false;
+    const offset =
+      typeof args.offset === 'number' && Number.isFinite(args.offset)
+        ? Math.max(0, Math.floor(args.offset))
+        : 0;
+    const limit =
+      typeof args.limit === 'number' && Number.isFinite(args.limit)
+        ? Math.max(1, Math.min(Math.floor(args.limit), 25))
+        : 20;
+
+    try {
+      const result = await cloneGitHubAccountProjects({
+        account,
+        repoNames,
+        cloneAll,
+        includeForks,
+        offset,
+        limit,
+        githubToken: context.githubToken,
+        authenticatedLogin: context.githubLogin,
+      });
+
+      for (const proj of result.clonedProjects) {
+        context.onCodeProjectCreated?.(proj);
+      }
+
+      return {
+        cloned: result.clonedProjects.length > 0,
+        account: result.account,
+        totalListed: result.totalListed,
+        clonedCount: result.clonedProjects.length,
+        clonedProjects: result.clonedProjects.map((p) => ({
+          id: p.id,
+          name: p.name,
+          slug: p.slug,
+          primaryLanguage: p.primaryLanguage,
+          totalFiles: p.totalFiles,
+        })),
+        failedRepos: result.failedRepos,
+        hasMore: result.hasMore,
+        nextOffset: result.nextOffset,
+        instruction:
+          result.clonedProjects.length > 0
+            ? `Confirme à Babacar que ${result.clonedProjects.length} projet(s) du compte « ${result.account} » ont été clonés avec succès (cite leurs noms et nombres de fichiers), signale que chaque projet avec son archive ZIP téléchargeable s’affiche déjà dans la discussion et dans Studio Code${
+                result.failedRepos.length > 0
+                  ? `, précise honnêtement les ${result.failedRepos.length} échec(s)`
+                  : ''
+              }${
+                result.hasMore
+                  ? `, et mentionne qu’il reste d’autres dépôts sur le compte (à cloner avec offset=${result.nextOffset})`
+                  : ''
+              }.`
+            : `Aucun dépôt n’a pu être cloné sur « ${result.account} ». Explique clairement les erreurs rencontrées.`,
+      };
+    } catch (err) {
+      return {
+        cloned: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de cloner les projets de ce compte GitHub.',
       };
     }
   }
@@ -3320,6 +3509,97 @@ async function startServer() {
     }
   });
 
+  app.get('/api/studio/github/repos', requireSoraAuth, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const account =
+      typeof req.query.account === 'string' ? req.query.account.trim() : '';
+    if (!account) {
+      res.status(400).json({
+        error: 'Indiquez un nom de compte ou une URL de profil GitHub.',
+      });
+      return;
+    }
+    const includeForks = req.query.includeForks !== 'false';
+    const ghSession = getGitHubSession(req.cookies?.[SESSION_COOKIE_NAME]);
+    try {
+      const result = await listGitHubAccountRepositories({
+        account,
+        githubToken: ghSession?.accessToken,
+        authenticatedLogin: ghSession?.user.login,
+        includeForks,
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de lister les dépôts de ce compte GitHub.',
+      });
+    }
+  });
+
+  app.post('/api/studio/github/clone-account', requireSoraAuth, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body as {
+      account?: unknown;
+      repoNames?: unknown;
+      cloneAll?: unknown;
+      includeForks?: unknown;
+      offset?: unknown;
+      limit?: unknown;
+    };
+    const account =
+      typeof body?.account === 'string' ? body.account.trim() : '';
+    if (!account) {
+      res.status(400).json({
+        error: 'Indiquez un nom de compte ou une URL GitHub à cloner.',
+      });
+      return;
+    }
+
+    const repoNames = Array.isArray(body?.repoNames)
+      ? body.repoNames
+          .filter((r): r is string => typeof r === 'string' && r.trim().length > 0)
+          .map((s) => s.trim())
+      : undefined;
+    const cloneAll =
+      typeof body?.cloneAll === 'boolean'
+        ? body.cloneAll
+        : !repoNames || repoNames.length === 0;
+    const includeForks = body?.includeForks !== false;
+    const offset =
+      typeof body?.offset === 'number' && Number.isFinite(body.offset)
+        ? Math.max(0, Math.floor(body.offset))
+        : 0;
+    const limit =
+      typeof body?.limit === 'number' && Number.isFinite(body.limit)
+        ? Math.max(1, Math.min(Math.floor(body.limit), 25))
+        : 20;
+
+    const ghSession = getGitHubSession(req.cookies?.[SESSION_COOKIE_NAME]);
+    try {
+      const result = await cloneGitHubAccountProjects({
+        account,
+        repoNames,
+        cloneAll,
+        includeForks,
+        offset,
+        limit,
+        githubToken: ghSession?.accessToken,
+        authenticatedLogin: ghSession?.user.login,
+      });
+      res.status(201).json(result);
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de cloner les projets de ce compte GitHub.',
+      });
+    }
+  });
+
   app.post('/api/studio/projects/:id/iterate', requireSoraAuth, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const body = req.body as { instruction?: unknown };
@@ -4050,6 +4330,7 @@ async function startServer() {
             latestUserMessage,
             recentSearchSources: allSources,
             githubToken: chatGhSession?.accessToken,
+            githubLogin: chatGhSession?.user.login,
             onMemoryMutation: (ev) => sendEvent({ type: 'memory', event: ev }),
             onOsintFinding: (finding) => sendEvent({ type: 'osint', finding }),
             onSourcesFound: (foundSources) => {
@@ -4510,7 +4791,8 @@ async function startServer() {
       .find((part) => part.startsWith(`${SESSION_COOKIE_NAME}=`))
       ?.slice(SESSION_COOKIE_NAME.length + 1);
     const decodedWsGithubSid = wsGithubSid ? decodeURIComponent(wsGithubSid) : undefined;
-    const getWsGithubToken = () => getGitHubSession(decodedWsGithubSid)?.accessToken;
+    const getWsGithubSession = () => getGitHubSession(decodedWsGithubSid);
+    const getWsGithubToken = () => getWsGithubSession()?.accessToken;
     let liveSession: Awaited<ReturnType<typeof liveAi.live.connect>> | null = null;
     let transportMode: 'idle' | 'live' | 'relay' = 'idle';
     let currentMemoryEnabled = false;
@@ -5058,6 +5340,7 @@ async function startServer() {
               latestUserMessage: userText,
               recentSearchSources: liveSearchSources,
               githubToken: getWsGithubToken(),
+              githubLogin: getWsGithubSession()?.user.login,
               onMemoryMutation: (ev) =>
                 safeSend({ type: 'memoryAction', event: ev }),
               onOsintFinding: (finding) =>
@@ -5698,6 +5981,7 @@ async function startServer() {
                       latestUserMessage: currentUserTurnText.trim(),
                       recentSearchSources: liveSearchSources,
                       githubToken: getWsGithubToken(),
+                      githubLogin: getWsGithubSession()?.user.login,
                       onMemoryMutation: (ev) =>
                         safeSend({ type: 'memoryAction', event: ev }),
                       onOsintFinding: (finding) =>

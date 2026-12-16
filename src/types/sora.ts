@@ -228,6 +228,19 @@ export interface GitHubAccountStatus {
   } | null;
 }
 
+export interface GitHubRepoSummary {
+  name: string;
+  fullName: string;
+  description: string | null;
+  language: string | null;
+  isPrivate: boolean;
+  isFork: boolean;
+  stars: number;
+  defaultBranch: string;
+  updatedAt: string | null;
+  htmlUrl: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'sora';
@@ -243,6 +256,7 @@ export interface ChatMessage {
   sharedResources?: SharedResource[];
   panelBriefing?: PanelBriefing;
   codeProject?: CodeProject;
+  codeProjects?: CodeProject[];
   prototypeScreens?: PrototypeScreen[];
   isStreaming?: boolean;
   isTranscript?: boolean;

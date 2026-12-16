@@ -281,7 +281,7 @@ export default function App() {
   const pendingLiveSocialResultsRef = useRef<SocialMediaResult[]>([]);
   const pendingLiveSharesRef = useRef<SharedResource[]>([]);
   const pendingLivePanelRef = useRef<PanelBriefing | null>(null);
-  const pendingLiveCodeProjectRef = useRef<CodeProject | null>(null);
+  const pendingLiveCodeProjectsRef = useRef<CodeProject[]>([]);
   const pendingLivePrototypesRef = useRef<PrototypeScreen[] | null>(null);
   const modeRef = useRef(mode);
   const selectedVoiceRef = useRef(selectedVoice);
@@ -500,9 +500,11 @@ export default function App() {
           pendingLiveSharesRef.current = [];
           const pendingPanel = pendingLivePanelRef.current ?? undefined;
           pendingLivePanelRef.current = null;
-          const pendingCodeProject =
-            pendingLiveCodeProjectRef.current ?? undefined;
-          pendingLiveCodeProjectRef.current = null;
+          const pendingCodeProjects =
+            pendingLiveCodeProjectsRef.current.length > 0
+              ? [...pendingLiveCodeProjectsRef.current]
+              : undefined;
+          pendingLiveCodeProjectsRef.current = [];
           const pendingPrototypes =
             pendingLivePrototypesRef.current ?? undefined;
           pendingLivePrototypesRef.current = null;
@@ -519,7 +521,8 @@ export default function App() {
               socialResults: pendingSocial,
               sharedResources: pendingShares,
               panelBriefing: pendingPanel,
-              codeProject: pendingCodeProject,
+              codeProject: pendingCodeProjects?.[0],
+              codeProjects: pendingCodeProjects,
               prototypeScreens: pendingPrototypes,
             },
           ];
@@ -674,9 +677,18 @@ export default function App() {
     });
     setSelectedProjectId((prev) => prev ?? project.id);
     setMessages((prev) =>
-      prev.map((m) =>
-        m.codeProject?.id === project.id ? { ...m, codeProject: project } : m
-      )
+      prev.map((m) => {
+        const hasSingle = m.codeProject?.id === project.id;
+        const hasInList = m.codeProjects?.some((p) => p.id === project.id);
+        if (!hasSingle && !hasInList) return m;
+        return {
+          ...m,
+          codeProject: hasSingle ? project : m.codeProject,
+          codeProjects: hasInList
+            ? m.codeProjects?.map((p) => (p.id === project.id ? project : p))
+            : m.codeProjects,
+        };
+      })
     );
   }, []);
 
@@ -737,13 +749,36 @@ export default function App() {
       const currentId = liveSoraMsgIdRef.current;
       if (currentId) {
         setMessages((prev) =>
-          prev.map((m) =>
-            m.id === currentId ? { ...m, codeProject: project } : m
-          )
+          prev.map((m) => {
+            if (m.id !== currentId) return m;
+            const existing =
+              m.codeProjects && m.codeProjects.length > 0
+                ? [...m.codeProjects]
+                : m.codeProject
+                ? [m.codeProject]
+                : [];
+            const idx = existing.findIndex((p) => p.id === project.id);
+            if (idx >= 0) {
+              existing[idx] = project;
+            } else {
+              existing.push(project);
+            }
+            return {
+              ...m,
+              codeProject: existing[0],
+              codeProjects: existing,
+            };
+          })
         );
         return;
       }
-      pendingLiveCodeProjectRef.current = project;
+      const pending = pendingLiveCodeProjectsRef.current;
+      const idx = pending.findIndex((p) => p.id === project.id);
+      if (idx >= 0) {
+        pending[idx] = project;
+      } else {
+        pending.push(project);
+      }
     },
     [upsertCodeProject]
   );
@@ -1034,7 +1069,7 @@ export default function App() {
     let turnSocialResults: SocialMediaResult[] = [];
     let turnSearchQueries: string[] = [];
     let turnPanel: PanelBriefing | undefined;
-    let turnCodeProject: CodeProject | undefined;
+    const turnCodeProjects: CodeProject[] = [];
     let turnPrototypes: PrototypeScreen[] | undefined;
 
     try {
@@ -1179,12 +1214,24 @@ export default function App() {
               )
             );
           } else if (evt.type === 'codeProject' && evt.project) {
-            turnCodeProject = evt.project;
+            const existingIdx = turnCodeProjects.findIndex(
+              (p) => p.id === evt.project!.id
+            );
+            if (existingIdx >= 0) {
+              turnCodeProjects[existingIdx] = evt.project;
+            } else {
+              turnCodeProjects.push(evt.project);
+            }
+            const nextProjectsSnapshot = [...turnCodeProjects];
             upsertCodeProject(evt.project);
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === soraPlaceholderId
-                  ? { ...m, codeProject: turnCodeProject }
+                  ? {
+                      ...m,
+                      codeProject: nextProjectsSnapshot[0],
+                      codeProjects: nextProjectsSnapshot,
+                    }
                   : m
               )
             );
@@ -1219,7 +1266,10 @@ export default function App() {
                 sharedResources:
                   turnSharedResources.length > 0 ? turnSharedResources : undefined,
                 panelBriefing: turnPanel,
-                codeProject: turnCodeProject,
+                codeProject:
+                  turnCodeProjects.length > 0 ? turnCodeProjects[0] : undefined,
+                codeProjects:
+                  turnCodeProjects.length > 0 ? [...turnCodeProjects] : undefined,
                 prototypeScreens: turnPrototypes,
                 isStreaming: false,
               }
@@ -2176,20 +2226,27 @@ export default function App() {
                               {/* Readable Visual Prototype Captures */}
                               {msg.prototypeScreens &&
                                 msg.prototypeScreens.length > 0 &&
-                                !msg.codeProject && (
+                                !msg.codeProject &&
+                                !(msg.codeProjects && msg.codeProjects.length > 0) && (
                                   <PrototypeGalleryCard
                                     screens={msg.prototypeScreens}
                                     onOpenStudio={() => selectView('studio')}
                                   />
                                 )}
 
-                              {/* Full Polyglot Code Project + ZIP + GitHub Deploy Card */}
-                              {msg.codeProject && (
+                              {/* Full Polyglot Code Projects + ZIP + GitHub Deploy Cards */}
+                              {(msg.codeProjects && msg.codeProjects.length > 0
+                                ? msg.codeProjects
+                                : msg.codeProject
+                                ? [msg.codeProject]
+                                : []
+                              ).map((proj) => (
                                 <CodeProjectCard
-                                  project={msg.codeProject}
+                                  key={proj.id}
+                                  project={proj}
                                   onOpenInStudio={openProjectInStudio}
                                 />
-                              )}
+                              ))}
 
                               {/* Generated Presentations, Visuals & Shared Links inside message */}
                               {msg.sharedResources &&

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import JSZip from 'jszip';
-import type { CodeProject } from '../src/types/sora.ts';
+import type { CodeProject, GitHubRepoSummary } from '../src/types/sora.ts';
 import {
   MAX_FILE_BYTES,
   MAX_FILES_PER_PROJECT,
@@ -1216,4 +1216,497 @@ export function cloneProjectFromUploadedFolder(options: {
   });
 
   return { project, skippedCount };
+}
+
+const GITHUB_ACCOUNT_RE = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/;
+const GITHUB_RESERVED_PATHS = new Set([
+  'settings',
+  'explore',
+  'topics',
+  'trending',
+  'collections',
+  'events',
+  'sponsors',
+  'marketplace',
+  'pricing',
+  'features',
+  'enterprise',
+  'login',
+  'signup',
+  'orgs',
+  'users',
+  'search',
+  'notifications',
+  'issues',
+  'pulls',
+]);
+
+export function normalizeGitHubAccountName(rawAccount: string): string {
+  let cleaned = rawAccount.trim().replace(/^@+/, '');
+  if (!cleaned) {
+    throw new Error('Veuillez indiquer un nom de compte ou une URL GitHub.');
+  }
+
+  if (/^github\.com\//i.test(cleaned)) {
+    cleaned = `https://${cleaned}`;
+  }
+
+  if (/^https?:\/\/(www\.)?github\.com\//i.test(cleaned)) {
+    let parsed: URL;
+    try {
+      parsed = new URL(cleaned);
+    } catch {
+      throw new Error('URL de compte GitHub invalide.');
+    }
+    const segs = parsed.pathname.split('/').filter(Boolean);
+    if (segs.length >= 2 && segs[0].toLowerCase() === 'orgs') {
+      cleaned = segs[1];
+    } else if (segs.length >= 1) {
+      cleaned = segs[0];
+    } else {
+      throw new Error('Nom de compte GitHub manquant dans l’URL.');
+    }
+  }
+
+  cleaned = cleaned.replace(/\/+$/, '').trim();
+  if (
+    !GITHUB_ACCOUNT_RE.test(cleaned) ||
+    GITHUB_RESERVED_PATHS.has(cleaned.toLowerCase())
+  ) {
+    throw new Error(
+      `Nom de compte GitHub invalide : « ${rawAccount} ». Exemple attendu : babacarmbow ou https://github.com/babacarmbow.`
+    );
+  }
+  return cleaned;
+}
+
+interface GitHubApiRepoItem {
+  name?: string;
+  full_name?: string;
+  description?: string | null;
+  language?: string | null;
+  private?: boolean;
+  fork?: boolean;
+  stargazers_count?: number;
+  default_branch?: string;
+  updated_at?: string | null;
+  html_url?: string;
+}
+
+function decodeHtmlEntitiesSimple(input: string): string {
+  return input
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .trim();
+}
+
+async function listGitHubReposViaWebHtml(
+  account: string,
+  includeForks: boolean,
+  maxPages = 4
+): Promise<GitHubRepoSummary[]> {
+  const seen = new Map<string, GitHubRepoSummary>();
+  const blockedNames = new Set([
+    'repositories',
+    'people',
+    'teams',
+    'projects',
+    'packages',
+    'settings',
+    'sponsors',
+    'discussions',
+    'security',
+  ]);
+
+  const escapedAccount = account.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const userHrefRe = new RegExp(
+    `href="/${escapedAccount}/([a-zA-Z0-9._-]+)"[^>]*itemprop="name codeRepository"`,
+    'gi'
+  );
+  const orgHrefRe = new RegExp(
+    `href="/${escapedAccount}/([a-zA-Z0-9._-]+)"`,
+    'gi'
+  );
+
+  // Try user profile tabs first, then orgs repositories page
+  const isOrgCheckUrl = `https://github.com/orgs/${encodeURIComponent(
+    account
+  )}/repositories`;
+
+  let mode: 'user' | 'org' = 'user';
+  for (let page = 1; page <= maxPages; page++) {
+    const pageUrl =
+      mode === 'user'
+        ? `https://github.com/${encodeURIComponent(account)}?tab=repositories&page=${page}`
+        : `${isOrgCheckUrl}?page=${page}`;
+
+    const res = await fetchSafeWithPublicRedirects(pageUrl, {
+      Accept: 'text/html,application/xhtml+xml',
+    });
+
+    if (res.status === 404 && mode === 'user' && page === 1) {
+      mode = 'org';
+      page = 0; // retry page 1 as org
+      continue;
+    }
+    if (!res.ok) {
+      if (page === 1 && seen.size === 0) {
+        throw new Error(
+          `Compte GitHub « ${account} » introuvable ou inaccessible (HTTP ${res.status}).`
+        );
+      }
+      break;
+    }
+
+    const html = await res.text();
+    if (
+      mode === 'user' &&
+      page === 1 &&
+      !userHrefRe.test(html) &&
+      html.includes(`/orgs/${account}/repositories`)
+    ) {
+      mode = 'org';
+      page = 0;
+      continue;
+    }
+    userHrefRe.lastIndex = 0;
+
+    let addedOnPage = 0;
+    if (mode === 'user') {
+      const blocks = html.split('<li ');
+      for (const block of blocks) {
+        const repoMatch = block.match(
+          new RegExp(
+            `href="/${escapedAccount}/([a-zA-Z0-9._-]+)"[^>]*itemprop="name codeRepository"`,
+            'i'
+          )
+        );
+        if (!repoMatch) continue;
+        const name = repoMatch[1];
+        if (!name || seen.has(name.toLowerCase())) continue;
+        const isFork = /Forked from/i.test(block);
+        if (!includeForks && isFork) continue;
+
+        const descMatch = block.match(
+          /itemprop="description"[^>]*>([\s\S]*?)<\/p>/i
+        );
+        const langMatch = block.match(
+          /itemprop="programmingLanguage"[^>]*>([\s\S]*?)<\/span>/i
+        );
+        const desc = descMatch
+          ? decodeHtmlEntitiesSimple(descMatch[1].replace(/<[^>]+>/g, ''))
+          : null;
+        const lang = langMatch
+          ? decodeHtmlEntitiesSimple(langMatch[1].replace(/<[^>]+>/g, ''))
+          : null;
+
+        seen.set(name.toLowerCase(), {
+          name,
+          fullName: `${account}/${name}`,
+          description: desc || null,
+          language: lang || null,
+          isPrivate: false,
+          isFork,
+          stars: 0,
+          defaultBranch: 'main',
+          updatedAt: null,
+          htmlUrl: `https://github.com/${account}/${name}`,
+        });
+        addedOnPage++;
+      }
+    } else {
+      orgHrefRe.lastIndex = 0;
+      let match: RegExpExecArray | null;
+      while ((match = orgHrefRe.exec(html)) !== null) {
+        const name = match[1];
+        if (
+          !name ||
+          blockedNames.has(name.toLowerCase()) ||
+          seen.has(name.toLowerCase())
+        ) {
+          continue;
+        }
+        seen.set(name.toLowerCase(), {
+          name,
+          fullName: `${account}/${name}`,
+          description: null,
+          language: null,
+          isPrivate: false,
+          isFork: false,
+          stars: 0,
+          defaultBranch: 'main',
+          updatedAt: null,
+          htmlUrl: `https://github.com/${account}/${name}`,
+        });
+        addedOnPage++;
+      }
+    }
+
+    if (addedOnPage === 0) break;
+    if (seen.size >= 250) break;
+  }
+
+  return Array.from(seen.values());
+}
+
+export async function listGitHubAccountRepositories(options: {
+  account: string;
+  githubToken?: string;
+  authenticatedLogin?: string;
+  includeForks?: boolean;
+  maxPages?: number;
+}): Promise<{
+  account: string;
+  includesPrivate: boolean;
+  totalReturned: number;
+  repositories: GitHubRepoSummary[];
+  source: 'api' | 'web';
+}> {
+  const account = normalizeGitHubAccountName(options.account);
+  const includeForks = options.includeForks !== false;
+  const maxPages = Math.max(1, Math.min(options.maxPages ?? 3, 5));
+
+  const isOwnConnectedAccount = Boolean(
+    options.githubToken &&
+      options.authenticatedLogin &&
+      options.authenticatedLogin.toLowerCase() === account.toLowerCase()
+  );
+
+  const collected: GitHubRepoSummary[] = [];
+  const seenNames = new Set<string>();
+  let useOrgEndpoint = false;
+  let apiRateLimitedOrFailed = false;
+
+  for (let page = 1; page <= maxPages; page++) {
+    let apiUrl: string;
+    if (isOwnConnectedAccount) {
+      apiUrl = `https://api.github.com/user/repos?affiliation=owner,collaborator,organization_member&sort=updated&per_page=100&page=${page}`;
+    } else if (useOrgEndpoint) {
+      apiUrl = `https://api.github.com/orgs/${encodeURIComponent(
+        account
+      )}/repos?type=all&sort=updated&per_page=100&page=${page}`;
+    } else {
+      apiUrl = `https://api.github.com/users/${encodeURIComponent(
+        account
+      )}/repos?type=all&sort=updated&per_page=100&page=${page}`;
+    }
+
+    try {
+      const res = await fetchSafeWithPublicRedirects(
+        apiUrl,
+        {
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+        },
+        options.githubToken
+      );
+
+      if (res.status === 404 && !isOwnConnectedAccount && !useOrgEndpoint && page === 1) {
+        useOrgEndpoint = true;
+        page = 0;
+        continue;
+      }
+
+      if (res.status === 404 && page === 1) {
+        throw new Error(`Compte ou organisation GitHub « ${account} » introuvable.`);
+      }
+
+      if (res.status === 403 || res.status === 429 || res.status === 401) {
+        apiRateLimitedOrFailed = true;
+        break;
+      }
+
+      if (!res.ok) {
+        apiRateLimitedOrFailed = true;
+        break;
+      }
+
+      const items = (await res.json().catch(() => [])) as GitHubApiRepoItem[];
+      if (!Array.isArray(items) || items.length === 0) break;
+
+      for (const item of items) {
+        const name = typeof item.name === 'string' ? item.name.trim() : '';
+        if (!name || seenNames.has(name.toLowerCase())) continue;
+        if (!includeForks && item.fork) continue;
+        seenNames.add(name.toLowerCase());
+        collected.push({
+          name,
+          fullName: item.full_name || `${account}/${name}`,
+          description: item.description ?? null,
+          language: item.language ?? null,
+          isPrivate: Boolean(item.private),
+          isFork: Boolean(item.fork),
+          stars: typeof item.stargazers_count === 'number' ? item.stargazers_count : 0,
+          defaultBranch: item.default_branch || 'main',
+          updatedAt: item.updated_at ?? null,
+          htmlUrl: item.html_url || `https://github.com/${account}/${name}`,
+        });
+      }
+
+      if (items.length < 100) break;
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('introuvable')) {
+        throw err;
+      }
+      apiRateLimitedOrFailed = true;
+      break;
+    }
+  }
+
+  if (apiRateLimitedOrFailed && collected.length === 0) {
+    const htmlRepos = await listGitHubReposViaWebHtml(
+      account,
+      includeForks,
+      maxPages
+    );
+    return {
+      account,
+      includesPrivate: false,
+      totalReturned: htmlRepos.length,
+      repositories: htmlRepos,
+      source: 'web',
+    };
+  }
+
+  return {
+    account,
+    includesPrivate: isOwnConnectedAccount,
+    totalReturned: collected.length,
+    repositories: collected,
+    source: 'api',
+  };
+}
+
+export async function cloneGitHubAccountProjects(options: {
+  account: string;
+  repoNames?: string[];
+  cloneAll?: boolean;
+  includeForks?: boolean;
+  offset?: number;
+  limit?: number;
+  githubToken?: string;
+  authenticatedLogin?: string;
+}): Promise<{
+  account: string;
+  totalListed: number;
+  clonedProjects: CodeProject[];
+  failedRepos: Array<{ name: string; error: string }>;
+  hasMore: boolean;
+  nextOffset: number;
+}> {
+  const account = normalizeGitHubAccountName(options.account);
+  const offset = Math.max(0, Math.floor(options.offset ?? 0));
+  const limit = Math.max(1, Math.min(Math.floor(options.limit ?? 20), 25));
+
+  let targetTargets: Array<{ owner: string; repo: string; branch?: string; name: string }> = [];
+  let totalListed = 0;
+  let hasMore = false;
+  let nextOffset = offset;
+
+  if (Array.isArray(options.repoNames) && options.repoNames.length > 0) {
+    const cleanNames = Array.from(
+      new Set(
+        options.repoNames
+          .map((r) => r.trim().replace(/^.*\/([^/]+)$/, '$1').replace(/\.git$/i, ''))
+          .filter((r) => GH_SEGMENT_RE.test(r))
+      )
+    ).slice(0, limit);
+
+    if (cleanNames.length === 0) {
+      throw new Error('Aucun nom de projet GitHub valide fourni.');
+    }
+
+    totalListed = cleanNames.length;
+    targetTargets = cleanNames.map((name) => ({
+      owner: account,
+      repo: name,
+      name,
+    }));
+  } else {
+    if (!options.cloneAll) {
+      throw new Error(
+        'Précisez le ou les noms de projets à cloner, ou activez cloneAll pour cloner tout le compte.'
+      );
+    }
+
+    const listed = await listGitHubAccountRepositories({
+      account,
+      githubToken: options.githubToken,
+      authenticatedLogin: options.authenticatedLogin,
+      includeForks: options.includeForks !== false,
+    });
+
+    totalListed = listed.repositories.length;
+    if (totalListed === 0) {
+      throw new Error(
+        `Aucun dépôt trouvé sur le compte GitHub « ${account} ».`
+      );
+    }
+
+    const slice = listed.repositories.slice(offset, offset + limit);
+    hasMore = offset + slice.length < totalListed;
+    nextOffset = offset + slice.length;
+
+    targetTargets = slice.map((repo) => {
+      const [ownerPart, repoPart] = repo.fullName.includes('/')
+        ? repo.fullName.split('/')
+        : [account, repo.name];
+      return {
+        owner: ownerPart || account,
+        repo: repoPart || repo.name,
+        branch: repo.defaultBranch,
+        name: repo.name,
+      };
+    });
+  }
+
+  const clonedProjects: CodeProject[] = [];
+  const failedRepos: Array<{ name: string; error: string }> = [];
+
+  // Clone safely in batches of 3 to avoid overwhelming upstream network
+  for (let i = 0; i < targetTargets.length; i += 3) {
+    const batch = targetTargets.slice(i, i + 3);
+    const settled = await Promise.allSettled(
+      batch.map(async (item) => {
+        const parsedTarget: ParsedGitHubTarget = {
+          owner: item.owner,
+          repo: item.repo,
+          ref: item.branch,
+          displayPath: `https://github.com/${item.owner}/${item.repo}`,
+        };
+        const res = await cloneFromGitHubTarget(parsedTarget, {
+          githubToken: options.githubToken,
+        });
+        return { item, project: res.project };
+      })
+    );
+
+    for (let j = 0; j < settled.length; j++) {
+      const outcome = settled[j];
+      const targetItem = batch[j];
+      if (outcome.status === 'fulfilled') {
+        clonedProjects.push(outcome.value.project);
+      } else {
+        failedRepos.push({
+          name: targetItem.name,
+          error:
+            outcome.reason instanceof Error
+              ? outcome.reason.message
+              : 'Échec du clonage de ce dépôt.',
+        });
+      }
+    }
+  }
+
+  return {
+    account,
+    totalListed,
+    clonedProjects,
+    failedRepos,
+    hasMore,
+    nextOffset,
+  };
 }
