@@ -63,7 +63,7 @@ export function normalizeAndValidateDomain(rawInput: string): string {
   return cleaned;
 }
 
-async function assertPublicDnsResolution(domain: string): Promise<{
+export async function assertPublicDnsResolution(domain: string): Promise<{
   ipv4: string[];
   ipv6: string[];
 }> {

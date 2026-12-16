@@ -46,7 +46,7 @@ export interface SocialMediaResult {
 export interface OsintFinding {
   id: string;
   target: string;
-  kind: 'domain' | 'email' | 'rdap' | 'web';
+  kind: 'domain' | 'email' | 'rdap' | 'web' | 'audit';
   summary: string;
   details: Record<string, string | string[] | boolean>;
   timestamp: number;

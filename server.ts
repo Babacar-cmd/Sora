@@ -62,6 +62,11 @@ import {
   lookupRdap,
 } from './server/osintTools.ts';
 import {
+  auditSourceCodeDefensive,
+  auditWebSecurityPosture,
+  calculateCvssV31Score,
+} from './server/securityAuditTools.ts';
+import {
   normalizePlatforms,
   runSocialPlatformsSearch,
 } from './server/socialSearch.ts';
@@ -848,6 +853,70 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
         },
       },
       required: ['description'],
+    },
+  },
+  {
+    name: 'audit_web_security_posture',
+    description:
+      'Effectue un audit passif autorisé de la posture de sécurité web d’un domaine public (HTTPS, redirection HTTP->HTTPS, HSTS, CSP, anti-clickjacking, cookies Secure/HttpOnly, DMARC, security.txt) avec un score sur 100 et recommandations défensives. Nécessite la confirmation explicite d’autorisation.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        domain: {
+          type: Type.STRING,
+          description: 'Nom de domaine public à auditer passivement (ex. example.org).',
+        },
+        userConfirmedAuthorization: {
+          type: Type.BOOLEAN,
+          description:
+            'Vrai uniquement si Babacar a confirmé être propriétaire du système ou disposer d’une autorisation explicite d’audit.',
+        },
+      },
+      required: ['domain', 'userConfirmedAuthorization'],
+    },
+  },
+  {
+    name: 'audit_shared_code_security',
+    description:
+      'Analyse statiquement de manière défensive un extrait de code, une archive ZIP partagée (shareId) ou un projet du Studio Code (codeProjectId) pour détecter secrets codés en dur, injections potentielles, XSS, TLS désactivé ou CORS permissif, avec correctifs sécurisés.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        codeSnippet: {
+          type: Type.STRING,
+          description: 'Extrait de code source fourni dans la discussion à auditer (optionnel).',
+        },
+        shareId: {
+          type: Type.STRING,
+          description: 'Identifiant d’une ressource/archive ZIP partagée (shr-...) à auditer (optionnel).',
+        },
+        codeProjectId: {
+          type: Type.STRING,
+          description: 'Identifiant d’un projet Studio Code à auditer (optionnel).',
+        },
+        label: {
+          type: Type.STRING,
+          description: 'Nom ou contexte du code analysé (optionnel).',
+        },
+      },
+    },
+  },
+  {
+    name: 'calculate_cvss_score',
+    description:
+      'Calcule le score de base officiel CVSS v3.1 (0.0 à 10.0), le vecteur et la criticité d’une vulnérabilité pour structurer un rapport d’audit ou de pentest.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        attackVector: { type: Type.STRING, description: 'N (Network), A (Adjacent), L (Local), P (Physical)' },
+        attackComplexity: { type: Type.STRING, description: 'L (Low) ou H (High)' },
+        privilegesRequired: { type: Type.STRING, description: 'N (None), L (Low), H (High)' },
+        userInteraction: { type: Type.STRING, description: 'N (None) ou R (Required)' },
+        scope: { type: Type.STRING, description: 'U (Unchanged) ou C (Changed)' },
+        confidentiality: { type: Type.STRING, description: 'H (High), L (Low), N (None)' },
+        integrity: { type: Type.STRING, description: 'H (High), L (Low), N (None)' },
+        availability: { type: Type.STRING, description: 'H (High), L (Low), N (None)' },
+      },
     },
   },
 ];
@@ -1835,6 +1904,104 @@ Règles :
             : 'Impossible de générer la vidéo pour le moment.',
       };
     }
+  }
+
+  if (name === 'audit_web_security_posture') {
+    const domain = typeof args.domain === 'string' ? args.domain : '';
+    const confirmed = args.userConfirmedAuthorization === true;
+    try {
+      const { finding, rawResult } = await auditWebSecurityPosture(
+        domain,
+        confirmed
+      );
+      if (finding) {
+        context.onOsintFinding(finding);
+      }
+      return rawResult;
+    } catch (err) {
+      return {
+        status: 'error',
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Erreur lors de l’audit passif du domaine.',
+      };
+    }
+  }
+
+  if (name === 'audit_shared_code_security') {
+    const codeSnippet =
+      typeof args.codeSnippet === 'string' ? args.codeSnippet : undefined;
+    const shareId = typeof args.shareId === 'string' ? args.shareId.trim() : '';
+    const codeProjectId =
+      typeof args.codeProjectId === 'string' ? args.codeProjectId.trim() : '';
+    const label = typeof args.label === 'string' ? args.label.trim() : undefined;
+
+    if (codeProjectId) {
+      const proj = getCodeProjectById(codeProjectId);
+      if (!proj) {
+        return { error: 'Projet Studio Code introuvable.' };
+      }
+      const audit = auditSourceCodeDefensive({
+        files: proj.files.map((f) => ({ path: f.path, content: f.content })),
+        label: proj.name,
+      });
+      return { target: proj.name, source: 'codeStudio', ...audit };
+    }
+
+    if (shareId) {
+      const extracted = readShareExtractedContext(shareId);
+      if (!extracted) {
+        return {
+          error:
+            'Aucun contenu source exploitable trouvé pour cette ressource partagée.',
+        };
+      }
+      const audit = auditSourceCodeDefensive({
+        codeSnippet: extracted,
+        label: label || shareId,
+      });
+      return { target: shareId, source: 'sharedResource', ...audit };
+    }
+
+    if (!codeSnippet || !codeSnippet.trim()) {
+      return {
+        error:
+          'Fournis un extrait de code, un identifiant de fichier/ZIP partagé (shareId) ou un identifiant de projet Studio Code.',
+      };
+    }
+    const audit = auditSourceCodeDefensive({ codeSnippet, label });
+    return { target: label || 'extrait-code', source: 'snippet', ...audit };
+  }
+
+  if (name === 'calculate_cvss_score') {
+    return {
+      ...calculateCvssV31Score({
+        attackVector:
+          typeof args.attackVector === 'string' ? args.attackVector : undefined,
+        attackComplexity:
+          typeof args.attackComplexity === 'string'
+            ? args.attackComplexity
+            : undefined,
+        privilegesRequired:
+          typeof args.privilegesRequired === 'string'
+            ? args.privilegesRequired
+            : undefined,
+        userInteraction:
+          typeof args.userInteraction === 'string'
+            ? args.userInteraction
+            : undefined,
+        scope: typeof args.scope === 'string' ? args.scope : undefined,
+        confidentiality:
+          typeof args.confidentiality === 'string'
+            ? args.confidentiality
+            : undefined,
+        integrity:
+          typeof args.integrity === 'string' ? args.integrity : undefined,
+        availability:
+          typeof args.availability === 'string' ? args.availability : undefined,
+      }),
+    };
   }
 
   return { error: `Outil inconnu : ${name}` };
@@ -4046,13 +4213,38 @@ async function startServer() {
 
   app.post('/api/osint/inspect', requireSoraAuth, async (req, res) => {
     const body = req.body as {
-      type?: 'domain' | 'email';
+      type?: 'domain' | 'email' | 'audit';
       target?: string;
       confirmed?: boolean;
     };
     const target = typeof body?.target === 'string' ? body.target.trim() : '';
     if (!target) {
       res.status(400).json({ error: 'Cible requise.' });
+      return;
+    }
+
+    if (body.type === 'audit') {
+      if (body.confirmed !== true) {
+        res.status(400).json({
+          error:
+            'Veuillez confirmer que ce domaine vous appartient ou que vous disposez d’une autorisation explicite pour lancer l’audit passif.',
+        });
+        return;
+      }
+      try {
+        const { finding, rawResult } = await auditWebSecurityPosture(
+          target,
+          true
+        );
+        res.json({ finding, rawResult });
+      } catch (err) {
+        res.status(400).json({
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Impossible d’auditer ce domaine.',
+        });
+      }
       return;
     }
 

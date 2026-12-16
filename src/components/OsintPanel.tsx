@@ -14,20 +14,24 @@ export function OsintPanel({
   onAddFindings,
   onAskSoraAboutFinding,
 }: OsintPanelProps) {
-  const [mode, setMode] = useState<'domain' | 'email'>('domain');
+  const [mode, setMode] = useState<'domain' | 'audit' | 'email'>('domain');
   const [target, setTarget] = useState('');
   const [authorized, setAuthorized] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const needsAuthConfirmation = mode === 'email' || mode === 'audit';
 
   const handleInspect = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     const clean = target.trim();
     if (!clean) return;
-    if (mode === 'email' && !authorized) {
+    if (needsAuthConfirmation && !authorized) {
       setError(
-        'Veuillez confirmer qu’il s’agit de votre adresse e-mail ou que vous êtes autorisé à la vérifier.'
+        mode === 'audit'
+          ? 'Veuillez confirmer que ce domaine vous appartient ou que vous êtes dûment autorisé à réaliser cet audit passif.'
+          : 'Veuillez confirmer qu’il s’agit de votre adresse e-mail ou que vous êtes autorisé à la vérifier.'
       );
       return;
     }
@@ -40,7 +44,7 @@ export function OsintPanel({
         body: JSON.stringify({
           type: mode,
           target: clean,
-          confirmed: mode === 'email' ? authorized : true,
+          confirmed: needsAuthConfirmation ? authorized : true,
         }),
       });
       if (res.status === 401) {
@@ -73,15 +77,15 @@ export function OsintPanel({
     <div className="max-w-4xl xl:max-w-5xl mx-auto py-5 sm:py-8 px-3.5 sm:px-6 pb-safe">
       <div className="pb-5 border-b border-[#E6E5DF] dark:border-[#242C32]">
         <h2 className="text-lg sm:text-xl font-semibold text-[#18181B] dark:text-[#F5F4EF]">
-          Vérifications numériques responsables
+          Audit de sécurité &amp; vérifications responsables
         </h2>
         <p className="mt-1 text-sm text-[#52525B] dark:text-[#A1A8B0] max-w-2xl">
-          Inspectez la configuration publique d’un domaine (DNS, SPF, DMARC, RDAP, en-têtes HTTPS) ou vérifiez le contexte sécurité d’une adresse e-mail avec votre autorisation explicite.
+          Inspectez la configuration publique d’un domaine (DNS, SPF, DMARC, RDAP), réalisez un audit passif autorisé de posture web (HTTPS, HSTS, CSP, cookies, score /100) ou vérifiez une adresse e-mail. Dans la discussion, Sora réalise aussi des audits de code (extraits, ZIP, Studio Code) et la notation CVSS v3.1.
         </p>
       </div>
 
       <form onSubmit={handleInspect} className="mt-6 space-y-4">
-        <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto max-w-full p-1 bg-[#EFEFE9] dark:bg-[#161B1F] rounded-lg gap-1">
+        <div className="grid grid-cols-3 sm:inline-flex w-full sm:w-auto max-w-full p-1 bg-[#EFEFE9] dark:bg-[#161B1F] rounded-lg gap-1">
           <button
             type="button"
             onClick={() => {
@@ -99,7 +103,23 @@ export function OsintPanel({
           <button
             type="button"
             onClick={() => {
+              setMode('audit');
+              setAuthorized(false);
+              setError(null);
+            }}
+            className={`min-h-[42px] sm:min-h-0 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              mode === 'audit'
+                ? 'bg-white dark:bg-[#232B31] text-[#18181B] dark:text-white shadow-xs'
+                : 'text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-white'
+            }`}
+          >
+            Audit Sécurité Passif
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               setMode('email');
+              setAuthorized(false);
               setError(null);
             }}
             className={`min-h-[42px] sm:min-h-0 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
@@ -118,9 +138,11 @@ export function OsintPanel({
             value={target}
             onChange={(e) => setTarget(e.target.value)}
             placeholder={
-              mode === 'domain'
-                ? 'Ex. lemonde.fr ou example.org'
-                : 'Ex. prenom.nom@exemple.fr'
+              mode === 'email'
+                ? 'Ex. prenom.nom@exemple.fr'
+                : mode === 'audit'
+                ? 'Domaine autorisé à auditer (ex. mon-application.com)'
+                : 'Ex. lemonde.fr ou example.org'
             }
             className="min-h-[46px] sm:min-h-0 flex-1 px-3.5 py-2.5 text-base sm:text-sm bg-white dark:bg-[#161B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] placeholder:text-[#71717A] dark:placeholder:text-[#7E8790] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 dark:focus:ring-[#2DD4BF]/30"
           />
@@ -130,11 +152,17 @@ export function OsintPanel({
             className="min-h-[46px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Search className="w-4 h-4" />
-            <span>{loading ? 'Analyse...' : 'Analyser'}</span>
+            <span>
+              {loading
+                ? 'Analyse...'
+                : mode === 'audit'
+                ? 'Lancer l’audit passif'
+                : 'Analyser'}
+            </span>
           </button>
         </div>
 
-        {mode === 'email' && (
+        {needsAuthConfirmation && (
           <label className="flex items-start gap-2.5 text-sm text-[#3F3F46] dark:text-[#CBD5E1] cursor-pointer">
             <input
               type="checkbox"
@@ -143,7 +171,9 @@ export function OsintPanel({
               className="mt-1 rounded border-[#D4D4CE] dark:border-[#3A444C] text-[#0F766E] focus:ring-[#0F766E]"
             />
             <span>
-              Je confirme qu’il s’agit de mon adresse e-mail ou que je suis dûment autorisé à effectuer cette vérification.
+              {mode === 'audit'
+                ? 'Je confirme être propriétaire de ce domaine ou disposer d’une autorisation explicite pour effectuer cet audit passif de posture sécurité.'
+                : 'Je confirme qu’il s’agit de mon adresse e-mail ou que je suis dûment autorisé à effectuer cette vérification.'}
             </span>
           </label>
         )}
