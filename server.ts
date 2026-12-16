@@ -21,6 +21,15 @@ import {
 } from '@google/genai';
 import { buildSoraSystemPrompt } from './server/soraPrompt.ts';
 import {
+  extractBearerToken,
+  getAuthStatus,
+  requireSoraAuth,
+  revokeAuthToken,
+  setupInitialPassword,
+  verifyAuthToken,
+  verifyPasswordAndLogin,
+} from './server/accessAuth.ts';
+import {
   analyzeNumericDataset,
   evaluateSystemOptions,
 } from './server/engineeringTools.ts';
@@ -2138,7 +2147,42 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  app.post('/api/upload', (req, res) => {
+  app.get('/api/auth/status', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(getAuthStatus(req));
+  });
+
+  app.post('/api/auth/setup', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body as { password?: unknown; confirmPassword?: unknown };
+    const result = setupInitialPassword(body?.password, body?.confirmPassword);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ ok: true, token: result.token });
+  });
+
+  app.post('/api/auth/login', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body as { password?: unknown };
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const result = verifyPasswordAndLogin(body?.password, clientIp);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true, token: result.token });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const token = extractBearerToken(req);
+    revokeAuthToken(token);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/upload', requireSoraAuth, (req, res) => {
     uploadMiddleware.single('file')(req, res, (err) => {
       if (err) {
         if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
@@ -2194,11 +2238,11 @@ async function startServer() {
     });
   });
 
-  app.get('/api/shares', (_req, res) => {
+  app.get('/api/shares', requireSoraAuth, (_req, res) => {
     res.json({ shares: listShares() });
   });
 
-  app.patch('/api/shares/:id', (req, res) => {
+  app.patch('/api/shares/:id', requireSoraAuth, (req, res) => {
     const body = req.body as {
       slug?: string;
       isPublic?: boolean;
@@ -2217,7 +2261,7 @@ async function startServer() {
     res.json({ share: result.resource });
   });
 
-  app.delete('/api/shares/:id', (req, res) => {
+  app.delete('/api/shares/:id', requireSoraAuth, (req, res) => {
     const deleted = deleteShare(req.params.id);
     if (!deleted) {
       res.status(404).json({ error: 'Ressource introuvable.' });
@@ -2275,11 +2319,11 @@ async function startServer() {
       .send(renderPublicShareHtml(found.resource, found.slides));
   });
 
-  app.get('/api/voices', (_req, res) => {
+  app.get('/api/voices', requireSoraAuth, (_req, res) => {
     res.json({ voices: CURATED_FEMALE_VOICES });
   });
 
-  app.post('/api/chat', async (req, res) => {
+  app.post('/api/chat', requireSoraAuth, async (req, res) => {
     const body = req.body as {
       messages?: ChatMessage[];
       mode?: CommunicationMode;
@@ -2842,7 +2886,7 @@ async function startServer() {
     return Buffer.concat(pcmChunks);
   };
 
-  app.post('/api/tts', async (req, res) => {
+  app.post('/api/tts', requireSoraAuth, async (req, res) => {
     const body = req.body as { text?: string; voiceName?: string };
     const text = typeof body?.text === 'string' ? body.text.trim() : '';
     const requestedVoice = CALM_SORA_VOICE;
@@ -2995,7 +3039,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/osint/inspect', async (req, res) => {
+  app.post('/api/osint/inspect', requireSoraAuth, async (req, res) => {
     const body = req.body as {
       type?: 'domain' | 'email';
       target?: string;
@@ -3086,6 +3130,7 @@ async function startServer() {
   });
 
   wss.on('connection', (clientWs: WebSocket) => {
+    let wsAuthenticated = false;
     let liveSession: Awaited<ReturnType<typeof liveAi.live.connect>> | null = null;
     let transportMode: 'idle' | 'live' | 'relay' = 'idle';
     let currentMemoryEnabled = false;
@@ -4389,6 +4434,7 @@ async function startServer() {
     clientWs.on('message', async (rawData) => {
       let parsed: {
         type?: string;
+        authToken?: string;
         data?: string;
         text?: string;
         voiceName?: string;
@@ -4406,6 +4452,22 @@ async function startServer() {
       }
 
       if (parsed.type === 'init') {
+        if (!verifyAuthToken(parsed.authToken)) {
+          safeSend({
+            type: 'error',
+            code: 'UNAUTHORIZED',
+            message:
+              'Accès verrouillé. Saisissez le mot de passe défini par Babacar.',
+          });
+          try {
+            clientWs.close(4001, 'Unauthorized');
+          } catch {
+            // ignore
+          }
+          return;
+        }
+        wsAuthenticated = true;
+
         if (!process.env.GEMINI_API_KEY) {
           safeSend({
             type: 'error',
@@ -4442,6 +4504,10 @@ async function startServer() {
           : [];
 
         void startLiveConnection(sessionEpoch);
+        return;
+      }
+
+      if (!wsAuthenticated) {
         return;
       }
 

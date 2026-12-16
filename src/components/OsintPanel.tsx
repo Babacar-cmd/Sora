@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ExternalLink, MessageSquare, Search, ShieldCheck } from 'lucide-react';
 import type { OsintFinding } from '../types/sora';
+import { getAuthHeaders, notifyAuthUnauthorized } from '../utils/authSession';
 
 interface OsintPanelProps {
   findings: OsintFinding[];
@@ -35,13 +36,17 @@ export function OsintPanel({
     try {
       const res = await fetch('/api/osint/inspect', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           type: mode,
           target: clean,
           confirmed: mode === 'email' ? authorized : true,
         }),
       });
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
       const data = (await res.json()) as {
         error?: string;
         finding?: OsintFinding;

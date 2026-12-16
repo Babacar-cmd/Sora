@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import { getAuthHeaders, notifyAuthUnauthorized } from '../utils/authSession';
 
 const CALM_BROWSER_VOICE_PROFILE = { pitch: 0.92, rate: 0.75, idx: 0 };
 const SORA_TTS_PLAYBACK_RATE = 0.86;
@@ -76,10 +77,15 @@ export function useSoraTts() {
       try {
         const res = await fetch('/api/tts', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ text, voiceName: 'fr-fr-csagent-3' }),
           signal: controller.signal,
         });
+        if (res.status === 401) {
+          notifyAuthUnauthorized();
+          setIsSpeakingId(null);
+          return;
+        }
         if (!res.ok) {
           setIsSpeakingId(null);
           return;

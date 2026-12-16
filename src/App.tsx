@@ -15,6 +15,7 @@ import {
   Image as ImageIcon,
   Info,
   Layers,
+  Lock,
   MessageCircle,
   Mic,
   MicOff,
@@ -34,6 +35,7 @@ import {
   X,
 } from 'lucide-react';
 import { AboutSoraView } from './components/AboutSoraView';
+import { AccessGate } from './components/AccessGate';
 import { BABACAR_AVATAR_SRC, BabacarAvatar } from './components/BabacarAvatar';
 import { MemoryPanel } from './components/MemoryPanel';
 import { OsintPanel } from './components/OsintPanel';
@@ -43,6 +45,12 @@ import { SocialResultsGrid } from './components/SocialResultsGrid';
 import { SoraAvatar } from './components/SoraAvatar';
 import { VoiceStage } from './components/VoiceStage';
 import { useSoraLiveAudio } from './hooks/useSoraLiveAudio';
+import {
+  getAuthHeaders,
+  notifyAuthUnauthorized,
+  onAuthUnauthorized,
+  setAuthToken,
+} from './utils/authSession';
 import {
   loadSavedMessages,
   persistMessages,
@@ -154,6 +162,9 @@ function isSafeHttpUrl(url: string | undefined): boolean {
 }
 
 export default function App() {
+  const [authGateState, setAuthGateState] = useState<
+    'loading' | 'setup' | 'login' | 'unlocked'
+  >('loading');
   const [activeView, setActiveView] = useState<ActiveView>('conversation');
   const [mode, setMode] = useState<CommunicationMode>('text');
   const [topicSetIndex, setTopicSetIndex] = useState<number>(0);
@@ -286,18 +297,66 @@ export default function App() {
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }, [inputText]);
 
+  const refreshAuthStatus = useCallback(async () => {
+    try {
+      const res = await fetch('/api/auth/status', {
+        headers: getAuthHeaders(),
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        setAuthGateState('login');
+        return;
+      }
+      const data = (await res.json()) as {
+        hasPassword?: boolean;
+        authenticated?: boolean;
+      };
+      if (data.authenticated) {
+        setAuthGateState('unlocked');
+      } else if (data.hasPassword) {
+        setAuthToken(null);
+        setAuthGateState('login');
+      } else {
+        setAuthToken(null);
+        setAuthGateState('setup');
+      }
+    } catch {
+      setAuthGateState('login');
+    }
+  }, []);
+
   useEffect(() => {
+    void refreshAuthStatus();
+    return onAuthUnauthorized(() => {
+      setAuthGateState('login');
+    });
+  }, [refreshAuthStatus]);
+
+  useEffect(() => {
+    if (authGateState !== 'unlocked') return;
     let cancelled = false;
-    fetch('/api/voices')
-      .then((res) => (res.ok ? res.json() : null))
+    fetch('/api/voices', { headers: getAuthHeaders() })
+      .then((res) => {
+        if (res.status === 401) {
+          notifyAuthUnauthorized();
+          return null;
+        }
+        return res.ok ? res.json() : null;
+      })
       .then((data: { voices?: VoiceOption[] } | null) => {
         if (!cancelled && data?.voices && data.voices.length > 0) {
           setVoices(data.voices);
         }
       })
       .catch(() => {});
-    fetch('/api/shares')
-      .then((res) => (res.ok ? res.json() : null))
+    fetch('/api/shares', { headers: getAuthHeaders() })
+      .then((res) => {
+        if (res.status === 401) {
+          notifyAuthUnauthorized();
+          return null;
+        }
+        return res.ok ? res.json() : null;
+      })
       .then((data: { shares?: SharedResource[] } | null) => {
         if (!cancelled && Array.isArray(data?.shares)) {
           setShares(data.shares);
@@ -307,7 +366,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [authGateState]);
 
   const handleLiveUserTranscript = useCallback(
     (chunk: string, isFinal: boolean) => {
@@ -655,8 +714,13 @@ export default function App() {
         form.append('file', file);
         const res = await fetch('/api/upload', {
           method: 'POST',
+          headers: getAuthHeaders(),
           body: form,
         });
+        if (res.status === 401) {
+          notifyAuthUnauthorized();
+          return created;
+        }
         const data = (await res.json().catch(() => ({}))) as {
           attachment?: ChatAttachment;
           share?: SharedResource;
@@ -696,9 +760,13 @@ export default function App() {
     try {
       const res = await fetch(`/api/shares/${encodeURIComponent(id)}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(patch),
       });
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return null;
+      }
       const data = (await res.json().catch(() => ({}))) as {
         share?: SharedResource;
       };
@@ -714,7 +782,12 @@ export default function App() {
     try {
       const res = await fetch(`/api/shares/${encodeURIComponent(id)}`, {
         method: 'DELETE',
+        headers: getAuthHeaders(),
       });
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
       if (res.ok) {
         setShares((prev) => prev.filter((s) => s.id !== id));
       }
@@ -782,7 +855,7 @@ export default function App() {
     try {
       const response = await fetch('/api/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           messages: nextHistory,
           mode,
@@ -791,6 +864,12 @@ export default function App() {
           webSearchEnabled,
         }),
       });
+
+      if (response.status === 401) {
+        notifyAuthUnauthorized();
+        setMessages((prev) => prev.filter((m) => m.id !== soraPlaceholderId));
+        return;
+      }
 
       if (!response.ok || !response.body) {
         const errBody = (await response.json().catch(() => ({}))) as { error?: string };
@@ -1022,6 +1101,36 @@ export default function App() {
     setMobileContextOpen(false);
   };
 
+  const handleLockSpace = useCallback(async () => {
+    liveAudio.disconnect();
+    tts.stop();
+    setMobileNavOpen(false);
+    setMobileContextOpen(false);
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+      });
+    } catch {
+      // Ignore network errors while locking locally
+    }
+    setAuthToken(null);
+    setAuthGateState('login');
+  }, [liveAudio, tts]);
+
+  if (authGateState !== 'unlocked') {
+    return (
+      <AccessGate
+        mode={authGateState}
+        onAuthenticated={(token) => {
+          setAuthToken(token);
+          setAuthGateState('unlocked');
+        }}
+        onRefreshStatus={refreshAuthStatus}
+      />
+    );
+  }
+
   return (
     <div
       className={`${
@@ -1116,7 +1225,17 @@ export default function App() {
             <ChevronDown className="w-4 h-4 text-[#52525B] dark:text-[#9CA3AF] shrink-0" />
           </button>
 
-          <div className="shrink-0 flex items-center gap-2">
+          <div className="shrink-0 flex items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => void handleLockSpace()}
+              title="Verrouiller l’espace de discussion"
+              aria-label="Verrouiller l’espace de discussion"
+              className="min-h-[40px] md:min-h-0 px-2.5 sm:px-3 py-2 inline-flex items-center gap-1.5 text-xs font-medium text-[#52525B] dark:text-[#D4D4D8] bg-white dark:bg-[#1B2227] border border-[#DCDAD1] dark:border-[#2C353C] rounded-lg hover:border-[#0F766E]/50 hover:text-[#18181B] dark:hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Lock className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF] shrink-0" />
+              <span className="hidden md:inline">Verrouiller</span>
+            </button>
             <button
               type="button"
               onClick={handleNewSession}

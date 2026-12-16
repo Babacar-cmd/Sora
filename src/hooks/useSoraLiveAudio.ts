@@ -10,6 +10,7 @@ import type {
   SocialMediaResult,
 } from '../types/sora';
 import { StreamingWsolaTimeStretcher } from '../utils/wsolaTimeStretch';
+import { getAuthToken, notifyAuthUnauthorized } from '../utils/authSession';
 
 const LIVE_VOICE_TEMPO = 0.88;
 
@@ -963,6 +964,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
         ws.send(
           JSON.stringify({
             type: 'init',
+            authToken: getAuthToken() ?? '',
             voiceName: currentOpts.voiceName,
             mode: currentOpts.mode,
             memoryEnabled: currentOpts.memoryEnabled,
@@ -979,7 +981,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           text?: string;
           message?: string;
           reason?: string;
-          code?: number;
+          code?: number | string;
           graceful?: boolean;
           active?: boolean;
           query?: string;
@@ -1141,6 +1143,13 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           connectionStateRef.current = 'error';
           releaseMediaAndSocket();
         } else if (msg.type === 'error') {
+          if (msg.code === 'UNAUTHORIZED') {
+            releaseMediaAndSocket();
+            setConnectionState('idle');
+            connectionStateRef.current = 'idle';
+            notifyAuthUnauthorized();
+            return;
+          }
           setStatusNotice(null);
           setLiveError(formatLiveCloseReason(msg.message));
           setConnectionState('error');
