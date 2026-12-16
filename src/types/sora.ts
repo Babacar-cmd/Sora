@@ -140,6 +140,76 @@ export interface PanelBriefing {
   dossierShare?: SharedResource;
 }
 
+export interface PrototypeScreen {
+  id: string;
+  title: string;
+  subtitle: string;
+  screenType:
+    | 'desktop-dashboard'
+    | 'desktop-landing'
+    | 'desktop-workspace'
+    | 'mobile-flow'
+    | 'architecture-diagram';
+  viewportLabel: string;
+  annotations: string[];
+  svgContent: string;
+  fileName: string;
+  createdAt: number;
+}
+
+export interface CodeProjectFile {
+  path: string;
+  language: string;
+  description?: string;
+  content: string;
+  sizeBytes: number;
+}
+
+export interface GitHubDeploymentInfo {
+  owner: string;
+  repoName: string;
+  repoUrl: string;
+  branch: string;
+  commitSha: string;
+  isPrivate: boolean;
+  pagesUrl?: string;
+  deployedAt: number;
+}
+
+export interface CodeProject {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  prompt: string;
+  primaryLanguage: string;
+  languages: string[];
+  framework: string;
+  architectureSummary: string;
+  setupCommands: string[];
+  runCommands: string[];
+  files: CodeProjectFile[];
+  prototypes: PrototypeScreen[];
+  totalFiles: number;
+  totalBytes: number;
+  zipUrl: string;
+  githubDeployment?: GitHubDeploymentInfo;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface GitHubAccountStatus {
+  configured: boolean;
+  connected: boolean;
+  callbackUrl: string;
+  user: {
+    login: string;
+    name: string | null;
+    avatarUrl: string | null;
+    htmlUrl: string;
+  } | null;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'sora';
@@ -154,6 +224,8 @@ export interface ChatMessage {
   attachments?: ChatAttachment[];
   sharedResources?: SharedResource[];
   panelBriefing?: PanelBriefing;
+  codeProject?: CodeProject;
+  prototypeScreens?: PrototypeScreen[];
   isStreaming?: boolean;
   isTranscript?: boolean;
 }

@@ -185,7 +185,21 @@ export function persistMessages(messages: ChatMessage[]) {
   try {
     const toStore = messages
       .filter((m) => !m.isStreaming)
-      .slice(-80);
+      .slice(-80)
+      .map((m) =>
+        m.codeProject
+          ? {
+              ...m,
+              codeProject: {
+                ...m.codeProject,
+                files: m.codeProject.files.map((f) => ({
+                  ...f,
+                  content: '',
+                })),
+              },
+            }
+          : m
+      );
     localStorage.setItem(MESSAGES_KEY, JSON.stringify(toStore));
   } catch {
     // ignore storage errors

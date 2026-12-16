@@ -7,6 +7,7 @@ import {
   Brain,
   Check,
   ChevronDown,
+  Code2,
   Copy,
   ExternalLink,
   Film,
@@ -37,6 +38,11 @@ import {
 import { AboutSoraView } from './components/AboutSoraView';
 import { AccessGate } from './components/AccessGate';
 import { BABACAR_AVATAR_SRC, BabacarAvatar } from './components/BabacarAvatar';
+import {
+  CodeProjectCard,
+  PrototypeGalleryCard,
+} from './components/CodeProjectCard';
+import { CodeStudioPanel } from './components/CodeStudioPanel';
 import { MemoryPanel } from './components/MemoryPanel';
 import { OsintPanel } from './components/OsintPanel';
 import { PanelBriefingCard } from './components/PanelBriefingCard';
@@ -62,17 +68,25 @@ import {
   MEMORY_CATEGORY_LABELS,
   type ChatAttachment,
   type ChatMessage,
+  type CodeProject,
   type CommunicationMode,
   type GroundingSource,
   type MemoryMutationEvent,
   type OsintFinding,
   type PanelBriefing,
+  type PrototypeScreen,
   type SharedResource,
   type SocialMediaResult,
   type VoiceOption,
 } from './types/sora';
 
-type ActiveView = 'conversation' | 'shares' | 'memory' | 'osint' | 'about';
+type ActiveView =
+  | 'conversation'
+  | 'studio'
+  | 'shares'
+  | 'memory'
+  | 'osint'
+  | 'about';
 
 type StarterIcon = 'chat' | 'presentation' | 'layers' | 'scale';
 
@@ -145,6 +159,7 @@ const MODE_LABELS: Record<CommunicationMode, string> = {
 
 const VIEW_LABELS: Record<ActiveView, string> = {
   conversation: 'Conversation',
+  studio: 'Studio Code',
   shares: 'Partages',
   memory: 'Mémoire',
   osint: 'Vérification OSINT',
@@ -188,6 +203,13 @@ export default function App() {
   const [voices, setVoices] = useState<VoiceOption[]>(CURATED_FEMALE_VOICES);
   const [osintFindings, setOsintFindings] = useState<OsintFinding[]>([]);
   const [shares, setShares] = useState<SharedResource[]>([]);
+  const [codeProjects, setCodeProjects] = useState<CodeProject[]>([]);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
+    null
+  );
+  const [studioInitialStage, setStudioInitialStage] = useState<
+    'prototype' | 'code' | 'deploy'
+  >('prototype');
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
   const [isUploadingMedia, setIsUploadingMedia] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -229,6 +251,8 @@ export default function App() {
   const pendingLiveSocialResultsRef = useRef<SocialMediaResult[]>([]);
   const pendingLiveSharesRef = useRef<SharedResource[]>([]);
   const pendingLivePanelRef = useRef<PanelBriefing | null>(null);
+  const pendingLiveCodeProjectRef = useRef<CodeProject | null>(null);
+  const pendingLivePrototypesRef = useRef<PrototypeScreen[] | null>(null);
   const modeRef = useRef(mode);
   const selectedVoiceRef = useRef(selectedVoice);
 
@@ -363,6 +387,23 @@ export default function App() {
         }
       })
       .catch(() => {});
+    fetch('/api/studio/projects', { headers: getAuthHeaders() })
+      .then((res) => {
+        if (res.status === 401) {
+          notifyAuthUnauthorized();
+          return null;
+        }
+        return res.ok ? res.json() : null;
+      })
+      .then((data: { projects?: CodeProject[] } | null) => {
+        if (!cancelled && Array.isArray(data?.projects)) {
+          setCodeProjects(data.projects);
+          if (data.projects.length > 0) {
+            setSelectedProjectId((prev) => prev ?? data.projects![0].id);
+          }
+        }
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -429,6 +470,12 @@ export default function App() {
           pendingLiveSharesRef.current = [];
           const pendingPanel = pendingLivePanelRef.current ?? undefined;
           pendingLivePanelRef.current = null;
+          const pendingCodeProject =
+            pendingLiveCodeProjectRef.current ?? undefined;
+          pendingLiveCodeProjectRef.current = null;
+          const pendingPrototypes =
+            pendingLivePrototypesRef.current ?? undefined;
+          pendingLivePrototypesRef.current = null;
           return [
             ...prev,
             {
@@ -442,6 +489,8 @@ export default function App() {
               socialResults: pendingSocial,
               sharedResources: pendingShares,
               panelBriefing: pendingPanel,
+              codeProject: pendingCodeProject,
+              prototypeScreens: pendingPrototypes,
             },
           ];
         });
@@ -583,6 +632,108 @@ export default function App() {
     pendingLivePanelRef.current = panel;
   }, []);
 
+  const upsertCodeProject = useCallback((project: CodeProject) => {
+    setCodeProjects((prev) => {
+      const idx = prev.findIndex((p) => p.id === project.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = project;
+        return next;
+      }
+      return [project, ...prev];
+    });
+    setSelectedProjectId((prev) => prev ?? project.id);
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.codeProject?.id === project.id ? { ...m, codeProject: project } : m
+      )
+    );
+  }, []);
+
+  const refreshCodeProjects = useCallback(async () => {
+    try {
+      const res = await fetch('/api/studio/projects', {
+        headers: getAuthHeaders(),
+        cache: 'no-store',
+      });
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
+      if (!res.ok) return;
+      const data = (await res.json()) as { projects?: CodeProject[] };
+      if (Array.isArray(data.projects)) {
+        setCodeProjects(data.projects);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const openProjectInStudio = useCallback(
+    (
+      project: CodeProject,
+      initialStage: 'prototype' | 'code' | 'deploy' = 'code'
+    ) => {
+      setCodeProjects((prev) => {
+        const existing = prev.find((p) => p.id === project.id);
+        if (existing) return prev;
+        return [project, ...prev];
+      });
+      setSelectedProjectId(project.id);
+      setStudioInitialStage(initialStage);
+      setActiveView('studio');
+      setMobileNavOpen(false);
+      setMobileContextOpen(false);
+      // Ensure full file contents are hydrated from server
+      fetch(`/api/studio/projects/${encodeURIComponent(project.id)}`, {
+        headers: getAuthHeaders(),
+        cache: 'no-store',
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { project?: CodeProject } | null) => {
+          if (data?.project) {
+            upsertCodeProject(data.project);
+          }
+        })
+        .catch(() => {});
+    },
+    [upsertCodeProject]
+  );
+
+  const handleLiveCodeProjectCreated = useCallback(
+    (project: CodeProject) => {
+      upsertCodeProject(project);
+      const currentId = liveSoraMsgIdRef.current;
+      if (currentId) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === currentId ? { ...m, codeProject: project } : m
+          )
+        );
+        return;
+      }
+      pendingLiveCodeProjectRef.current = project;
+    },
+    [upsertCodeProject]
+  );
+
+  const handleLivePrototypesCreated = useCallback(
+    (screens: PrototypeScreen[]) => {
+      const currentId = liveSoraMsgIdRef.current;
+      if (currentId) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === currentId ? { ...m, prototypeScreens: screens } : m
+          )
+        );
+        return;
+      }
+      pendingLivePrototypesRef.current = screens;
+    },
+    []
+  );
+
   const recentHistory = useMemo(
     () =>
       messages
@@ -609,6 +760,8 @@ export default function App() {
     onShareCreated: handleLiveShareCreated,
     onShareUpdated: upsertShare,
     onPanelCreated: handleLivePanelCreated,
+    onCodeProjectCreated: handleLiveCodeProjectCreated,
+    onPrototypesCreated: handleLivePrototypesCreated,
   });
 
   const syncedLiveContextKeyRef = useRef<string | null>(null);
@@ -851,6 +1004,8 @@ export default function App() {
     let turnSocialResults: SocialMediaResult[] = [];
     let turnSearchQueries: string[] = [];
     let turnPanel: PanelBriefing | undefined;
+    let turnCodeProject: CodeProject | undefined;
+    let turnPrototypes: PrototypeScreen[] | undefined;
 
     try {
       const response = await fetch('/api/chat', {
@@ -906,6 +1061,8 @@ export default function App() {
             event?: MemoryMutationEvent;
             resource?: SharedResource;
             panel?: PanelBriefing;
+            project?: CodeProject;
+            screens?: PrototypeScreen[];
           };
           try {
             evt = JSON.parse(jsonStr);
@@ -982,6 +1139,25 @@ export default function App() {
                 m.id === soraPlaceholderId ? { ...m, panelBriefing: turnPanel } : m
               )
             );
+          } else if (evt.type === 'codeProject' && evt.project) {
+            turnCodeProject = evt.project;
+            upsertCodeProject(evt.project);
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? { ...m, codeProject: turnCodeProject }
+                  : m
+              )
+            );
+          } else if (evt.type === 'prototypes' && Array.isArray(evt.screens)) {
+            turnPrototypes = evt.screens;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? { ...m, prototypeScreens: turnPrototypes }
+                  : m
+              )
+            );
           } else if (evt.type === 'error') {
             throw new Error(evt.message || 'Erreur lors de la génération.');
           }
@@ -1004,6 +1180,8 @@ export default function App() {
                 sharedResources:
                   turnSharedResources.length > 0 ? turnSharedResources : undefined,
                 panelBriefing: turnPanel,
+                codeProject: turnCodeProject,
+                prototypeScreens: turnPrototypes,
                 isStreaming: false,
               }
             : m
@@ -1167,6 +1345,17 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => selectView('studio')}
+              className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                activeView === 'studio'
+                  ? 'text-[#18181B] dark:text-[#F5F4EF] underline decoration-[#0F766E] dark:decoration-[#2DD4BF] decoration-2 underline-offset-8'
+                  : 'text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-[#F5F4EF]'
+              }`}
+            >
+              Studio Code{codeProjects.length > 0 ? ` (${codeProjects.length})` : ''}
+            </button>
+            <button
+              type="button"
               onClick={() => selectView('shares')}
               className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 activeView === 'shares'
@@ -1249,6 +1438,23 @@ export default function App() {
       </header>
 
       {/* Main Views */}
+      {activeView === 'studio' && (
+        <main className="flex-1">
+          <CodeStudioPanel
+            projects={codeProjects}
+            selectedProjectId={selectedProjectId}
+            initialStage={studioInitialStage}
+            onSelectProject={setSelectedProjectId}
+            onProjectSaved={upsertCodeProject}
+            onProjectDeleted={(deletedId) => {
+              setCodeProjects((prev) => prev.filter((p) => p.id !== deletedId));
+              setSelectedProjectId((prev) => (prev === deletedId ? null : prev));
+            }}
+            onRefreshProjects={refreshCodeProjects}
+          />
+        </main>
+      )}
+
       {activeView === 'shares' && (
         <main className="flex-1">
           <SharesPanel
@@ -1898,6 +2104,24 @@ export default function App() {
                                 />
                               )}
 
+                              {/* Readable Visual Prototype Captures */}
+                              {msg.prototypeScreens &&
+                                msg.prototypeScreens.length > 0 &&
+                                !msg.codeProject && (
+                                  <PrototypeGalleryCard
+                                    screens={msg.prototypeScreens}
+                                    onOpenStudio={() => selectView('studio')}
+                                  />
+                                )}
+
+                              {/* Full Polyglot Code Project + ZIP + GitHub Deploy Card */}
+                              {msg.codeProject && (
+                                <CodeProjectCard
+                                  project={msg.codeProject}
+                                  onOpenInStudio={openProjectInStudio}
+                                />
+                              )}
+
                               {/* Generated Presentations, Visuals & Shared Links inside message */}
                               {msg.sharedResources &&
                                 msg.sharedResources.filter(
@@ -2488,6 +2712,12 @@ export default function App() {
                     label: 'Conversation',
                     desc: 'Échanger par écrit ou à l’oral',
                     Icon: MessageCircle,
+                  },
+                  {
+                    id: 'studio' as ActiveView,
+                    label: 'Studio Code',
+                    desc: `${codeProjects.length} projet${codeProjects.length > 1 ? 's' : ''} · Prototypes, ZIP & GitHub`,
+                    Icon: Code2,
                   },
                   {
                     id: 'shares' as ActiveView,

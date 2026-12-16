@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
+  CodeProject,
   CommunicationMode,
   GroundingSource,
   MemoryItem,
   MemoryMutationEvent,
   OsintFinding,
   PanelBriefing,
+  PrototypeScreen,
   SharedResource,
   SocialMediaResult,
 } from '../types/sora';
@@ -39,6 +41,8 @@ interface UseSoraLiveAudioOptions {
   onShareCreated?: (resource: SharedResource) => void;
   onShareUpdated?: (resource: SharedResource) => void;
   onPanelCreated?: (panel: PanelBriefing) => void;
+  onCodeProjectCreated?: (project: CodeProject) => void;
+  onPrototypesCreated?: (screens: PrototypeScreen[]) => void;
 }
 
 const HEADSET_LABEL_RE =
@@ -991,6 +995,8 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           results?: SocialMediaResult[];
           resource?: SharedResource;
           panel?: PanelBriefing;
+          project?: CodeProject;
+          screens?: PrototypeScreen[];
           voiceName?: string;
         };
         try {
@@ -1129,6 +1135,13 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           callbacksRef.current.onShareUpdated?.(msg.resource);
         } else if (msg.type === 'panelCreated' && msg.panel) {
           callbacksRef.current.onPanelCreated?.(msg.panel);
+        } else if (msg.type === 'codeProjectCreated' && msg.project) {
+          callbacksRef.current.onCodeProjectCreated?.(msg.project);
+        } else if (
+          msg.type === 'prototypesCreated' &&
+          Array.isArray(msg.screens)
+        ) {
+          callbacksRef.current.onPrototypesCreated?.(msg.screens);
         } else if (msg.type === 'closed') {
           if (hangupPendingRef.current || msg.graceful) {
             hangupPendingRef.current = true;

@@ -1,5 +1,7 @@
 import 'dotenv/config';
+import crypto from 'node:crypto';
 import express from 'express';
+import cookieParser from 'cookie-parser';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -64,9 +66,40 @@ import {
 } from './server/externalExchangesStore.ts';
 import { buildExpertPanelWithTangibleResources } from './server/panelTools.ts';
 import {
+  attachPrototypesToProject,
+  buildProjectZipBuffer,
+  deleteCodeProject,
+  generateComplexCodeProject,
+  getCodeProjectById,
+  iterateOnCodeProject,
+  listCodeProjects,
+  saveProjectGitHubDeployment,
+  updateCodeProjectFile,
+} from './server/codeStudio.ts';
+import { generatePrototypeScreens } from './server/prototypeEngine.ts';
+import {
+  GITHUB_AUTHORIZE_URL,
+  GITHUB_SCOPE,
+  GITHUB_TOKEN_URL,
+  SESSION_COOKIE_NAME,
+  STATE_COOKIE_NAME,
+  consumeOAuthState,
+  createOAuthState,
+  deleteGitHubSession,
+  deployProjectToGitHub,
+  fetchGitHubUserProfile,
+  getGitHubSession,
+  getRedirectUri,
+  isAllowedRequestOrigin,
+  isGitHubOAuthConfigured,
+  renderOAuthCallbackHtml,
+  saveGitHubSession,
+} from './server/githubOAuth.ts';
+import {
   CURATED_FEMALE_VOICES,
   type ChatAttachment,
   type ChatMessage,
+  type CodeProject,
   type CommunicationMode,
   type GroundingSource,
   type MemoryCategory,
@@ -76,6 +109,7 @@ import {
   type PanelBriefing,
   type PresentationFormat,
   type PresentationSlide,
+  type PrototypeScreen,
   type ResearchLinkItem,
   type SharedResource,
   type SocialMediaResult,
@@ -677,6 +711,65 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
       required: ['topic', 'problematic', 'panelists'],
     },
   },
+  {
+    name: 'create_ui_prototype',
+    description:
+      'Génère 2 à 4 captures d’écrans de prototype visuel très lisibles en haute définition (Desktop, Mobile Flow, Architecture) pour le projet de Babacar avant ou pendant le développement.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        brief: {
+          type: Type.STRING,
+          description:
+            'Description détaillée du projet ou de l’application à prototyper.',
+        },
+        primaryLanguage: {
+          type: Type.STRING,
+          description: 'Langage envisagé (ex: TypeScript, Python, Go, Rust, Flutter/Dart, Java, PHP, C#).',
+        },
+        framework: {
+          type: Type.STRING,
+          description: 'Framework ou stack envisagée (ex: React, FastAPI, Next.js, Laravel, Spring Boot, Flutter).',
+        },
+        screenCount: {
+          type: Type.NUMBER,
+          description: 'Nombre d’écrans de prototype à générer (2 à 4, par défaut 3).',
+        },
+      },
+      required: ['brief'],
+    },
+  },
+  {
+    name: 'build_code_project',
+    description:
+      'Code un projet logiciel complet et complexe dans n’importe quel langage de programmation (TypeScript, JavaScript, Python, Go, Rust, Java, C#, PHP, Ruby, C/C++, Kotlin, Swift, Dart/Flutter, SQL, Solidity, Bash, etc.), génère optionnellement des captures d’écrans de prototype lisibles, assemble l’archive ZIP complète téléchargeable et prépare le projet pour le déploiement direct sur le compte GitHub de Babacar.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        brief: {
+          type: Type.STRING,
+          description:
+            'Cahier des charges complet du projet à coder (fonctionnalités, architecture, API, UI, sécurité, tests).',
+        },
+        primaryLanguage: {
+          type: Type.STRING,
+          description:
+            'Langage principal demandé par Babacar ou recommandé (ex: TypeScript, Python, Go, Rust, Java, C#, PHP, C++, Swift, Kotlin, Dart/Flutter, Ruby, Solidity).',
+        },
+        framework: {
+          type: Type.STRING,
+          description:
+            'Framework ou plateforme cible (ex: React + Express, FastAPI, Django, Next.js, Spring Boot, Laravel, Gin, Actix, Flutter, .NET).',
+        },
+        includePrototypes: {
+          type: Type.BOOLEAN,
+          description:
+            'Si true (recommandé par défaut pour toute application), génère également 3 captures de prototype visuel lisibles incluses dans le dossier ZIP et prêtes pour GitHub.',
+        },
+      },
+      required: ['brief'],
+    },
+  },
 ];
 
 const searchWebTool: FunctionDeclaration = {
@@ -785,6 +878,8 @@ async function executeSoraTool(
     onShareCreated?: (resource: SharedResource) => void;
     onShareUpdated?: (resource: SharedResource) => void;
     onPanelCreated?: (panel: PanelBriefing) => void;
+    onCodeProjectCreated?: (project: CodeProject) => void;
+    onPrototypesCreated?: (screens: PrototypeScreen[]) => void;
   }
 ): Promise<Record<string, unknown>> {
   if (name === 'save_memory') {
@@ -1473,6 +1568,113 @@ Règles :
     }
   }
 
+  if (name === 'create_ui_prototype') {
+    const brief = typeof args.brief === 'string' ? args.brief.trim() : '';
+    if (!brief) {
+      return { error: 'Décris le projet à prototyper.' };
+    }
+    try {
+      const screens = await generatePrototypeScreens(ai, {
+        brief,
+        primaryLanguage:
+          typeof args.primaryLanguage === 'string'
+            ? args.primaryLanguage
+            : undefined,
+        framework:
+          typeof args.framework === 'string' ? args.framework : undefined,
+        screenCount:
+          typeof args.screenCount === 'number' ? args.screenCount : 3,
+      });
+      context.onPrototypesCreated?.(screens);
+      return {
+        created: true,
+        screenCount: screens.length,
+        screens: screens.map((s) => ({
+          id: s.id,
+          title: s.title,
+          screenType: s.screenType,
+          viewportLabel: s.viewportLabel,
+          annotations: s.annotations,
+        })),
+        instruction:
+          'Les captures d’écrans de prototype haute lisibilité s’affichent directement dans la discussion avec zoom plein écran et téléchargement PNG/SVG. Présente-les brièvement à Babacar et propose-lui soit d’ajuster le prototype, soit de lancer le développement complet avec ZIP et déploiement GitHub.',
+      };
+    } catch (err) {
+      console.error('Prototype generation error:', err);
+      return {
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de générer le prototype visuel pour le moment.',
+      };
+    }
+  }
+
+  if (name === 'build_code_project') {
+    const brief = typeof args.brief === 'string' ? args.brief.trim() : '';
+    if (!brief) {
+      return { error: 'Le cahier des charges du projet est requis.' };
+    }
+    const primaryLanguage =
+      typeof args.primaryLanguage === 'string' && args.primaryLanguage.trim()
+        ? args.primaryLanguage.trim()
+        : undefined;
+    const framework =
+      typeof args.framework === 'string' && args.framework.trim()
+        ? args.framework.trim()
+        : undefined;
+    const includePrototypes = args.includePrototypes !== false;
+
+    try {
+      let prototypes: PrototypeScreen[] = [];
+      if (includePrototypes) {
+        try {
+          prototypes = await generatePrototypeScreens(ai, {
+            brief,
+            primaryLanguage,
+            framework,
+            screenCount: 3,
+          });
+        } catch (protoErr) {
+          console.warn('Prototype sub-step skipped:', protoErr);
+        }
+      }
+
+      const project = await generateComplexCodeProject(ai, {
+        brief,
+        primaryLanguage,
+        framework,
+        prototypes,
+      });
+
+      context.onCodeProjectCreated?.(project);
+      return {
+        created: true,
+        projectId: project.id,
+        name: project.name,
+        primaryLanguage: project.primaryLanguage,
+        languages: project.languages,
+        framework: project.framework,
+        totalFiles: project.totalFiles,
+        prototypeCount: project.prototypes.length,
+        files: project.files.map((f) => f.path),
+        setupCommands: project.setupCommands,
+        runCommands: project.runCommands,
+        zipReady: true,
+        instruction:
+          'Le projet complet (fichiers source, architecture, captures de prototype lisibles, bouton de téléchargement du dossier complet en ZIP et bouton d’ouverture dans Studio Code pour déployer sur GitHub) s’affiche déjà directement dans la discussion. Résume clairement l’architecture à Babacar, indique-lui comment télécharger le ZIP complet immédiatement et comment déployer sur son compte GitHub depuis le Studio Code.',
+      };
+    } catch (err) {
+      console.error('Code project build error:', err);
+      return {
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de générer le projet de code pour le moment.',
+      };
+    }
+  }
+
   return { error: `Outil inconnu : ${name}` };
 }
 
@@ -2141,6 +2343,21 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
+  app.use(cookieParser());
+
+  const OAUTH_BASE_COOKIE_OPTIONS = {
+    httpOnly: true,
+    secure: true,
+    sameSite: 'none' as const,
+    path: '/',
+  };
+
+  const OAUTH_STATE_COOKIE_OPTIONS = {
+    httpOnly: true,
+    secure: true,
+    sameSite: 'none' as const,
+    path: '/auth/callback',
+  };
 
   app.get('/api/health', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -2181,6 +2398,472 @@ async function startServer() {
     revokeAuthToken(token);
     res.json({ ok: true });
   });
+
+  // --- GitHub OAuth 2.0 & Real Repository Deployment ---
+  app.get('/api/github/status', requireSoraAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+    const session = getGitHubSession(sid);
+    res.json({
+      configured: isGitHubOAuthConfigured(),
+      connected: Boolean(session),
+      callbackUrl: getRedirectUri('/auth/callback'),
+      user: session ? session.user : null,
+    });
+  });
+
+  app.get('/api/github/auth/url', requireSoraAuth, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const clientId = process.env['GITHUB_CLIENT_ID']?.trim();
+    if (!clientId || !process.env['GITHUB_CLIENT_SECRET']?.trim()) {
+      res.status(500).json({
+        error:
+          'Configurez GITHUB_CLIENT_ID et GITHUB_CLIENT_SECRET dans Settings > Secrets pour connecter le compte GitHub de Babacar.',
+        callbackUrl: getRedirectUri('/auth/callback'),
+      });
+      return;
+    }
+
+    const { state, nonce } = createOAuthState();
+    res.cookie(STATE_COOKIE_NAME, nonce, {
+      ...OAUTH_STATE_COOKIE_OPTIONS,
+      maxAge: 10 * 60 * 1000,
+    });
+
+    const redirectUri = getRedirectUri('/auth/callback');
+    const params = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: GITHUB_SCOPE,
+      state,
+    });
+
+    res.json({
+      url: `${GITHUB_AUTHORIZE_URL}?${params.toString()}`,
+      redirectUri,
+    });
+  });
+
+  app.get(['/auth/callback', '/auth/callback/'], async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const error =
+      typeof req.query['error'] === 'string' ? req.query['error'] : undefined;
+    const code =
+      typeof req.query['code'] === 'string' ? req.query['code'] : undefined;
+    const state =
+      typeof req.query['state'] === 'string' ? req.query['state'] : undefined;
+    const stateNonce = req.cookies?.[STATE_COOKIE_NAME] as string | undefined;
+
+    res.clearCookie(STATE_COOKIE_NAME, OAUTH_STATE_COOKIE_OPTIONS);
+
+    if (error || !code || !consumeOAuthState(state, stateNonce)) {
+      res
+        .status(400)
+        .type('html')
+        .send(
+          renderOAuthCallbackHtml(
+            false,
+            error || 'État OAuth invalide ou expiré. Réessayez.'
+          )
+        );
+      return;
+    }
+
+    try {
+      const tokenResp = await fetch(GITHUB_TOKEN_URL, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          client_id: process.env['GITHUB_CLIENT_ID'] || '',
+          client_secret: process.env['GITHUB_CLIENT_SECRET'] || '',
+          code,
+          redirect_uri: getRedirectUri('/auth/callback'),
+        }),
+      });
+
+      const tokenData = (await tokenResp.json()) as {
+        access_token?: string;
+        error?: string;
+        error_description?: string;
+      };
+      if (!tokenResp.ok || !tokenData.access_token) {
+        throw new Error(
+          tokenData.error_description ||
+            tokenData.error ||
+            'Échec de l’échange du jeton GitHub.'
+        );
+      }
+
+      const user = await fetchGitHubUserProfile(tokenData.access_token);
+      const sessionId = crypto.randomBytes(32).toString('hex');
+      saveGitHubSession(sessionId, tokenData.access_token, user);
+
+      res.cookie(SESSION_COOKIE_NAME, sessionId, {
+        ...OAUTH_BASE_COOKIE_OPTIONS,
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+      });
+      res.type('html').send(renderOAuthCallbackHtml(true));
+    } catch (err) {
+      console.error('GitHub OAuth callback error:', err);
+      res
+        .status(500)
+        .type('html')
+        .send(
+          renderOAuthCallbackHtml(
+            false,
+            err instanceof Error
+              ? err.message
+              : 'Impossible de finaliser la connexion GitHub.'
+          )
+        );
+    }
+  });
+
+  app.post('/api/github/logout', requireSoraAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedRequestOrigin(req.headers.origin)) {
+      res.status(403).json({ error: 'Origine non autorisée.' });
+      return;
+    }
+    const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+    deleteGitHubSession(sid);
+    res.clearCookie(SESSION_COOKIE_NAME, OAUTH_BASE_COOKIE_OPTIONS);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/github/deploy', requireSoraAuth, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedRequestOrigin(req.headers.origin)) {
+      res.status(403).json({ error: 'Origine non autorisée.' });
+      return;
+    }
+    const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+    const session = getGitHubSession(sid);
+    if (!session) {
+      res.status(401).json({
+        error:
+          'Connectez d’abord le compte GitHub de Babacar avant de déployer.',
+      });
+      return;
+    }
+
+    const body = req.body as {
+      projectId?: unknown;
+      repoName?: unknown;
+      description?: unknown;
+      isPrivate?: unknown;
+      branch?: unknown;
+      commitMessage?: unknown;
+      includePrototypes?: unknown;
+      enablePages?: unknown;
+    };
+
+    const projectId =
+      typeof body?.projectId === 'string' ? body.projectId.trim() : '';
+    const project = getCodeProjectById(projectId);
+    if (!project) {
+      res.status(404).json({ error: 'Projet introuvable.' });
+      return;
+    }
+
+    const repoName =
+      typeof body?.repoName === 'string' && body.repoName.trim()
+        ? body.repoName.trim()
+        : project.slug;
+
+    try {
+      const deployment = await deployProjectToGitHub({
+        accessToken: session.accessToken,
+        owner: session.user.login,
+        project,
+        repoName,
+        description:
+          typeof body?.description === 'string'
+            ? body.description
+            : project.description,
+        isPrivate: body?.isPrivate !== false,
+        branch:
+          typeof body?.branch === 'string' && body.branch.trim()
+            ? body.branch.trim()
+            : 'main',
+        commitMessage:
+          typeof body?.commitMessage === 'string'
+            ? body.commitMessage
+            : undefined,
+        includePrototypes: body?.includePrototypes !== false,
+        enablePages: Boolean(body?.enablePages),
+      });
+
+      const updated = saveProjectGitHubDeployment(project.id, deployment);
+      res.json({
+        ok: true,
+        deployment,
+        project: updated ?? project,
+      });
+    } catch (err) {
+      console.error('GitHub deploy error:', err);
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Échec du déploiement sur GitHub.',
+      });
+    }
+  });
+
+  // --- Studio Code, Readable Prototypes & Complete ZIP Export ---
+  app.get('/api/studio/projects', requireSoraAuth, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ projects: listCodeProjects() });
+  });
+
+  app.get('/api/studio/projects/:id', requireSoraAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const project = getCodeProjectById(req.params.id);
+    if (!project) {
+      res.status(404).json({ error: 'Projet introuvable.' });
+      return;
+    }
+    res.json({ project });
+  });
+
+  app.delete('/api/studio/projects/:id', requireSoraAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ok = deleteCodeProject(req.params.id);
+    if (!ok) {
+      res.status(404).json({ error: 'Projet introuvable.' });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  app.post('/api/studio/prototype', requireSoraAuth, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body as {
+      brief?: unknown;
+      primaryLanguage?: unknown;
+      framework?: unknown;
+      screenCount?: unknown;
+      projectId?: unknown;
+    };
+    const brief = typeof body?.brief === 'string' ? body.brief.trim() : '';
+    if (!brief || brief.length < 4) {
+      res
+        .status(400)
+        .json({ error: 'Décrivez votre projet pour générer le prototype.' });
+      return;
+    }
+
+    try {
+      const screens = await generatePrototypeScreens(ai, {
+        brief,
+        primaryLanguage:
+          typeof body?.primaryLanguage === 'string'
+            ? body.primaryLanguage
+            : undefined,
+        framework:
+          typeof body?.framework === 'string' ? body.framework : undefined,
+        screenCount:
+          typeof body?.screenCount === 'number' ? body.screenCount : 3,
+      });
+
+      let updatedProject: CodeProject | null = null;
+      if (typeof body?.projectId === 'string' && body.projectId.trim()) {
+        updatedProject = attachPrototypesToProject(
+          body.projectId.trim(),
+          screens
+        );
+      }
+
+      res.status(201).json({
+        screens,
+        project: updatedProject,
+      });
+    } catch (err) {
+      console.error('Studio prototype error:', err);
+      res.status(500).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de générer les captures de prototype.',
+      });
+    }
+  });
+
+  app.post('/api/studio/projects', requireSoraAuth, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body as {
+      brief?: unknown;
+      primaryLanguage?: unknown;
+      framework?: unknown;
+      prototypes?: unknown;
+      generatePrototypes?: unknown;
+    };
+    const brief = typeof body?.brief === 'string' ? body.brief.trim() : '';
+    if (!brief || brief.length < 4) {
+      res.status(400).json({
+        error: 'Décrivez le projet complexe à coder.',
+      });
+      return;
+    }
+
+    const primaryLanguage =
+      typeof body?.primaryLanguage === 'string' && body.primaryLanguage.trim()
+        ? body.primaryLanguage.trim()
+        : undefined;
+    const framework =
+      typeof body?.framework === 'string' && body.framework.trim()
+        ? body.framework.trim()
+        : undefined;
+
+    try {
+      let prototypes: PrototypeScreen[] = Array.isArray(body?.prototypes)
+        ? (body.prototypes as PrototypeScreen[]).filter(
+            (p) =>
+              p &&
+              typeof p.id === 'string' &&
+              typeof p.svgContent === 'string' &&
+              typeof p.fileName === 'string'
+          )
+        : [];
+
+      if (prototypes.length === 0 && body?.generatePrototypes !== false) {
+        try {
+          prototypes = await generatePrototypeScreens(ai, {
+            brief,
+            primaryLanguage,
+            framework,
+            screenCount: 3,
+          });
+        } catch (protoErr) {
+          console.warn('Auto prototype generation skipped:', protoErr);
+        }
+      }
+
+      const project = await generateComplexCodeProject(ai, {
+        brief,
+        primaryLanguage,
+        framework,
+        prototypes,
+      });
+
+      res.status(201).json({ project });
+    } catch (err) {
+      console.error('Studio project creation error:', err);
+      res.status(500).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de générer le projet pour le moment.',
+      });
+    }
+  });
+
+  app.post('/api/studio/projects/:id/iterate', requireSoraAuth, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body as { instruction?: unknown };
+    const instruction =
+      typeof body?.instruction === 'string' ? body.instruction.trim() : '';
+    if (!instruction || instruction.length < 3) {
+      res.status(400).json({
+        error: 'Indiquez l’évolution ou correction souhaitée.',
+      });
+      return;
+    }
+    try {
+      const project = await iterateOnCodeProject(ai, req.params.id, instruction);
+      res.json({ project });
+    } catch (err) {
+      console.error('Studio iterate error:', err);
+      res.status(500).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de faire évoluer le projet.',
+      });
+    }
+  });
+
+  app.put('/api/studio/projects/:id/files', requireSoraAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body as {
+      path?: unknown;
+      content?: unknown;
+      language?: unknown;
+    };
+    try {
+      const updated = updateCodeProjectFile(
+        req.params.id,
+        body?.path,
+        body?.content,
+        typeof body?.language === 'string' ? body.language : undefined
+      );
+      if (!updated) {
+        res.status(400).json({ error: 'Projet ou chemin de fichier invalide.' });
+        return;
+      }
+      res.json({ project: updated });
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible d’enregistrer ce fichier.',
+      });
+    }
+  });
+
+  app.get('/api/studio/projects/:id/zip', requireSoraAuth, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const project = getCodeProjectById(req.params.id);
+    if (!project) {
+      res.status(404).json({ error: 'Projet introuvable.' });
+      return;
+    }
+    try {
+      const zipBuffer = await buildProjectZipBuffer(project, true);
+      const safeFileName = `${project.slug || 'sora-project'}.zip`;
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${safeFileName}"`
+      );
+      res.setHeader('Content-Length', String(zipBuffer.length));
+      res.send(zipBuffer);
+    } catch (err) {
+      console.error('ZIP build error:', err);
+      res
+        .status(500)
+        .json({ error: 'Impossible de générer l’archive ZIP complète.' });
+    }
+  });
+
+  app.get(
+    '/api/studio/projects/:id/prototypes/:screenId.svg',
+    requireSoraAuth,
+    (req, res) => {
+      const project = getCodeProjectById(req.params.id);
+      const screen = project?.prototypes.find(
+        (p) => p.id === req.params.screenId
+      );
+      if (!screen) {
+        res.status(404).send('Prototype introuvable.');
+        return;
+      }
+      res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+      );
+      res.send(screen.svgContent);
+    }
+  );
 
   app.post('/api/upload', requireSoraAuth, (req, res) => {
     uploadMiddleware.single('file')(req, res, (err) => {
@@ -2736,6 +3419,10 @@ async function startServer() {
             onShareCreated: (resource) => sendEvent({ type: 'share', resource }),
             onShareUpdated: (resource) => sendEvent({ type: 'shareUpdate', resource }),
             onPanelCreated: (panel) => sendEvent({ type: 'panel', panel }),
+            onCodeProjectCreated: (project) =>
+              sendEvent({ type: 'codeProject', project }),
+            onPrototypesCreated: (screens) =>
+              sendEvent({ type: 'prototypes', screens }),
           });
           functionResponseParts.push({
             functionResponse: {
@@ -3697,6 +4384,10 @@ async function startServer() {
                 safeSend({ type: 'shareUpdated', resource }),
               onPanelCreated: (panel) =>
                 safeSend({ type: 'panelCreated', panel }),
+              onCodeProjectCreated: (project) =>
+                safeSend({ type: 'codeProjectCreated', project }),
+              onPrototypesCreated: (screens) =>
+                safeSend({ type: 'prototypesCreated', screens }),
             }
           );
           if (isWebTool) {
@@ -4332,6 +5023,10 @@ async function startServer() {
                         safeSend({ type: 'shareUpdated', resource }),
                       onPanelCreated: (panel) =>
                         safeSend({ type: 'panelCreated', panel }),
+                      onCodeProjectCreated: (project) =>
+                        safeSend({ type: 'codeProjectCreated', project }),
+                      onPrototypesCreated: (screens) =>
+                        safeSend({ type: 'prototypesCreated', screens }),
                     }
                   );
                   if (isWebTool) {

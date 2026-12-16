@@ -1,0 +1,549 @@
+import crypto from 'node:crypto';
+import type { CodeProject, GitHubDeploymentInfo } from '../src/types/sora.ts';
+import { sanitizeProjectFilePath } from './codeStudio.ts';
+
+const STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const MAX_PENDING_STATES = 1000;
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const MAX_SESSIONS = 5000;
+
+export const GITHUB_AUTHORIZE_URL = 'https://github.com/login/oauth/authorize';
+export const GITHUB_TOKEN_URL = 'https://github.com/login/oauth/access_token';
+export const GITHUB_SCOPE = 'repo read:user';
+
+export const STATE_COOKIE_NAME = 'oauth_state_nonce';
+export const SESSION_COOKIE_NAME = 'oauth_session';
+
+export interface GitHubUserProfile {
+  login: string;
+  name: string | null;
+  avatarUrl: string | null;
+  htmlUrl: string;
+}
+
+interface PendingStateEntry {
+  nonceHash: string;
+  expiresAt: number;
+}
+
+interface GitHubSessionEntry {
+  accessToken: string;
+  user: GitHubUserProfile;
+  expiresAt: number;
+}
+
+const globalStore = globalThis as typeof globalThis & {
+  __soraGithubPendingStates?: Map<string, PendingStateEntry>;
+  __soraGithubSessions?: Map<string, GitHubSessionEntry>;
+};
+
+const pendingStates = (globalStore.__soraGithubPendingStates ??= new Map());
+const sessions = (globalStore.__soraGithubSessions ??= new Map());
+
+export function getAppUrl(): string {
+  const raw = process.env['APP_URL'] || 'http://localhost:3000';
+  return raw.replace(/\/+$/, '');
+}
+
+export function getExpectedOrigin(): string {
+  return new URL(getAppUrl()).origin;
+}
+
+export function isAllowedRequestOrigin(originHeader: string | undefined): boolean {
+  return Boolean(originHeader && originHeader === getExpectedOrigin());
+}
+
+export function getRedirectUri(callbackPath = '/auth/callback'): string {
+  return `${getAppUrl()}${callbackPath}`;
+}
+
+export function isGitHubOAuthConfigured(): boolean {
+  return Boolean(
+    process.env['GITHUB_CLIENT_ID']?.trim() &&
+      process.env['GITHUB_CLIENT_SECRET']?.trim()
+  );
+}
+
+function sha256Hex(value: string): string {
+  return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
+}
+
+export function createOAuthState(): { state: string; nonce: string } {
+  const now = Date.now();
+  for (const [key, entry] of pendingStates.entries()) {
+    if (entry.expiresAt <= now) pendingStates.delete(key);
+  }
+  while (pendingStates.size >= MAX_PENDING_STATES) {
+    const oldestKey = pendingStates.keys().next().value;
+    if (!oldestKey) break;
+    pendingStates.delete(oldestKey);
+  }
+  const state = crypto.randomBytes(32).toString('hex');
+  const nonce = crypto.randomBytes(32).toString('hex');
+  pendingStates.set(state, {
+    nonceHash: sha256Hex(nonce),
+    expiresAt: now + STATE_TTL_MS,
+  });
+  return { state, nonce };
+}
+
+export function consumeOAuthState(
+  incomingState: string | undefined,
+  cookieNonce: string | undefined
+): boolean {
+  if (!incomingState || !cookieNonce) return false;
+  const entry = pendingStates.get(incomingState);
+  if (!entry) return false;
+  pendingStates.delete(incomingState); // Single-use
+  if (entry.expiresAt <= Date.now()) return false;
+
+  const expectedBuf = Buffer.from(entry.nonceHash, 'utf8');
+  const actualBuf = Buffer.from(sha256Hex(cookieNonce), 'utf8');
+  return (
+    expectedBuf.length === actualBuf.length &&
+    crypto.timingSafeEqual(expectedBuf, actualBuf)
+  );
+}
+
+export function saveGitHubSession(
+  sessionId: string,
+  accessToken: string,
+  user: GitHubUserProfile
+): void {
+  const now = Date.now();
+  for (const [key, entry] of sessions.entries()) {
+    if (entry.expiresAt <= now) sessions.delete(key);
+  }
+  while (sessions.size >= MAX_SESSIONS) {
+    const oldestKey = sessions.keys().next().value;
+    if (!oldestKey) break;
+    sessions.delete(oldestKey);
+  }
+  sessions.set(sessionId, {
+    accessToken,
+    user,
+    expiresAt: now + SESSION_TTL_MS,
+  });
+}
+
+export function getGitHubSession(
+  sessionId: string | undefined
+): GitHubSessionEntry | null {
+  if (!sessionId) return null;
+  const entry = sessions.get(sessionId);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    sessions.delete(sessionId);
+    return null;
+  }
+  return entry;
+}
+
+export function deleteGitHubSession(sessionId: string | undefined): void {
+  if (sessionId) sessions.delete(sessionId);
+}
+
+export function renderOAuthCallbackHtml(
+  success: boolean,
+  errorMessage?: string
+): string {
+  const payload = success
+    ? { type: 'OAUTH_AUTH_SUCCESS' }
+    : { type: 'OAUTH_AUTH_ERROR', error: errorMessage || 'Authentication failed' };
+  const safeJson = JSON.stringify(payload).replace(/</g, '\\u003c');
+  const statusText = success
+    ? 'Connexion GitHub réussie. Cette fenêtre va se fermer automatiquement.'
+    : 'La connexion GitHub a échoué. Vous pouvez fermer cette fenêtre et réessayer.';
+
+  return `<!doctype html>
+<html lang="fr">
+  <head><meta charset="utf-8" /><title>Connexion GitHub · Sora</title></head>
+  <body style="font-family:system-ui,-apple-system,sans-serif;padding:24px;color:#18181b;background:#f6f6f3;">
+    <script>
+      (function () {
+        var msg = ${safeJson};
+        if (window.opener) {
+          window.opener.postMessage(msg, window.location.origin);
+          window.close();
+        } else {
+          window.location.href = '/';
+        }
+      })();
+    </script>
+    <p>${statusText}</p>
+  </body>
+</html>`;
+}
+
+async function githubApiFetch<T = unknown>(
+  accessToken: string,
+  apiPath: string,
+  init: RequestInit = {}
+): Promise<{ status: number; ok: boolean; data: T }> {
+  const res = await fetch(`https://api.github.com${apiPath}`, {
+    ...init,
+    headers: {
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${accessToken}`,
+      'X-GitHub-Api-Version': '2022-11-28',
+      'User-Agent': 'sora-studio-app',
+      ...(init.headers || {}),
+    },
+  });
+  const text = await res.text();
+  let data: unknown = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    data = { message: text };
+  }
+  return { status: res.status, ok: res.ok, data: data as T };
+}
+
+export async function fetchGitHubUserProfile(
+  accessToken: string
+): Promise<GitHubUserProfile> {
+  const resp = await githubApiFetch<{
+    login?: string;
+    name?: string | null;
+    avatar_url?: string | null;
+    html_url?: string;
+    message?: string;
+  }>(accessToken, '/user');
+
+  if (!resp.ok || !resp.data.login) {
+    throw new Error(
+      resp.data.message || 'Impossible de récupérer le profil GitHub.'
+    );
+  }
+
+  return {
+    login: resp.data.login,
+    name: resp.data.name ?? null,
+    avatarUrl: resp.data.avatar_url ?? null,
+    htmlUrl: resp.data.html_url || `https://github.com/${resp.data.login}`,
+  };
+}
+
+const REPO_NAME_RE = /^[a-zA-Z0-9._-]{1,100}$/;
+const BRANCH_NAME_RE = /^[a-zA-Z0-9._/-]{1,64}$/;
+
+export async function deployProjectToGitHub(options: {
+  accessToken: string;
+  owner: string;
+  project: CodeProject;
+  repoName: string;
+  description?: string;
+  isPrivate: boolean;
+  branch?: string;
+  commitMessage?: string;
+  includePrototypes?: boolean;
+  enablePages?: boolean;
+}): Promise<GitHubDeploymentInfo> {
+  const {
+    accessToken,
+    owner,
+    project,
+    repoName,
+    description,
+    isPrivate,
+    includePrototypes = true,
+    enablePages = false,
+  } = options;
+  const branch = (options.branch || 'main').trim();
+  const commitMessage =
+    options.commitMessage?.trim() ||
+    `feat: initial deployment of ${project.name} by Sora Studio`;
+
+  if (!REPO_NAME_RE.test(repoName)) {
+    throw new Error(
+      'Nom de dépôt GitHub invalide (utilisez uniquement lettres, chiffres, tirets, points ou underscores).'
+    );
+  }
+  if (
+    !BRANCH_NAME_RE.test(branch) ||
+    branch.includes('..') ||
+    branch.startsWith('/') ||
+    branch.endsWith('/')
+  ) {
+    throw new Error('Nom de branche Git invalide.');
+  }
+
+  const encodedOwner = encodeURIComponent(owner);
+  const encodedRepo = encodeURIComponent(repoName);
+
+  // 1. Check if repository exists; create it if missing
+  let repoCheck = await githubApiFetch<{
+    html_url?: string;
+    default_branch?: string;
+    private?: boolean;
+    message?: string;
+  }>(accessToken, `/repos/${encodedOwner}/${encodedRepo}`);
+
+  let targetBranch = branch;
+  let repoHtmlUrl = `https://github.com/${owner}/${repoName}`;
+  let actualPrivate = isPrivate;
+
+  if (repoCheck.status === 404) {
+    const created = await githubApiFetch<{
+      html_url?: string;
+      default_branch?: string;
+      private?: boolean;
+      message?: string;
+    }>(accessToken, '/user/repos', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: repoName,
+        description: (description || project.description || '').slice(0, 300),
+        private: isPrivate,
+        auto_init: true,
+      }),
+    });
+
+    if (!created.ok) {
+      throw new Error(
+        created.data.message ||
+          `Impossible de créer le dépôt GitHub (${created.status}).`
+      );
+    }
+    repoHtmlUrl = created.data.html_url || repoHtmlUrl;
+    targetBranch = created.data.default_branch || targetBranch;
+    actualPrivate = Boolean(created.data.private);
+
+    // Brief wait so GitHub finishes initializing the initial commit ref
+    await new Promise((r) => setTimeout(r, 900));
+  } else if (!repoCheck.ok) {
+    throw new Error(
+      repoCheck.data.message ||
+        `Impossible d’accéder au dépôt GitHub (${repoCheck.status}).`
+    );
+  } else {
+    repoHtmlUrl = repoCheck.data.html_url || repoHtmlUrl;
+    actualPrivate = Boolean(repoCheck.data.private);
+  }
+
+  // 2. Collect all safe project files + optional prototype captures
+  const filesToPush: Array<{ path: string; content: string }> = [];
+  const seen = new Set<string>();
+
+  for (const file of project.files) {
+    const safePath = sanitizeProjectFilePath(file.path);
+    if (!safePath || seen.has(safePath)) continue;
+    seen.add(safePath);
+    filesToPush.push({ path: safePath, content: file.content });
+  }
+
+  if (includePrototypes && Array.isArray(project.prototypes)) {
+    for (const screen of project.prototypes) {
+      const safeName = sanitizeProjectFilePath(`prototypes/${screen.fileName}`);
+      if (!safeName || seen.has(safeName)) continue;
+      seen.add(safeName);
+      filesToPush.push({ path: safeName, content: screen.svgContent });
+    }
+  }
+
+  if (filesToPush.length === 0) {
+    throw new Error('Aucun fichier à déployer sur GitHub.');
+  }
+
+  // 3. Get current branch reference (or initialize empty repo if unborn HEAD)
+  let refResp = await githubApiFetch<{
+    object?: { sha?: string };
+    message?: string;
+  }>(
+    accessToken,
+    `/repos/${encodedOwner}/${encodedRepo}/git/ref/heads/${encodeURIComponent(
+      targetBranch
+    )}`
+  );
+
+  if (refResp.status === 404 || refResp.status === 409) {
+    // Bootstrap empty repository with README.md
+    const readme =
+      filesToPush.find((f) => f.path.toLowerCase() === 'readme.md')?.content ||
+      `# ${project.name}\n\n${project.description}\n`;
+    const initResp = await githubApiFetch<{ message?: string }>(
+      accessToken,
+      `/repos/${encodedOwner}/${encodedRepo}/contents/README.md`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: 'chore: initialize repository',
+          content: Buffer.from(readme, 'utf8').toString('base64'),
+          branch: targetBranch,
+        }),
+      }
+    );
+    if (!initResp.ok && initResp.status !== 422) {
+      throw new Error(
+        initResp.data.message || 'Impossible d’initialiser la branche GitHub.'
+      );
+    }
+    await new Promise((r) => setTimeout(r, 600));
+    refResp = await githubApiFetch<{
+      object?: { sha?: string };
+      message?: string;
+    }>(
+      accessToken,
+      `/repos/${encodedOwner}/${encodedRepo}/git/ref/heads/${encodeURIComponent(
+        targetBranch
+      )}`
+    );
+  }
+
+  const headCommitSha = refResp.data.object?.sha;
+  if (!refResp.ok || !headCommitSha) {
+    throw new Error(
+      refResp.data.message ||
+        `Branche « ${targetBranch} » introuvable sur le dépôt GitHub.`
+    );
+  }
+
+  const commitResp = await githubApiFetch<{
+    tree?: { sha?: string };
+    message?: string;
+  }>(
+    accessToken,
+    `/repos/${encodedOwner}/${encodedRepo}/git/commits/${headCommitSha}`
+  );
+  const baseTreeSha = commitResp.data.tree?.sha;
+  if (!commitResp.ok || !baseTreeSha) {
+    throw new Error('Impossible de lire l’arborescence Git actuelle.');
+  }
+
+  // 4. Create Git blobs in small batches
+  const treeEntries: Array<{
+    path: string;
+    mode: '100644';
+    type: 'blob';
+    sha: string;
+  }> = [];
+
+  const BATCH_SIZE = 5;
+  for (let i = 0; i < filesToPush.length; i += BATCH_SIZE) {
+    const batch = filesToPush.slice(i, i + BATCH_SIZE);
+    const results = await Promise.all(
+      batch.map(async (f) => {
+        const blobResp = await githubApiFetch<{ sha?: string; message?: string }>(
+          accessToken,
+          `/repos/${encodedOwner}/${encodedRepo}/git/blobs`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              content: Buffer.from(f.content, 'utf8').toString('base64'),
+              encoding: 'base64',
+            }),
+          }
+        );
+        if (!blobResp.ok || !blobResp.data.sha) {
+          throw new Error(
+            blobResp.data.message || `Échec d’envoi du fichier ${f.path}.`
+          );
+        }
+        return {
+          path: f.path,
+          mode: '100644' as const,
+          type: 'blob' as const,
+          sha: blobResp.data.sha,
+        };
+      })
+    );
+    treeEntries.push(...results);
+  }
+
+  // 5. Create new tree & commit & fast-forward branch ref
+  const treeResp = await githubApiFetch<{ sha?: string; message?: string }>(
+    accessToken,
+    `/repos/${encodedOwner}/${encodedRepo}/git/trees`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        base_tree: baseTreeSha,
+        tree: treeEntries,
+      }),
+    }
+  );
+  if (!treeResp.ok || !treeResp.data.sha) {
+    throw new Error(
+      treeResp.data.message || 'Impossible de créer le tree Git sur GitHub.'
+    );
+  }
+
+  const newCommitResp = await githubApiFetch<{ sha?: string; message?: string }>(
+    accessToken,
+    `/repos/${encodedOwner}/${encodedRepo}/git/commits`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: commitMessage,
+        tree: treeResp.data.sha,
+        parents: [headCommitSha],
+      }),
+    }
+  );
+  if (!newCommitResp.ok || !newCommitResp.data.sha) {
+    throw new Error(
+      newCommitResp.data.message || 'Impossible de créer le commit Git.'
+    );
+  }
+
+  const updateRefResp = await githubApiFetch<{ message?: string }>(
+    accessToken,
+    `/repos/${encodedOwner}/${encodedRepo}/git/refs/heads/${encodeURIComponent(
+      targetBranch
+    )}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sha: newCommitResp.data.sha,
+        force: false,
+      }),
+    }
+  );
+  if (!updateRefResp.ok) {
+    throw new Error(
+      updateRefResp.data.message || 'Impossible de mettre à jour la branche.'
+    );
+  }
+
+  // 6. Optional GitHub Pages activation for web projects with root index.html
+  let pagesUrl: string | undefined;
+  const hasRootIndex = filesToPush.some(
+    (f) => f.path.toLowerCase() === 'index.html'
+  );
+  if (enablePages && hasRootIndex && !actualPrivate) {
+    const pagesResp = await githubApiFetch<{ html_url?: string }>(
+      accessToken,
+      `/repos/${encodedOwner}/${encodedRepo}/pages`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          source: { branch: targetBranch, path: '/' },
+        }),
+      }
+    );
+    if (pagesResp.ok && pagesResp.data.html_url) {
+      pagesUrl = pagesResp.data.html_url;
+    } else if (pagesResp.status === 409) {
+      pagesUrl = `https://${owner.toLowerCase()}.github.io/${repoName}/`;
+    }
+  }
+
+  return {
+    owner,
+    repoName,
+    repoUrl: repoHtmlUrl,
+    branch: targetBranch,
+    commitSha: newCommitResp.data.sha,
+    isPrivate: actualPrivate,
+    pagesUrl,
+    deployedAt: Date.now(),
+  };
+}
