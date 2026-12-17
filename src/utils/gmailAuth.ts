@@ -18,6 +18,153 @@ import {
 
 export const GMAIL_SCOPES = ['https://www.googleapis.com/auth/gmail.readonly'];
 
+const viteEnv =
+  (import.meta as { env?: Record<string, string | undefined> }).env ?? {};
+
+const effectiveFirebaseConfig = {
+  ...firebaseConfig,
+  ...(viteEnv.VITE_FIREBASE_API_KEY
+    ? { apiKey: String(viteEnv.VITE_FIREBASE_API_KEY) }
+    : {}),
+  ...(viteEnv.VITE_FIREBASE_AUTH_DOMAIN
+    ? { authDomain: String(viteEnv.VITE_FIREBASE_AUTH_DOMAIN) }
+    : {}),
+  ...(viteEnv.VITE_FIREBASE_PROJECT_ID
+    ? { projectId: String(viteEnv.VITE_FIREBASE_PROJECT_ID) }
+    : {}),
+  ...(viteEnv.VITE_FIREBASE_APP_ID
+    ? { appId: String(viteEnv.VITE_FIREBASE_APP_ID) }
+    : {}),
+};
+
+export interface FirebaseAuthorizedDomainsInfo {
+  hostname: string;
+  projectId: string;
+  settingsUrl: string;
+}
+
+export function getFirebaseAuthorizedDomainsInfo(): FirebaseAuthorizedDomainsInfo {
+  const hostname =
+    typeof window !== 'undefined' && window.location?.hostname
+      ? window.location.hostname
+      : 'votre-domaine';
+  const projectId = effectiveFirebaseConfig.projectId || 'gen-lang-client-0008548551';
+  return {
+    hostname,
+    projectId,
+    settingsUrl: `https://console.firebase.google.com/project/${encodeURIComponent(projectId)}/authentication/settings`,
+  };
+}
+
+export class GmailPopupAuthError extends Error {
+  readonly code: string;
+  readonly hostname: string;
+  readonly firebaseProjectId: string;
+  readonly authorizedDomainsUrl: string;
+  readonly canUseImapFallback: boolean;
+
+  constructor(opts: {
+    code: string;
+    message: string;
+    hostname: string;
+    firebaseProjectId: string;
+    authorizedDomainsUrl: string;
+    canUseImapFallback?: boolean;
+  }) {
+    super(opts.message);
+    this.name = 'GmailPopupAuthError';
+    this.code = opts.code;
+    this.hostname = opts.hostname;
+    this.firebaseProjectId = opts.firebaseProjectId;
+    this.authorizedDomainsUrl = opts.authorizedDomainsUrl;
+    this.canUseImapFallback = Boolean(opts.canUseImapFallback);
+  }
+}
+
+export function mapFirebasePopupError(err: unknown): GmailPopupAuthError {
+  if (err instanceof GmailPopupAuthError) return err;
+  const info = getFirebaseAuthorizedDomainsInfo();
+  const rawCode =
+    typeof err === 'object' &&
+    err !== null &&
+    'code' in err &&
+    typeof (err as { code?: unknown }).code === 'string'
+      ? (err as { code: string }).code
+      : '';
+  const rawMsg = err instanceof Error ? err.message : String(err || '');
+  const code =
+    rawCode ||
+    (rawMsg.includes('auth/unauthorized-domain')
+      ? 'auth/unauthorized-domain'
+      : rawMsg.includes('auth/popup-blocked')
+      ? 'auth/popup-blocked'
+      : rawMsg.includes('auth/popup-closed-by-user')
+      ? 'auth/popup-closed-by-user'
+      : rawMsg.includes('auth/cancelled-popup-request')
+      ? 'auth/cancelled-popup-request'
+      : rawMsg.includes('auth/network-request-failed')
+      ? 'auth/network-request-failed'
+      : 'auth/unknown');
+
+  if (code === 'auth/unauthorized-domain') {
+    return new GmailPopupAuthError({
+      code,
+      hostname: info.hostname,
+      firebaseProjectId: info.projectId,
+      authorizedDomainsUrl: info.settingsUrl,
+      canUseImapFallback: true,
+      message: `La connexion Google par pop-up est bloquée sur « ${info.hostname} » car ce domaine n’est pas encore ajouté aux domaines autorisés de Firebase. Ajoutez-le dans Firebase ou connectez votre adresse immédiatement via IMAP.`,
+    });
+  }
+  if (code === 'auth/popup-blocked') {
+    return new GmailPopupAuthError({
+      code,
+      hostname: info.hostname,
+      firebaseProjectId: info.projectId,
+      authorizedDomainsUrl: info.settingsUrl,
+      canUseImapFallback: true,
+      message:
+        'La fenêtre de connexion Google a été bloquée par votre navigateur. Autorisez les pop-ups pour ce site ou utilisez la connexion IMAP.',
+    });
+  }
+  if (
+    code === 'auth/popup-closed-by-user' ||
+    code === 'auth/cancelled-popup-request'
+  ) {
+    return new GmailPopupAuthError({
+      code,
+      hostname: info.hostname,
+      firebaseProjectId: info.projectId,
+      authorizedDomainsUrl: info.settingsUrl,
+      canUseImapFallback: true,
+      message:
+        'La fenêtre de connexion Google a été fermée avant la fin de l’autorisation.',
+    });
+  }
+  if (code === 'auth/network-request-failed') {
+    return new GmailPopupAuthError({
+      code,
+      hostname: info.hostname,
+      firebaseProjectId: info.projectId,
+      authorizedDomainsUrl: info.settingsUrl,
+      canUseImapFallback: true,
+      message:
+        'Erreur réseau lors de la connexion Google. Vérifiez votre accès internet et réessayez.',
+    });
+  }
+  return new GmailPopupAuthError({
+    code,
+    hostname: info.hostname,
+    firebaseProjectId: info.projectId,
+    authorizedDomainsUrl: info.settingsUrl,
+    canUseImapFallback: true,
+    message:
+      rawMsg && !rawMsg.startsWith('Firebase:')
+        ? rawMsg
+        : 'Impossible de finaliser la connexion Google. Vous pouvez réessayer ou utiliser la connexion IMAP en lecture seule.',
+  });
+}
+
 let firebaseAppInstance: FirebaseApp | null = null;
 let firebaseAuthInstance: Auth | null = null;
 let currentFirebaseUser: User | null = null;
@@ -25,7 +172,7 @@ let currentFirebaseUser: User | null = null;
 function ensureFirebaseAuth(): Auth {
   if (!firebaseAppInstance) {
     firebaseAppInstance =
-      getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+      getApps().length > 0 ? getApp() : initializeApp(effectiveFirebaseConfig);
   }
   if (!firebaseAuthInstance) {
     firebaseAuthInstance = getAuth(firebaseAppInstance);
@@ -74,7 +221,12 @@ export async function googleSignInForGmail(
   }
   provider.setCustomParameters(customParams);
 
-  const result = await signInWithPopup(auth, provider);
+  let result;
+  try {
+    result = await signInWithPopup(auth, provider);
+  } catch (err) {
+    throw mapFirebasePopupError(err);
+  }
   const credential = GoogleAuthProvider.credentialFromResult(result);
   const accessToken = credential?.accessToken ?? '';
   const email = (result.user.email ?? '').trim().toLowerCase();

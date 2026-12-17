@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
+  Check,
+  Copy,
   ExternalLink,
   Inbox,
   Layers,
@@ -8,6 +10,7 @@ import {
   MessageSquare,
   RefreshCw,
   Search,
+  ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
 import type {
@@ -28,7 +31,11 @@ import {
   removeImapSession,
   setImapSession,
 } from '../utils/authSession';
-import { googleSignInForGmail, logoutGmail } from '../utils/gmailAuth';
+import {
+  GmailPopupAuthError,
+  googleSignInForGmail,
+  logoutGmail,
+} from '../utils/gmailAuth';
 import {
   GmailConnectCard,
   GmailInboxCard,
@@ -88,6 +95,11 @@ export function OsintPanel({
     useState(false);
   const [gmailInboxQuery, setGmailInboxQuery] = useState('');
   const [gmailError, setGmailError] = useState<string | null>(null);
+  const [domainAuthHelp, setDomainAuthHelp] = useState<{
+    hostname: string;
+    settingsUrl: string;
+  } | null>(null);
+  const [copiedDomain, setCopiedDomain] = useState(false);
   const [mailAuthPrompt, setMailAuthPrompt] = useState<GmailAuthPrompt | null>(
     null
   );
@@ -280,8 +292,42 @@ export function OsintPanel({
     }
   };
 
+  const openGmailImapFallback = () => {
+    const candidateEmail = (
+      gmailTargetEmail ||
+      extEmail ||
+      gmailConnectedEmail ||
+      ''
+    )
+      .trim()
+      .toLowerCase();
+    if (candidateEmail) {
+      setExtEmail(candidateEmail);
+    }
+    setExtHost((prev) => prev || 'imap.gmail.com');
+    setExtPort(993);
+    setExtProviderLabel('Gmail / Google Workspace');
+    setExtHint(
+      'Utilisez un mot de passe d’application Google (16 caractères) depuis myaccount.google.com/apppasswords.'
+    );
+    setShowExternalImapBox(true);
+    setGmailError(null);
+    setDomainAuthHelp(null);
+  };
+
+  const handleCopyHostname = async (hostname: string) => {
+    try {
+      await navigator.clipboard.writeText(hostname);
+      setCopiedDomain(true);
+      setTimeout(() => setCopiedDomain(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
   const handleGoogleSignIn = async (loginHint?: string) => {
     setGmailError(null);
+    setDomainAuthHelp(null);
     setMailAuthPrompt(null);
     setGmailSigningIn(true);
     try {
@@ -292,11 +338,21 @@ export function OsintPanel({
       setGmailHasToken(true);
       setGmailTargetEmail(info.email);
     } catch (err) {
-      setGmailError(
-        err instanceof Error
-          ? err.message
-          : 'Impossible de se connecter à Google.'
-      );
+      if (err instanceof GmailPopupAuthError) {
+        setGmailError(err.message);
+        if (err.code === 'auth/unauthorized-domain') {
+          setDomainAuthHelp({
+            hostname: err.hostname,
+            settingsUrl: err.authorizedDomainsUrl,
+          });
+        }
+      } else {
+        setGmailError(
+          err instanceof Error
+            ? err.message
+            : 'Impossible de se connecter à Google.'
+        );
+      }
     } finally {
       setGmailSigningIn(false);
     }
@@ -640,13 +696,60 @@ export function OsintPanel({
                 </form>
               </div>
 
-              {gmailError && (
+              {gmailError && !domainAuthHelp && (
                 <p
                   className="text-xs text-[#B91C1C] dark:text-[#FCA5A5]"
                   role="alert"
                 >
                   {gmailError}
                 </p>
+              )}
+
+              {domainAuthHelp && (
+                <div
+                  role="alert"
+                  className="p-3.5 rounded-xl bg-[#FEF2F2] dark:bg-[#2A1618] border border-[#FECACA] dark:border-[#7F1D1D] space-y-2.5 text-xs"
+                >
+                  <div className="flex items-start gap-2 text-[#991B1B] dark:text-[#FCA5A5]">
+                    <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                    <p className="leading-relaxed">{gmailError}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={openGmailImapFallback}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] transition-colors cursor-pointer"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      <span>Pré-remplir la connexion IMAP</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyHostname(domainAuthHelp.hostname)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-mono rounded-lg bg-white dark:bg-[#151B1F] text-[#18181B] dark:text-[#F1F0EA] border border-[#E4E3DC] dark:border-[#374151] hover:border-[#0F766E]/50 cursor-pointer"
+                    >
+                      {copiedDomain ? (
+                        <Check className="w-3 h-3 text-[#0F766E] dark:text-[#2DD4BF]" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      <span>
+                        {copiedDomain
+                          ? 'Copié'
+                          : `Copier ${domainAuthHelp.hostname}`}
+                      </span>
+                    </button>
+                    <a
+                      href={domainAuthHelp.settingsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium rounded-lg bg-white dark:bg-[#151B1F] text-[#0F766E] dark:text-[#2DD4BF] border border-[#E4E3DC] dark:border-[#374151] hover:underline"
+                    >
+                      <span>Firebase → Domaines autorisés</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                </div>
               )}
             </div>
           ) : (
@@ -894,13 +997,60 @@ export function OsintPanel({
                   </div>
                 </div>
 
-                {gmailError && (
+                {gmailError && !domainAuthHelp && (
                   <p
                     className="text-xs text-[#B91C1C] dark:text-[#FCA5A5]"
                     role="alert"
                   >
                     {gmailError}
                   </p>
+                )}
+
+                {domainAuthHelp && (
+                  <div
+                    role="alert"
+                    className="p-3.5 rounded-xl bg-[#FEF2F2] dark:bg-[#2A1618] border border-[#FECACA] dark:border-[#7F1D1D] space-y-2.5 text-xs"
+                  >
+                    <div className="flex items-start gap-2 text-[#991B1B] dark:text-[#FCA5A5]">
+                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                      <p className="leading-relaxed">{gmailError}</p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={openGmailImapFallback}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] transition-colors cursor-pointer"
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        <span>Connecter via IMAP maintenant</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyHostname(domainAuthHelp.hostname)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-mono rounded-lg bg-white dark:bg-[#151B1F] text-[#18181B] dark:text-[#F1F0EA] border border-[#E4E3DC] dark:border-[#374151] hover:border-[#0F766E]/50 cursor-pointer"
+                      >
+                        {copiedDomain ? (
+                          <Check className="w-3 h-3 text-[#0F766E] dark:text-[#2DD4BF]" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                        <span>
+                          {copiedDomain
+                            ? 'Copié'
+                            : `Copier ${domainAuthHelp.hostname}`}
+                        </span>
+                      </button>
+                      <a
+                        href={domainAuthHelp.settingsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium rounded-lg bg-white dark:bg-[#151B1F] text-[#0F766E] dark:text-[#2DD4BF] border border-[#E4E3DC] dark:border-[#374151] hover:underline"
+                      >
+                        <span>Firebase → Domaines autorisés</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+                  </div>
                 )}
               </div>
 

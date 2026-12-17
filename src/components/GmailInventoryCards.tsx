@@ -1,8 +1,11 @@
 import { useMemo, useState } from 'react';
 import {
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Copy,
+  ExternalLink,
   Globe,
   Inbox,
   KeyRound,
@@ -22,6 +25,7 @@ import type {
 } from '../types/sora';
 import { getAuthHeaders, setImapSession } from '../utils/authSession';
 import {
+  GmailPopupAuthError,
   googleSignInForGmail,
   type GmailSignedInInfo,
 } from '../utils/gmailAuth';
@@ -63,19 +67,64 @@ export function GmailConnectCard({ prompt, onConnected }: GmailConnectCardProps)
   const [imapPassword, setImapPassword] = useState('');
   const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [domainAuthHelp, setDomainAuthHelp] = useState<{
+    hostname: string;
+    settingsUrl: string;
+  } | null>(null);
+  const [copiedDomain, setCopiedDomain] = useState(false);
+
+  const openImapFallbackForm = () => {
+    const emailVal = (imapEmail || prompt.requestedEmail || '').trim().toLowerCase();
+    const isGoogleAddr =
+      emailVal.endsWith('@gmail.com') ||
+      emailVal.endsWith('@googlemail.com') ||
+      prompt.providerKind === 'gmail';
+    if (!imapHost.trim()) {
+      setImapHost(
+        prompt.suggestedImapHost || (isGoogleAddr ? 'imap.gmail.com' : '')
+      );
+    }
+    if (!imapPort) {
+      setImapPort(prompt.suggestedImapPort || 993);
+    }
+    setError(null);
+    setDomainAuthHelp(null);
+    setUseImapForm(true);
+  };
+
+  const handleCopyHostname = async (hostname: string) => {
+    try {
+      await navigator.clipboard.writeText(hostname);
+      setCopiedDomain(true);
+      setTimeout(() => setCopiedDomain(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   const handleGoogleSignIn = async () => {
     setError(null);
+    setDomainAuthHelp(null);
     setSigningIn(true);
     try {
       const info = await googleSignInForGmail(prompt.requestedEmail);
       await onConnected?.({ kind: 'gmail', ...info }, prompt);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Impossible de finaliser la connexion Google.'
-      );
+      if (err instanceof GmailPopupAuthError) {
+        setError(err.message);
+        if (err.code === 'auth/unauthorized-domain') {
+          setDomainAuthHelp({
+            hostname: err.hostname,
+            settingsUrl: err.authorizedDomainsUrl,
+          });
+        }
+      } else {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Impossible de finaliser la connexion Google.'
+        );
+      }
     } finally {
       setSigningIn(false);
     }
@@ -208,7 +257,7 @@ export function GmailConnectCard({ prompt, onConnected }: GmailConnectCardProps)
           {prompt.supportsImap !== false && (
             <button
               type="button"
-              onClick={() => setUseImapForm(true)}
+              onClick={openImapFallbackForm}
               className="text-[11px] font-medium text-[#0F766E] dark:text-[#2DD4BF] hover:underline cursor-pointer"
             >
               Ou connecter cette adresse via IMAP (mot de passe d’application)
@@ -217,9 +266,25 @@ export function GmailConnectCard({ prompt, onConnected }: GmailConnectCardProps)
         </div>
       ) : (
         <form onSubmit={(e) => void handleImapConnect(e)} className="space-y-2.5 pt-1">
-          {prompt.appPasswordHint && (
+          {(prompt.appPasswordHint || imapHost.includes('imap.gmail.com')) && (
             <p className="text-[11px] text-[#52525B] dark:text-[#A1A8B0] leading-relaxed">
-              {prompt.appPasswordHint}
+              {imapHost.includes('imap.gmail.com') ||
+              imapEmail.trim().toLowerCase().endsWith('@gmail.com') ? (
+                <>
+                  Saisissez un mot de passe d’application Google (16 caractères) sans modifier votre mot de passe principal.{' '}
+                  <a
+                    href="https://myaccount.google.com/apppasswords"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-medium text-[#0F766E] dark:text-[#2DD4BF] hover:underline"
+                  >
+                    <span>Créer un mot de passe d’application Google</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </>
+              ) : (
+                prompt.appPasswordHint
+              )}
             </p>
           )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -277,7 +342,11 @@ export function GmailConnectCard({ prompt, onConnected }: GmailConnectCardProps)
               {canShowGoogleButton && (
                 <button
                   type="button"
-                  onClick={() => setUseImapForm(false)}
+                  onClick={() => {
+                    setError(null);
+                    setDomainAuthHelp(null);
+                    setUseImapForm(false);
+                  }}
                   className="text-[11px] font-medium text-[#0F766E] dark:text-[#2DD4BF] hover:underline cursor-pointer"
                 >
                   Utiliser Google Sign-In
@@ -291,10 +360,57 @@ export function GmailConnectCard({ prompt, onConnected }: GmailConnectCardProps)
         </form>
       )}
 
-      {error && (
+      {error && !domainAuthHelp && (
         <p className="text-xs text-[#B91C1C] dark:text-[#FCA5A5]" role="alert">
           {error}
         </p>
+      )}
+
+      {domainAuthHelp && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-xl bg-[#FEF2F2] dark:bg-[#2A1618] border border-[#FECACA] dark:border-[#7F1D1D] space-y-2.5 text-xs"
+        >
+          <div className="flex items-start gap-2 text-[#991B1B] dark:text-[#FCA5A5]">
+            <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+            <p className="leading-relaxed">
+              {error}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            <button
+              type="button"
+              onClick={openImapFallbackForm}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] transition-colors cursor-pointer"
+            >
+              <Mail className="w-3.5 h-3.5" />
+              <span>Connecter via IMAP maintenant</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleCopyHostname(domainAuthHelp.hostname)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-mono rounded-lg bg-white dark:bg-[#151B1F] text-[#18181B] dark:text-[#F1F0EA] border border-[#E4E3DC] dark:border-[#374151] hover:border-[#0F766E]/50 cursor-pointer"
+            >
+              {copiedDomain ? (
+                <Check className="w-3 h-3 text-[#0F766E] dark:text-[#2DD4BF]" />
+              ) : (
+                <Copy className="w-3 h-3" />
+              )}
+              <span>
+                {copiedDomain ? 'Copié' : `Copier ${domainAuthHelp.hostname}`}
+              </span>
+            </button>
+            <a
+              href={domainAuthHelp.settingsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium rounded-lg bg-white dark:bg-[#151B1F] text-[#0F766E] dark:text-[#2DD4BF] border border-[#E4E3DC] dark:border-[#374151] hover:underline"
+            >
+              <span>Firebase → Domaines autorisés</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
+        </div>
       )}
     </div>
   );
