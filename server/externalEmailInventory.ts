@@ -452,31 +452,74 @@ function buildImapClient(
   });
 }
 
-export async function createImapSession(input: {
-  email: string;
-  password: string;
-  imapHost?: string;
-  imapPort?: number;
-}): Promise<ExternalMailSessionInfo> {
-  cleanupExpiredImapSessions();
-  const email = extractValidEmail(input.email);
-  const password = typeof input.password === 'string' ? input.password : '';
-  if (!password) {
-    throw new Error('Mot de passe ou mot de passe d’application requis.');
-  }
+interface ExtractedImapError {
+  message: string;
+  responseText: string;
+  serverResponseCode: string;
+  authenticationFailed: boolean;
+}
 
-  const provider = await detectEmailProviderInfo(email);
-  const rawHost = input.imapHost?.trim() || provider.suggestedImapHost;
-  const host = await validateImapHostPublic(rawHost);
-  const port = Number(input.imapPort) || provider.suggestedImapPort || 993;
-  if (!ALLOWED_IMAP_PORTS.has(port)) {
-    throw new Error('Seuls les ports IMAP sécurisés 993 (TLS) et 143 (STARTTLS) sont autorisés.');
-  }
+export function extractImapErrorDetails(err: unknown): ExtractedImapError {
+  const obj =
+    typeof err === 'object' && err !== null
+      ? (err as Record<string, unknown>)
+      : {};
+  const message =
+    err instanceof Error
+      ? err.message
+      : typeof obj.message === 'string'
+      ? obj.message
+      : String(err || '');
+  const responseText =
+    typeof obj.responseText === 'string' ? obj.responseText.trim() : '';
+  const serverResponseCode =
+    typeof obj.serverResponseCode === 'string'
+      ? obj.serverResponseCode.trim().toUpperCase()
+      : '';
+  const authenticationFailed = Boolean(
+    obj.authenticationFailed ||
+      serverResponseCode === 'AUTHENTICATIONFAILED' ||
+      serverResponseCode === 'AUTHORIZATIONFAILED'
+  );
+  return {
+    message,
+    responseText,
+    serverResponseCode,
+    authenticationFailed,
+  };
+}
 
+export function buildImapCandidatePasswords(
+  rawPassword: string,
+  host: string
+): string[] {
+  const compact = rawPassword.replace(/\s+/g, '');
+  const looksLikeSpacedAppPassword =
+    /^\s*[a-z0-9]{4}(?:\s+[a-z0-9]{4}){3}\s*$/i.test(rawPassword);
+  const isKnownAppPasswordHost =
+    host === 'imap.gmail.com' ||
+    host === 'imap.mail.yahoo.com' ||
+    host === 'imap.mail.me.com' ||
+    host === 'outlook.office365.com';
+
+  if (looksLikeSpacedAppPassword && compact && compact !== rawPassword) {
+    return [compact, rawPassword];
+  }
+  if (isKnownAppPasswordHost && compact && compact !== rawPassword) {
+    return [rawPassword, compact];
+  }
+  return [rawPassword];
+}
+
+async function probeImapCredentials(
+  host: string,
+  port: number,
+  email: string,
+  password: string
+): Promise<{ messagesTotal: number; unreadTotal: number }> {
   const client = buildImapClient(host, port, email, password);
   let messagesTotal = 0;
   let unreadTotal = 0;
-
   try {
     await client.connect();
     const lock = await client.getMailboxLock('INBOX', { readOnly: true });
@@ -495,25 +538,113 @@ export async function createImapSession(input: {
     } finally {
       lock.release();
     }
-  } catch (err) {
-    const rawMsg = err instanceof Error ? err.message : String(err);
-    const lower = rawMsg.toLowerCase();
+    return { messagesTotal, unreadTotal };
+  } finally {
+    await client.logout().catch(() => client.close());
+  }
+}
+
+export async function createImapSession(input: {
+  email: string;
+  password: string;
+  imapHost?: string;
+  imapPort?: number;
+}): Promise<ExternalMailSessionInfo> {
+  cleanupExpiredImapSessions();
+  const email = extractValidEmail(input.email);
+  const rawPassword = typeof input.password === 'string' ? input.password : '';
+  if (!rawPassword.trim()) {
+    throw new Error('Mot de passe ou mot de passe d’application requis.');
+  }
+
+  const provider = await detectEmailProviderInfo(email);
+  const rawHost = input.imapHost?.trim() || provider.suggestedImapHost;
+  const host = await validateImapHostPublic(rawHost);
+  const port = Number(input.imapPort) || provider.suggestedImapPort || 993;
+  if (!ALLOWED_IMAP_PORTS.has(port)) {
+    throw new Error('Seuls les ports IMAP sécurisés 993 (TLS) et 143 (STARTTLS) sont autorisés.');
+  }
+
+  const candidates = buildImapCandidatePasswords(rawPassword, host);
+  let effectivePassword = candidates[0];
+  let messagesTotal = 0;
+  let unreadTotal = 0;
+  let lastErr: unknown = null;
+
+  for (let i = 0; i < candidates.length; i += 1) {
+    const candidate = candidates[i];
+    try {
+      const probe = await probeImapCredentials(host, port, email, candidate);
+      effectivePassword = candidate;
+      messagesTotal = probe.messagesTotal;
+      unreadTotal = probe.unreadTotal;
+      lastErr = null;
+      break;
+    } catch (err) {
+      lastErr = err;
+      const details = extractImapErrorDetails(err);
+      // Only retry with the second candidate if it was an auth failure
+      if (!details.authenticationFailed && i < candidates.length - 1) {
+        break;
+      }
+    }
+  }
+
+  if (lastErr) {
+    const details = extractImapErrorDetails(lastErr);
+    const combinedLower = `${details.message} ${details.responseText} ${details.serverResponseCode}`.toLowerCase();
+
     if (
-      lower.includes('auth') ||
-      lower.includes('login') ||
-      lower.includes('credentials') ||
-      lower.includes('invalid')
+      combinedLower.includes('imap') &&
+      (combinedLower.includes('disabled') || combinedLower.includes('not enabled'))
     ) {
       throw new GmailAuthError({
         status: 401,
         reason: 'token_expired',
         requestedEmail: email,
-        message: `Authentification refusée par ${host} pour ${email}. Vérifiez le mot de passe (ou utilisez un mot de passe d’application si la double authentification est active).`,
+        message: `L’accès IMAP est désactivé sur ${email}. Activez IMAP dans les paramètres de cette boîte mail (sur Gmail : Paramètres → Transfert et POP/IMAP → Activer IMAP), puis réessayez.`,
       });
     }
-    throw new Error(`Connexion IMAP impossible sur ${host}:${port} — ${rawMsg}`);
-  } finally {
-    await client.logout().catch(() => client.close());
+
+    if (
+      combinedLower.includes('web browser') ||
+      combinedLower.includes('application-specific') ||
+      combinedLower.includes('app password')
+    ) {
+      throw new GmailAuthError({
+        status: 401,
+        reason: 'token_expired',
+        requestedEmail: email,
+        message: `${host} exige un mot de passe d’application dédié pour ${email} (vérifiez que la validation en deux étapes est active sur ${email} et générez un code à 16 caractères).`,
+      });
+    }
+
+    if (
+      details.authenticationFailed ||
+      combinedLower.includes('auth') ||
+      combinedLower.includes('login') ||
+      combinedLower.includes('credentials') ||
+      combinedLower.includes('invalid')
+    ) {
+      const serverDetail = details.responseText ? ` (${details.responseText})` : '';
+      const gmailHint =
+        host === 'imap.gmail.com'
+          ? ` Vérifiez bien que le mot de passe d’application de 16 caractères a été créé depuis le compte ${email} lui-même (et non un autre compte Google connecté dans votre navigateur), et que la validation en deux étapes est activée sur ${email}.`
+          : ' Vérifiez le mot de passe ou utilisez un mot de passe d’application.';
+      throw new GmailAuthError({
+        status: 401,
+        reason: 'token_expired',
+        requestedEmail: email,
+        message: `Identifiants refusés par ${host} pour ${email}${serverDetail}.${gmailHint}`,
+      });
+    }
+
+    const displayDetail =
+      details.responseText ||
+      (details.message && details.message !== 'Command failed'
+        ? details.message
+        : details.serverResponseCode || 'Erreur réseau ou serveur IMAP');
+    throw new Error(`Connexion IMAP impossible sur ${host}:${port} — ${displayDetail}`);
   }
 
   const sessionId = crypto.randomBytes(24).toString('hex');
@@ -525,7 +656,7 @@ export async function createImapSession(input: {
     providerLabel: provider.providerLabel,
     imapHost: host,
     imapPort: port,
-    password,
+    password: effectivePassword,
     connectedAt: now,
     lastUsedAt: now,
     messagesTotal,

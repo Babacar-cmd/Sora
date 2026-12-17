@@ -96,8 +96,11 @@ export function OsintPanel({
   const [gmailInboxQuery, setGmailInboxQuery] = useState('');
   const [gmailError, setGmailError] = useState<string | null>(null);
   const [domainAuthHelp, setDomainAuthHelp] = useState<{
-    hostname: string;
-    settingsUrl: string;
+    kind: 'unauthorized_domain' | 'oauth_test_user';
+    copyValue: string;
+    copyLabel: string;
+    consoleUrl: string;
+    consoleLabel: string;
   } | null>(null);
   const [copiedDomain, setCopiedDomain] = useState(false);
   const [mailAuthPrompt, setMailAuthPrompt] = useState<GmailAuthPrompt | null>(
@@ -315,9 +318,9 @@ export function OsintPanel({
     setDomainAuthHelp(null);
   };
 
-  const handleCopyHostname = async (hostname: string) => {
+  const handleCopyValue = async (val: string) => {
     try {
-      await navigator.clipboard.writeText(hostname);
+      await navigator.clipboard.writeText(val);
       setCopiedDomain(true);
       setTimeout(() => setCopiedDomain(false), 2000);
     } catch {
@@ -342,8 +345,32 @@ export function OsintPanel({
         setGmailError(err.message);
         if (err.code === 'auth/unauthorized-domain') {
           setDomainAuthHelp({
-            hostname: err.hostname,
-            settingsUrl: err.authorizedDomainsUrl,
+            kind: 'unauthorized_domain',
+            copyValue: err.hostname,
+            copyLabel: `Copier ${err.hostname}`,
+            consoleUrl: err.authorizedDomainsUrl,
+            consoleLabel: 'Firebase → Domaines autorisés',
+          });
+        } else if (
+          err.code === 'auth/access-denied' ||
+          err.code === 'auth/popup-closed-by-user' ||
+          err.code === 'auth/cancelled-popup-request' ||
+          err.code === 'auth/unknown'
+        ) {
+          const targetAddr = (
+            loginHint ||
+            gmailTargetEmail ||
+            extEmail ||
+            ''
+          )
+            .trim()
+            .toLowerCase();
+          setDomainAuthHelp({
+            kind: 'oauth_test_user',
+            copyValue: targetAddr || err.firebaseProjectId,
+            copyLabel: targetAddr ? `Copier ${targetAddr}` : 'Copier ID projet',
+            consoleUrl: err.oauthTestUsersUrl,
+            consoleLabel: 'Google Cloud → Utilisateurs tests',
           });
         }
       } else {
@@ -725,7 +752,7 @@ export function OsintPanel({
                     </button>
                     <button
                       type="button"
-                      onClick={() => void handleCopyHostname(domainAuthHelp.hostname)}
+                      onClick={() => void handleCopyValue(domainAuthHelp.copyValue)}
                       className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-mono rounded-lg bg-white dark:bg-[#151B1F] text-[#18181B] dark:text-[#F1F0EA] border border-[#E4E3DC] dark:border-[#374151] hover:border-[#0F766E]/50 cursor-pointer"
                     >
                       {copiedDomain ? (
@@ -734,18 +761,16 @@ export function OsintPanel({
                         <Copy className="w-3 h-3" />
                       )}
                       <span>
-                        {copiedDomain
-                          ? 'Copié'
-                          : `Copier ${domainAuthHelp.hostname}`}
+                        {copiedDomain ? 'Copié' : domainAuthHelp.copyLabel}
                       </span>
                     </button>
                     <a
-                      href={domainAuthHelp.settingsUrl}
+                      href={domainAuthHelp.consoleUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium rounded-lg bg-white dark:bg-[#151B1F] text-[#0F766E] dark:text-[#2DD4BF] border border-[#E4E3DC] dark:border-[#374151] hover:underline"
                     >
-                      <span>Firebase → Domaines autorisés</span>
+                      <span>{domainAuthHelp.consoleLabel}</span>
                       <ExternalLink className="w-3 h-3" />
                     </a>
                   </div>
@@ -1026,7 +1051,7 @@ export function OsintPanel({
                       </button>
                       <button
                         type="button"
-                        onClick={() => void handleCopyHostname(domainAuthHelp.hostname)}
+                        onClick={() => void handleCopyValue(domainAuthHelp.copyValue)}
                         className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-mono rounded-lg bg-white dark:bg-[#151B1F] text-[#18181B] dark:text-[#F1F0EA] border border-[#E4E3DC] dark:border-[#374151] hover:border-[#0F766E]/50 cursor-pointer"
                       >
                         {copiedDomain ? (
@@ -1035,18 +1060,16 @@ export function OsintPanel({
                           <Copy className="w-3 h-3" />
                         )}
                         <span>
-                          {copiedDomain
-                            ? 'Copié'
-                            : `Copier ${domainAuthHelp.hostname}`}
+                          {copiedDomain ? 'Copié' : domainAuthHelp.copyLabel}
                         </span>
                       </button>
                       <a
-                        href={domainAuthHelp.settingsUrl}
+                        href={domainAuthHelp.consoleUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium rounded-lg bg-white dark:bg-[#151B1F] text-[#0F766E] dark:text-[#2DD4BF] border border-[#E4E3DC] dark:border-[#374151] hover:underline"
                       >
-                        <span>Firebase → Domaines autorisés</span>
+                        <span>{domainAuthHelp.consoleLabel}</span>
                         <ExternalLink className="w-3 h-3" />
                       </a>
                     </div>

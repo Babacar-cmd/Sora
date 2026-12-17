@@ -41,6 +41,7 @@ export interface FirebaseAuthorizedDomainsInfo {
   hostname: string;
   projectId: string;
   settingsUrl: string;
+  oauthTestUsersUrl: string;
 }
 
 export function getFirebaseAuthorizedDomainsInfo(): FirebaseAuthorizedDomainsInfo {
@@ -53,6 +54,7 @@ export function getFirebaseAuthorizedDomainsInfo(): FirebaseAuthorizedDomainsInf
     hostname,
     projectId,
     settingsUrl: `https://console.firebase.google.com/project/${encodeURIComponent(projectId)}/authentication/settings`,
+    oauthTestUsersUrl: `https://console.cloud.google.com/auth/audience?project=${encodeURIComponent(projectId)}`,
   };
 }
 
@@ -61,6 +63,7 @@ export class GmailPopupAuthError extends Error {
   readonly hostname: string;
   readonly firebaseProjectId: string;
   readonly authorizedDomainsUrl: string;
+  readonly oauthTestUsersUrl: string;
   readonly canUseImapFallback: boolean;
 
   constructor(opts: {
@@ -69,6 +72,7 @@ export class GmailPopupAuthError extends Error {
     hostname: string;
     firebaseProjectId: string;
     authorizedDomainsUrl: string;
+    oauthTestUsersUrl: string;
     canUseImapFallback?: boolean;
   }) {
     super(opts.message);
@@ -77,6 +81,7 @@ export class GmailPopupAuthError extends Error {
     this.hostname = opts.hostname;
     this.firebaseProjectId = opts.firebaseProjectId;
     this.authorizedDomainsUrl = opts.authorizedDomainsUrl;
+    this.oauthTestUsersUrl = opts.oauthTestUsersUrl;
     this.canUseImapFallback = Boolean(opts.canUseImapFallback);
   }
 }
@@ -91,11 +96,21 @@ export function mapFirebasePopupError(err: unknown): GmailPopupAuthError {
     typeof (err as { code?: unknown }).code === 'string'
       ? (err as { code: string }).code
       : '';
-  const rawMsg = err instanceof Error ? err.message : String(err || '');
+  const rawMsg =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'object' &&
+        err !== null &&
+        'message' in err &&
+        typeof (err as { message?: unknown }).message === 'string'
+      ? (err as { message: string }).message
+      : String(err || '');
   const code =
     rawCode ||
     (rawMsg.includes('auth/unauthorized-domain')
       ? 'auth/unauthorized-domain'
+      : rawMsg.includes('access_denied') || rawMsg.includes('403')
+      ? 'auth/access-denied'
       : rawMsg.includes('auth/popup-blocked')
       ? 'auth/popup-blocked'
       : rawMsg.includes('auth/popup-closed-by-user')
@@ -112,8 +127,25 @@ export function mapFirebasePopupError(err: unknown): GmailPopupAuthError {
       hostname: info.hostname,
       firebaseProjectId: info.projectId,
       authorizedDomainsUrl: info.settingsUrl,
+      oauthTestUsersUrl: info.oauthTestUsersUrl,
       canUseImapFallback: true,
       message: `La connexion Google par pop-up est bloquée sur « ${info.hostname} » car ce domaine n’est pas encore ajouté aux domaines autorisés de Firebase. Ajoutez-le dans Firebase ou connectez votre adresse immédiatement via IMAP.`,
+    });
+  }
+  if (
+    code === 'auth/access-denied' ||
+    code === 'access_denied' ||
+    code === 'auth/admin-restricted-operation'
+  ) {
+    return new GmailPopupAuthError({
+      code: 'auth/access-denied',
+      hostname: info.hostname,
+      firebaseProjectId: info.projectId,
+      authorizedDomainsUrl: info.settingsUrl,
+      oauthTestUsersUrl: info.oauthTestUsersUrl,
+      canUseImapFallback: true,
+      message:
+        'Google a bloqué cette adresse (Erreur 403 : application en mode test). Ajoutez cette adresse e-mail aux utilisateurs testeurs dans Google Cloud, ou connectez-la directement via IMAP avec un mot de passe d’application.',
     });
   }
   if (code === 'auth/popup-blocked') {
@@ -122,6 +154,7 @@ export function mapFirebasePopupError(err: unknown): GmailPopupAuthError {
       hostname: info.hostname,
       firebaseProjectId: info.projectId,
       authorizedDomainsUrl: info.settingsUrl,
+      oauthTestUsersUrl: info.oauthTestUsersUrl,
       canUseImapFallback: true,
       message:
         'La fenêtre de connexion Google a été bloquée par votre navigateur. Autorisez les pop-ups pour ce site ou utilisez la connexion IMAP.',
@@ -136,9 +169,10 @@ export function mapFirebasePopupError(err: unknown): GmailPopupAuthError {
       hostname: info.hostname,
       firebaseProjectId: info.projectId,
       authorizedDomainsUrl: info.settingsUrl,
+      oauthTestUsersUrl: info.oauthTestUsersUrl,
       canUseImapFallback: true,
       message:
-        'La fenêtre de connexion Google a été fermée avant la fin de l’autorisation.',
+        'La fenêtre Google a été fermée avant la fin. Si Google a affiché « Erreur 403 : access_denied » (compte non testeur), ajoutez cette adresse dans les utilisateurs testeurs Google Cloud ou connectez-la via IMAP.',
     });
   }
   if (code === 'auth/network-request-failed') {
@@ -147,6 +181,7 @@ export function mapFirebasePopupError(err: unknown): GmailPopupAuthError {
       hostname: info.hostname,
       firebaseProjectId: info.projectId,
       authorizedDomainsUrl: info.settingsUrl,
+      oauthTestUsersUrl: info.oauthTestUsersUrl,
       canUseImapFallback: true,
       message:
         'Erreur réseau lors de la connexion Google. Vérifiez votre accès internet et réessayez.',
@@ -157,11 +192,12 @@ export function mapFirebasePopupError(err: unknown): GmailPopupAuthError {
     hostname: info.hostname,
     firebaseProjectId: info.projectId,
     authorizedDomainsUrl: info.settingsUrl,
+    oauthTestUsersUrl: info.oauthTestUsersUrl,
     canUseImapFallback: true,
     message:
       rawMsg && !rawMsg.startsWith('Firebase:')
         ? rawMsg
-        : 'Impossible de finaliser la connexion Google. Vous pouvez réessayer ou utiliser la connexion IMAP en lecture seule.',
+        : 'Impossible de finaliser la connexion Google. Si Google bloque ce compte en mode test, ajoutez-le aux utilisateurs testeurs ou utilisez la connexion IMAP.',
   });
 }
 
