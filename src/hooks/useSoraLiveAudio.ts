@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   CodeProject,
   CommunicationMode,
+  GmailAuthPrompt,
+  GmailInboxInventoryResult,
+  GmailPlatformInventoryResult,
   GroundingSource,
   MemoryItem,
   MemoryMutationEvent,
@@ -16,7 +19,11 @@ import { StreamingWsolaTimeStretcher } from '../utils/wsolaTimeStretch';
 import {
   getAuthToken,
   getGithubSessionId,
+  getGmailAccessToken,
+  getGmailTokensMap,
+  getImapSessionsMap,
   notifyAuthUnauthorized,
+  onGmailSessionChange,
 } from '../utils/authSession';
 
 const LIVE_VOICE_TEMPO = 0.88;
@@ -49,6 +56,9 @@ interface UseSoraLiveAudioOptions {
   onPanelCreated?: (panel: PanelBriefing) => void;
   onCodeProjectCreated?: (project: CodeProject) => void;
   onPrototypesCreated?: (screens: PrototypeScreen[]) => void;
+  onGmailPlatforms?: (result: GmailPlatformInventoryResult) => void;
+  onGmailInbox?: (result: GmailInboxInventoryResult) => void;
+  onGmailAuthNeeded?: (prompt: GmailAuthPrompt) => void;
 }
 
 const HEADSET_LABEL_RE =
@@ -976,6 +986,9 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
             type: 'init',
             authToken: getAuthToken() ?? '',
             githubSessionId: getGithubSessionId() ?? undefined,
+            gmailAccessToken: getGmailAccessToken() ?? undefined,
+            gmailTokensMap: getGmailTokensMap(),
+            imapSessionsMap: getImapSessionsMap(),
             voiceName: currentOpts.voiceName,
             mode: currentOpts.mode,
             memoryEnabled: currentOpts.memoryEnabled,
@@ -1005,6 +1018,8 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           panel?: PanelBriefing;
           project?: CodeProject;
           screens?: PrototypeScreen[];
+          result?: GmailPlatformInventoryResult | GmailInboxInventoryResult;
+          prompt?: GmailAuthPrompt;
           voiceName?: string;
         };
         try {
@@ -1152,6 +1167,16 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           Array.isArray(msg.screens)
         ) {
           callbacksRef.current.onPrototypesCreated?.(msg.screens);
+        } else if (msg.type === 'gmailPlatforms' && msg.result) {
+          callbacksRef.current.onGmailPlatforms?.(
+            msg.result as GmailPlatformInventoryResult
+          );
+        } else if (msg.type === 'gmailInbox' && msg.result) {
+          callbacksRef.current.onGmailInbox?.(
+            msg.result as GmailInboxInventoryResult
+          );
+        } else if (msg.type === 'gmailAuthPrompt' && msg.prompt) {
+          callbacksRef.current.onGmailAuthNeeded?.(msg.prompt);
         } else if (msg.type === 'closed') {
           if (hangupPendingRef.current || msg.graceful) {
             hangupPendingRef.current = true;
@@ -1282,6 +1307,22 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
     },
     [stopPlayback]
   );
+
+  useEffect(() => {
+    return onGmailSessionChange(() => {
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(
+          JSON.stringify({
+            type: 'setGmailToken',
+            gmailAccessToken: getGmailAccessToken() ?? '',
+            gmailTokensMap: getGmailTokensMap(),
+            imapSessionsMap: getImapSessionsMap(),
+          })
+        );
+      }
+    });
+  }, []);
 
   useEffect(() => {
     return () => {

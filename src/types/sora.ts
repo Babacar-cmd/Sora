@@ -270,6 +270,93 @@ export interface GitHubRepoSummary {
   htmlUrl: string;
 }
 
+export type GmailPlatformSignalType =
+  | 'Inscription / Vérification'
+  | 'Connexion / Sécurité'
+  | 'OAuth / Application'
+  | 'Facturation / Abonnement'
+  | 'Service / Espace';
+
+export interface GmailPlatformEntry {
+  serviceName: string;
+  domain: string;
+  signalType: GmailPlatformSignalType;
+  emailCount: number;
+  firstSeenAt?: number;
+  lastSeenAt?: number;
+  sampleSubject?: string;
+}
+
+export type EmailProviderKind = 'gmail' | 'imap';
+
+export interface ExternalMailSessionInfo {
+  sessionId: string;
+  email: string;
+  providerLabel: string;
+  imapHost: string;
+  imapPort: number;
+  connectedAt: number;
+  messagesTotal?: number;
+  unreadTotal?: number;
+}
+
+export interface GmailPlatformInventoryResult {
+  requestedEmail: string;
+  verifiedEmail: string;
+  providerKind?: EmailProviderKind;
+  providerLabel?: string;
+  scannedMessagesCount: number;
+  totalMessagesInAccount: number;
+  platforms: GmailPlatformEntry[];
+  generatedAt: number;
+}
+
+export interface GmailInboxMessageSummary {
+  id: string;
+  threadId: string;
+  fromName: string;
+  fromEmail: string;
+  subject: string;
+  snippet: string;
+  bodyPreview?: string;
+  date: string;
+  timestamp: number;
+  unread: boolean;
+  labels: string[];
+  categoryLabel: string;
+  hasAttachments: boolean;
+  attachmentCount: number;
+}
+
+export interface GmailInboxInventoryResult {
+  verifiedEmail: string;
+  providerKind?: EmailProviderKind;
+  providerLabel?: string;
+  query?: string;
+  totalInboxMessages: number;
+  unreadInboxMessages: number;
+  scannedCount: number;
+  messages: GmailInboxMessageSummary[];
+  nextPageToken?: string;
+  generatedAt: number;
+}
+
+export interface GmailAuthPrompt {
+  reason: 'not_signed_in' | 'account_mismatch' | 'token_expired';
+  requestedEmail?: string;
+  connectedEmail?: string;
+  message: string;
+  pendingAction: 'platforms' | 'inbox';
+  pendingQuery?: string;
+  providerKind?: EmailProviderKind;
+  providerLabel?: string;
+  suggestedImapHost?: string;
+  suggestedImapPort?: number;
+  supportsGoogleOAuth?: boolean;
+  supportsImap?: boolean;
+  appPasswordHint?: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'sora';
@@ -288,6 +375,9 @@ export interface ChatMessage {
   codeProject?: CodeProject;
   codeProjects?: CodeProject[];
   prototypeScreens?: PrototypeScreen[];
+  gmailPlatforms?: GmailPlatformInventoryResult;
+  gmailInbox?: GmailInboxInventoryResult;
+  gmailAuthPrompt?: GmailAuthPrompt;
   isStreaming?: boolean;
   isTranscript?: boolean;
 }

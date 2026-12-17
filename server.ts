@@ -131,11 +131,28 @@ import {
   validateLinkTargetUrl,
 } from './server/appLinkManager.ts';
 import {
+  detectEmailControlIntent,
+  GmailAuthError,
+  isExplicitInboxRetrievalRequest,
+  verifyGmailAccessProfile,
+} from './server/gmailInventory.ts';
+import {
+  createImapSession,
+  deleteImapSession,
+  detectEmailProviderInfo,
+  inventoryInboxUnified,
+  inventoryPlatformsUnified,
+  parseSessionHeaderJson,
+} from './server/externalEmailInventory.ts';
+import {
   CURATED_FEMALE_VOICES,
   type ChatAttachment,
   type ChatMessage,
   type CodeProject,
   type CommunicationMode,
+  type GmailAuthPrompt,
+  type GmailInboxInventoryResult,
+  type GmailPlatformInventoryResult,
   type GroundingSource,
   type MemoryCategory,
   type MemoryItem,
@@ -354,6 +371,54 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
         },
       },
       required: ['email', 'userConfirmedAuthorization'],
+    },
+  },
+  {
+    name: 'inventory_email_platforms',
+    description:
+      'Dresse l’inventaire des plateformes, applications et espaces en ligne où une adresse e-mail (Gmail, Google Workspace ou adresse e-mail externe Outlook, Yahoo, iCloud, OVH, domaine pro...) est déjà authentifiée, en analysant uniquement les en-têtes/métadonnées d’inscription, de vérification, de connexion et OAuth en lecture seule (sans lire les messages de la boîte de réception). À appeler dès qu’une adresse e-mail est fournie dans la discussion.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        email: {
+          type: Type.STRING,
+          description:
+            'Adresse e-mail (Gmail ou adresse externe) fournie par Babacar dont il faut inventorier les plateformes.',
+        },
+      },
+      required: ['email'],
+    },
+  },
+  {
+    name: 'inventory_gmail_inbox',
+    description:
+      'Récupère et inventorie les messages présents dans la boîte de réception du compte e-mail autorisé (Gmail, Google Workspace ou boîte mail externe via IMAP lecture seule : expéditeur, objet, date, statut non lu, catégorie, extrait, pièces jointes, pagination). NE JAMAIS appeler tant que Babacar ne demande pas explicitement de récupérer ou inventorier les messages de la boîte de réception.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        email: {
+          type: Type.STRING,
+          description: 'Adresse e-mail concernée (Gmail ou externe) si précisée (optionnel).',
+        },
+        query: {
+          type: Type.STRING,
+          description: 'Filtre de recherche optionnel dans la boîte de réception.',
+        },
+        maxMessages: {
+          type: Type.NUMBER,
+          description: 'Nombre maximal de messages à récupérer dans ce lot (défaut 50, max 150).',
+        },
+        pageToken: {
+          type: Type.STRING,
+          description: 'Jeton de pagination pour charger les messages suivants (optionnel).',
+        },
+        explicitUserRequest: {
+          type: Type.BOOLEAN,
+          description:
+            'Doit valoir true UNIQUEMENT si Babacar a explicitement demandé de récupérer ou inventorier les messages de la boîte de réception.',
+        },
+      },
+      required: ['explicitUserRequest'],
     },
   },
   {
@@ -1174,6 +1239,9 @@ async function executeSoraTool(
     recentSearchSources?: GroundingSource[];
     githubToken?: string;
     githubLogin?: string;
+    gmailAccessToken?: string;
+    gmailTokensMap?: Record<string, string>;
+    imapSessionsMap?: Record<string, string>;
     onMemoryMutation: (ev: MemoryMutationEvent) => void;
     onOsintFinding: (finding: OsintFinding) => void;
     onSourcesFound?: (sources: GroundingSource[]) => void;
@@ -1184,6 +1252,9 @@ async function executeSoraTool(
     onPanelCreated?: (panel: PanelBriefing) => void;
     onCodeProjectCreated?: (project: CodeProject) => void;
     onPrototypesCreated?: (screens: PrototypeScreen[]) => void;
+    onGmailPlatformsFound?: (result: GmailPlatformInventoryResult) => void;
+    onGmailInboxFound?: (result: GmailInboxInventoryResult) => void;
+    onGmailAuthNeeded?: (prompt: GmailAuthPrompt) => void;
   }
 ): Promise<Record<string, unknown>> {
   if (name === 'save_memory') {
@@ -1261,6 +1332,204 @@ async function executeSoraTool(
       context.onOsintFinding(finding);
     }
     return rawResult;
+  }
+
+  if (name === 'inventory_email_platforms') {
+    if (context.isThirdPartySession) {
+      return {
+        ok: false,
+        forbidden: true,
+        error:
+          'Accès refusé : seul Babacar est autorisé à inventorier les plateformes liées à ses adresses e-mail.',
+      };
+    }
+    const email = typeof args.email === 'string' ? args.email.trim().toLowerCase() : '';
+    if (!email || !email.includes('@')) {
+      return { ok: false, error: 'Adresse e-mail invalide.' };
+    }
+    try {
+      const result = await inventoryPlatformsUnified(
+        {
+          gmailAccessToken: context.gmailAccessToken,
+          gmailTokensMap: context.gmailTokensMap,
+          imapSessionsMap: context.imapSessionsMap,
+        },
+        email
+      );
+      context.onGmailPlatformsFound?.(result);
+      return {
+        ok: true,
+        requestedEmail: result.requestedEmail,
+        verifiedEmail: result.verifiedEmail,
+        providerKind: result.providerKind,
+        providerLabel: result.providerLabel,
+        scannedMessagesCount: result.scannedMessagesCount,
+        totalMessagesInAccount: result.totalMessagesInAccount,
+        platformCount: result.platforms.length,
+        platforms: result.platforms.slice(0, 40),
+        inboxMessagesRead: false,
+        instruction:
+          'L’inventaire interactif complet des plateformes authentifiées s’affiche déjà dans la discussion (sans lecture des messages de la boîte de réception). Résume clairement à Babacar les principales plateformes détectées et rappelle-lui que tu n’as pas récupéré les messages de sa boîte de réception, mais que tu peux les inventorier s’il te le demande.',
+      };
+    } catch (err) {
+      if (err instanceof GmailAuthError) {
+        const promptPayload: GmailAuthPrompt = {
+          reason: err.reason,
+          requestedEmail: err.requestedEmail || email,
+          connectedEmail: err.connectedEmail,
+          message: err.message,
+          pendingAction: 'platforms',
+          providerKind: err.providerKind,
+          providerLabel: err.providerLabel,
+          suggestedImapHost: err.suggestedImapHost,
+          suggestedImapPort: err.suggestedImapPort,
+          supportsGoogleOAuth: err.supportsGoogleOAuth,
+          supportsImap: err.supportsImap,
+          appPasswordHint: err.appPasswordHint,
+        };
+        context.onGmailAuthNeeded?.(promptPayload);
+        return {
+          ok: false,
+          needsAuth: true,
+          reason: err.reason,
+          providerKind: err.providerKind,
+          providerLabel: err.providerLabel,
+          requestedEmail: promptPayload.requestedEmail,
+          connectedEmail: err.connectedEmail,
+          message: err.message,
+          instruction:
+            err.providerKind === 'imap'
+              ? `Une carte de connexion sécurisée en lecture seule (${err.providerLabel || 'IMAP externe'}) préremplie pour ${promptPayload.requestedEmail} vient d’être affichée dans la discussion. Explique calmement à Babacar qu’il peut saisir son mot de passe ou mot de passe d’application directement dans cette carte pour lancer l’inventaire réel des plateformes sans rien inventer.`
+              : 'La carte de connexion en lecture seule vient d’être affichée directement dans la discussion pour Babacar. Explique-lui calmement d’autoriser l’accès avec le compte concerné pour lancer l’inventaire réel des plateformes sans jamais inventer de résultat.',
+        };
+      }
+      return {
+        ok: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible d’inventorier les plateformes pour cette adresse.',
+      };
+    }
+  }
+
+  if (name === 'inventory_gmail_inbox') {
+    if (context.isThirdPartySession) {
+      return {
+        ok: false,
+        forbidden: true,
+        error:
+          'Accès refusé : seul Babacar est autorisé à consulter ou inventorier sa boîte de réception.',
+      };
+    }
+
+    const explicitArg = args.explicitUserRequest === true;
+    const latestMsg = context.latestUserMessage || '';
+    if (!explicitArg || (latestMsg && !isExplicitInboxRetrievalRequest(latestMsg))) {
+      return {
+        ok: false,
+        blockedByPolicy: true,
+        error:
+          'Action bloquée : l’inventaire et la récupération des messages de la boîte de réception ne sont jamais exécutés tant que Babacar ne l’a pas explicitement demandé.',
+      };
+    }
+
+    const email =
+      typeof args.email === 'string' && args.email.trim()
+        ? args.email.trim().toLowerCase()
+        : undefined;
+    const query =
+      typeof args.query === 'string' && args.query.trim()
+        ? args.query.trim()
+        : undefined;
+    const maxMessages =
+      typeof args.maxMessages === 'number' && Number.isFinite(args.maxMessages)
+        ? Math.max(1, Math.min(Math.floor(args.maxMessages), 150))
+        : 50;
+    const pageToken =
+      typeof args.pageToken === 'string' && args.pageToken.trim()
+        ? args.pageToken.trim()
+        : undefined;
+
+    try {
+      const result = await inventoryInboxUnified(
+        {
+          gmailAccessToken: context.gmailAccessToken,
+          gmailTokensMap: context.gmailTokensMap,
+          imapSessionsMap: context.imapSessionsMap,
+        },
+        {
+          requestedEmail: email,
+          query,
+          maxResults: maxMessages,
+          pageToken,
+        }
+      );
+      context.onGmailInboxFound?.(result);
+      return {
+        ok: true,
+        verifiedEmail: result.verifiedEmail,
+        providerKind: result.providerKind,
+        providerLabel: result.providerLabel,
+        totalInboxMessages: result.totalInboxMessages,
+        unreadInboxMessages: result.unreadInboxMessages,
+        scannedCount: result.scannedCount,
+        hasMore: Boolean(result.nextPageToken),
+        nextPageToken: result.nextPageToken,
+        messagesPreview: result.messages.slice(0, 25).map((m) => ({
+          fromName: m.fromName,
+          fromEmail: m.fromEmail,
+          subject: m.subject,
+          date: m.date,
+          unread: m.unread,
+          categoryLabel: m.categoryLabel,
+          snippet: m.snippet.slice(0, 140),
+          attachmentCount: m.attachmentCount,
+        })),
+        instruction:
+          'L’inventaire interactif des messages de la boîte de réception s’affiche déjà dans la discussion (avec filtre, statut non lu et pagination). Présente une synthèse fidèle et structurée à Babacar.',
+      };
+    } catch (err) {
+      if (err instanceof GmailAuthError) {
+        const promptPayload: GmailAuthPrompt = {
+          reason: err.reason,
+          requestedEmail: err.requestedEmail || email,
+          connectedEmail: err.connectedEmail,
+          message: err.message,
+          pendingAction: 'inbox',
+          pendingQuery: query,
+          providerKind: err.providerKind,
+          providerLabel: err.providerLabel,
+          suggestedImapHost: err.suggestedImapHost,
+          suggestedImapPort: err.suggestedImapPort,
+          supportsGoogleOAuth: err.supportsGoogleOAuth,
+          supportsImap: err.supportsImap,
+          appPasswordHint: err.appPasswordHint,
+        };
+        context.onGmailAuthNeeded?.(promptPayload);
+        return {
+          ok: false,
+          needsAuth: true,
+          reason: err.reason,
+          providerKind: err.providerKind,
+          providerLabel: err.providerLabel,
+          requestedEmail: promptPayload.requestedEmail,
+          connectedEmail: err.connectedEmail,
+          message: err.message,
+          instruction:
+            err.providerKind === 'imap'
+              ? `Une carte de connexion sécurisée en lecture seule (${err.providerLabel || 'IMAP externe'}) vient d’être affichée dans la discussion. Invite Babacar à autoriser cet accès pour récupérer les messages de la boîte de réception.`
+              : 'La carte de connexion en lecture seule vient d’être affichée dans la discussion. Invite Babacar à s’authentifier avec le compte concerné pour récupérer les messages de la boîte de réception.',
+        };
+      }
+      return {
+        ok: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de récupérer l’inventaire de la boîte de réception.',
+      };
+    }
   }
 
   if (name === 'analyze_numeric_dataset') {
@@ -4431,6 +4700,10 @@ async function startServer() {
       ? detectPastedLinkControlRequest(latestUserMessage)
       : null;
 
+    const emailIntent = !speakerCheck.isThirdParty
+      ? detectEmailControlIntent(latestUserMessage)
+      : null;
+
     const baseSystemInstruction = buildSoraSystemPrompt({
       mode,
       memoryEnabled,
@@ -4445,13 +4718,41 @@ async function startServer() {
         : formatExternalExchangesForBabacarPrompt(15),
     });
 
-    const systemInstruction = linkControlIntent
-      ? `${baseSystemInstruction}\n\n[DIRECTIVE IMMÉDIATE — CONTRÔLE DE LIEN COLLÉ DANS LA DISCUSSION]\nBabacar vient de coller le(s) lien(s) suivant(s) avec une demande explicite de ${
+    const directiveBlocks: string[] = [];
+    if (linkControlIntent) {
+      directiveBlocks.push(
+        `[DIRECTIVE IMMÉDIATE — CONTRÔLE DE LIEN COLLÉ DANS LA DISCUSSION]\nBabacar vient de coller le(s) lien(s) suivant(s) avec une demande explicite de ${
           linkControlIntent.desiredEnabled
             ? 'RÉACTIVATION (enabled: true)'
             : 'DÉSACTIVATION TEMPORAIRE (enabled: false)'
         } : ${linkControlIntent.urls.join(', ')}.\nTu DOIS appeler IMMÉDIATEMENT l’outil \`set_application_link_state\` pour chaque lien ci-dessus avec \`enabled: ${linkControlIntent.desiredEnabled}\`. Ne refuse JAMAIS et n’essaie pas d’ouvrir ou résumer la page web avant d’exécuter l’outil.`
-      : baseSystemInstruction;
+      );
+    }
+    if (emailIntent) {
+      const targetEmailHint = emailIntent.primaryEmail || '';
+      if (emailIntent.explicitInboxRequested) {
+        directiveBlocks.push(
+          `[DIRECTIVE IMMÉDIATE — INVENTAIRE DE LA BOÎTE DE RÉCEPTION]\nBabacar demande explicitement de récupérer/inventorier les messages de la boîte de réception${
+            targetEmailHint ? ` pour l’adresse ${targetEmailHint}` : ''
+          }.\nAppelle IMMÉDIATEMENT \`inventory_gmail_inbox\` avec \`explicitUserRequest: true\`${
+            targetEmailHint ? ` et \`email: "${targetEmailHint}"\`` : ''
+          }.${
+            emailIntent.wantsPlatformInventory && targetEmailHint
+              ? ` Tu peux aussi appeler \`inventory_email_platforms\` pour \`${targetEmailHint}\` si pertinent.`
+              : ''
+          }`
+        );
+      } else if (emailIntent.wantsPlatformInventory && targetEmailHint) {
+        directiveBlocks.push(
+          `[DIRECTIVE IMMÉDIATE — INVENTAIRE DES PLATEFORMES AUTHENTIFIÉES (SANS LIRE LA BOÎTE DE RÉCEPTION)]\nBabacar vient de fournir l’adresse e-mail ${targetEmailHint} (Gmail ou adresse externe).\nTu DOIS appeler IMMÉDIATEMENT \`inventory_email_platforms\` avec \`email: "${targetEmailHint}"\`.\nINTERDICTION STRICTE : Babacar N'A PAS demandé de récupérer ou lire les messages de sa boîte de réception, donc tu ne DOIS EN AUCUN CAS appeler \`inventory_gmail_inbox\`.`
+        );
+      }
+    }
+
+    const systemInstruction =
+      directiveBlocks.length > 0
+        ? `${baseSystemInstruction}\n\n${directiveBlocks.join('\n\n')}`
+        : baseSystemInstruction;
     const contents: Content[] = [];
     for (let idx = 0; idx < recentRaw.length; idx++) {
       const m = recentRaw[idx];
@@ -4548,6 +4849,7 @@ async function startServer() {
 
       let activeToolTier: 'hybrid_full' | 'hybrid_search' | 'functions_only' =
         !linkControlIntent &&
+        !emailIntent &&
         webSearchEnabled &&
         Date.now() >= googleSearchQuotaCooldownUntil
           ? 'hybrid_full'
@@ -4782,7 +5084,18 @@ async function startServer() {
           }
 
           const { session: chatGhSession } = getGitHubSessionFromRequest(req);
-          const allowOwnerGithub = !speakerCheck.isThirdParty;
+          const rawGmailTokenHeader = req.headers['x-gmail-token'];
+          const chatGmailToken =
+            typeof rawGmailTokenHeader === 'string' && rawGmailTokenHeader.trim()
+              ? rawGmailTokenHeader.trim()
+              : undefined;
+          const chatGmailTokensMap = parseSessionHeaderJson(
+            req.headers['x-gmail-tokens']
+          );
+          const chatImapSessionsMap = parseSessionHeaderJson(
+            req.headers['x-imap-sessions']
+          );
+          const allowOwnerTokens = !speakerCheck.isThirdParty;
           const toolResult = await executeSoraTool(call.name, call.args, {
             memoryEnabled,
             channel: mode,
@@ -4790,8 +5103,11 @@ async function startServer() {
             detectedVisitorName: speakerCheck.visitorName,
             latestUserMessage,
             recentSearchSources: allSources,
-            githubToken: allowOwnerGithub ? chatGhSession?.accessToken : undefined,
-            githubLogin: allowOwnerGithub ? chatGhSession?.user.login : undefined,
+            githubToken: allowOwnerTokens ? chatGhSession?.accessToken : undefined,
+            githubLogin: allowOwnerTokens ? chatGhSession?.user.login : undefined,
+            gmailAccessToken: allowOwnerTokens ? chatGmailToken : undefined,
+            gmailTokensMap: allowOwnerTokens ? chatGmailTokensMap : undefined,
+            imapSessionsMap: allowOwnerTokens ? chatImapSessionsMap : undefined,
             onMemoryMutation: (ev) => sendEvent({ type: 'memory', event: ev }),
             onOsintFinding: (finding) => sendEvent({ type: 'osint', finding }),
             onSourcesFound: (foundSources) => {
@@ -4827,6 +5143,12 @@ async function startServer() {
               sendEvent({ type: 'codeProject', project }),
             onPrototypesCreated: (screens) =>
               sendEvent({ type: 'prototypes', screens }),
+            onGmailPlatformsFound: (result) =>
+              sendEvent({ type: 'gmailPlatforms', result }),
+            onGmailInboxFound: (result) =>
+              sendEvent({ type: 'gmailInbox', result }),
+            onGmailAuthNeeded: (prompt) =>
+              sendEvent({ type: 'gmailAuthPrompt', prompt }),
           });
           functionResponseParts.push({
             functionResponse: {
@@ -5199,6 +5521,219 @@ async function startServer() {
     }
   });
 
+  // --- Read-only Gmail & External Email Platform Inventory & On-Demand Inbox Inventory ---
+  const extractEmailAuthFromReq = (req: express.Request) => {
+    const rawSingle = req.headers['x-gmail-token'];
+    const gmailAccessToken =
+      typeof rawSingle === 'string' && rawSingle.trim()
+        ? rawSingle.trim()
+        : undefined;
+    const gmailTokensMap = parseSessionHeaderJson(req.headers['x-gmail-tokens']);
+    const imapSessionsMap = parseSessionHeaderJson(req.headers['x-imap-sessions']);
+    return { gmailAccessToken, gmailTokensMap, imapSessionsMap };
+  };
+
+  const sendEmailAuthErrorResponse = (res: express.Response, err: unknown, fallbackMsg: string) => {
+    if (err instanceof GmailAuthError) {
+      res.status(err.status).json({
+        error: err.message,
+        reason: err.reason,
+        requestedEmail: err.requestedEmail,
+        connectedEmail: err.connectedEmail,
+        providerKind: err.providerKind,
+        providerLabel: err.providerLabel,
+        suggestedImapHost: err.suggestedImapHost,
+        suggestedImapPort: err.suggestedImapPort,
+        supportsGoogleOAuth: err.supportsGoogleOAuth,
+        supportsImap: err.supportsImap,
+        appPasswordHint: err.appPasswordHint,
+      });
+      return;
+    }
+    res.status(500).json({
+      error: err instanceof Error ? err.message : fallbackMsg,
+    });
+  };
+
+  app.get('/api/gmail/profile', requireSoraAuth, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const profile = await verifyGmailAccessProfile(
+        extractEmailAuthFromReq(req).gmailAccessToken
+      );
+      res.json({ profile });
+    } catch (err) {
+      sendEmailAuthErrorResponse(
+        res,
+        err,
+        'Impossible de vérifier le profil Gmail.'
+      );
+    }
+  });
+
+  app.get('/api/email/provider', requireSoraAuth, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const rawEmail = typeof req.query.email === 'string' ? req.query.email : '';
+    if (!rawEmail.trim()) {
+      res.status(400).json({ error: 'Adresse e-mail requise.' });
+      return;
+    }
+    try {
+      const provider = await detectEmailProviderInfo(rawEmail);
+      res.json({ provider });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Adresse e-mail invalide.',
+      });
+    }
+  });
+
+  app.post('/api/email/imap/connect', requireSoraAuth, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedRequestOrigin(req.headers.origin)) {
+      res.status(403).json({ error: 'Origine non autorisée.' });
+      return;
+    }
+    const body = req.body as {
+      email?: unknown;
+      password?: unknown;
+      imapHost?: unknown;
+      imapPort?: unknown;
+    };
+    const email = typeof body?.email === 'string' ? body.email.trim() : '';
+    const password = typeof body?.password === 'string' ? body.password : '';
+    const imapHost =
+      typeof body?.imapHost === 'string' ? body.imapHost.trim() : undefined;
+    const imapPort =
+      typeof body?.imapPort === 'number' && Number.isFinite(body.imapPort)
+        ? Math.floor(body.imapPort)
+        : undefined;
+
+    try {
+      const session = await createImapSession({
+        email,
+        password,
+        imapHost,
+        imapPort,
+      });
+      res.json({ session });
+    } catch (err) {
+      if (err instanceof GmailAuthError) {
+        sendEmailAuthErrorResponse(res, err, 'Authentification IMAP refusée.');
+        return;
+      }
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Connexion à la messagerie externe impossible.',
+      });
+    }
+  });
+
+  app.post('/api/email/imap/disconnect', requireSoraAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedRequestOrigin(req.headers.origin)) {
+      res.status(403).json({ error: 'Origine non autorisée.' });
+      return;
+    }
+    const body = req.body as { sessionId?: unknown };
+    const sid = typeof body?.sessionId === 'string' ? body.sessionId.trim() : '';
+    if (sid) {
+      deleteImapSession(sid);
+    }
+    res.json({ ok: true });
+  });
+
+  const handlePlatformsRoute = async (
+    req: express.Request,
+    res: express.Response
+  ) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedRequestOrigin(req.headers.origin)) {
+      res.status(403).json({ error: 'Origine non autorisée.' });
+      return;
+    }
+    const body = req.body as { email?: unknown };
+    const requestedEmail =
+      typeof body?.email === 'string' && body.email.trim()
+        ? body.email.trim().toLowerCase()
+        : undefined;
+    try {
+      const result = await inventoryPlatformsUnified(
+        extractEmailAuthFromReq(req),
+        requestedEmail
+      );
+      res.json({ result });
+    } catch (err) {
+      sendEmailAuthErrorResponse(
+        res,
+        err,
+        'Impossible d’inventorier les plateformes associées.'
+      );
+    }
+  };
+
+  const handleInboxRoute = async (
+    req: express.Request,
+    res: express.Response
+  ) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedRequestOrigin(req.headers.origin)) {
+      res.status(403).json({ error: 'Origine non autorisée.' });
+      return;
+    }
+    const body = req.body as {
+      email?: unknown;
+      query?: unknown;
+      maxResults?: unknown;
+      pageToken?: unknown;
+      explicitConfirmed?: unknown;
+    };
+    if (body?.explicitConfirmed !== true) {
+      res.status(400).json({
+        error:
+          'Confirmation explicite requise pour récupérer ou inventorier les messages de la boîte de réception.',
+      });
+      return;
+    }
+    const requestedEmail =
+      typeof body?.email === 'string' && body.email.trim()
+        ? body.email.trim().toLowerCase()
+        : undefined;
+    const query =
+      typeof body?.query === 'string' && body.query.trim()
+        ? body.query.trim()
+        : undefined;
+    const maxResults =
+      typeof body?.maxResults === 'number' && Number.isFinite(body.maxResults)
+        ? Math.max(1, Math.min(Math.floor(body.maxResults), 150))
+        : 50;
+    const pageToken =
+      typeof body?.pageToken === 'string' && body.pageToken.trim()
+        ? body.pageToken.trim()
+        : undefined;
+
+    try {
+      const result = await inventoryInboxUnified(
+        extractEmailAuthFromReq(req),
+        { requestedEmail, query, maxResults, pageToken }
+      );
+      res.json({ result });
+    } catch (err) {
+      sendEmailAuthErrorResponse(
+        res,
+        err,
+        'Impossible de récupérer l’inventaire de la boîte de réception.'
+      );
+    }
+  };
+
+  app.post('/api/gmail/platforms', requireSoraAuth, handlePlatformsRoute);
+  app.post('/api/email/platforms', requireSoraAuth, handlePlatformsRoute);
+  app.post('/api/gmail/inbox', requireSoraAuth, handleInboxRoute);
+  app.post('/api/email/inbox', requireSoraAuth, handleInboxRoute);
+
   if (process.env.NODE_ENV === 'production') {
     const distPath = path.resolve(__dirname, 'dist');
     const assetsPath = path.join(distPath, 'assets');
@@ -5256,6 +5791,9 @@ async function startServer() {
     let wsGithubSessionId = wsGithubSid ? decodeURIComponent(wsGithubSid) : undefined;
     const getWsGithubSession = () => getGitHubSession(wsGithubSessionId);
     const getWsGithubToken = () => getWsGithubSession()?.accessToken;
+    let wsGmailAccessToken: string | undefined;
+    let wsGmailTokensMap: Record<string, string> = {};
+    let wsImapSessionsMap: Record<string, string> = {};
     let liveSession: Awaited<ReturnType<typeof liveAi.live.connect>> | null = null;
     let transportMode: 'idle' | 'live' | 'relay' = 'idle';
     let currentMemoryEnabled = false;
@@ -5802,8 +6340,19 @@ async function startServer() {
               detectedVisitorName: relaySpeaker.visitorName,
               latestUserMessage: userText,
               recentSearchSources: liveSearchSources,
-              githubToken: getWsGithubToken(),
-              githubLogin: getWsGithubSession()?.user.login,
+              githubToken: !relaySpeaker.isThirdParty ? getWsGithubToken() : undefined,
+              githubLogin: !relaySpeaker.isThirdParty
+                ? getWsGithubSession()?.user.login
+                : undefined,
+              gmailAccessToken: !relaySpeaker.isThirdParty
+                ? wsGmailAccessToken
+                : undefined,
+              gmailTokensMap: !relaySpeaker.isThirdParty
+                ? wsGmailTokensMap
+                : undefined,
+              imapSessionsMap: !relaySpeaker.isThirdParty
+                ? wsImapSessionsMap
+                : undefined,
               onMemoryMutation: (ev) =>
                 safeSend({ type: 'memoryAction', event: ev }),
               onOsintFinding: (finding) =>
@@ -5830,6 +6379,12 @@ async function startServer() {
                 safeSend({ type: 'codeProjectCreated', project }),
               onPrototypesCreated: (screens) =>
                 safeSend({ type: 'prototypesCreated', screens }),
+              onGmailPlatformsFound: (result) =>
+                safeSend({ type: 'gmailPlatforms', result }),
+              onGmailInboxFound: (result) =>
+                safeSend({ type: 'gmailInbox', result }),
+              onGmailAuthNeeded: (prompt) =>
+                safeSend({ type: 'gmailAuthPrompt', prompt }),
             }
           );
           if (isWebTool) {
@@ -6445,8 +7000,19 @@ async function startServer() {
                       detectedVisitorName: liveSpeaker.visitorName,
                       latestUserMessage: currentUserTurnText.trim(),
                       recentSearchSources: liveSearchSources,
-                      githubToken: getWsGithubToken(),
-                      githubLogin: getWsGithubSession()?.user.login,
+                      githubToken: !liveSpeaker.isThirdParty ? getWsGithubToken() : undefined,
+                      githubLogin: !liveSpeaker.isThirdParty
+                        ? getWsGithubSession()?.user.login
+                        : undefined,
+                      gmailAccessToken: !liveSpeaker.isThirdParty
+                        ? wsGmailAccessToken
+                        : undefined,
+                      gmailTokensMap: !liveSpeaker.isThirdParty
+                        ? wsGmailTokensMap
+                        : undefined,
+                      imapSessionsMap: !liveSpeaker.isThirdParty
+                        ? wsImapSessionsMap
+                        : undefined,
                       onMemoryMutation: (ev) =>
                         safeSend({ type: 'memoryAction', event: ev }),
                       onOsintFinding: (finding) =>
@@ -6473,6 +7039,12 @@ async function startServer() {
                         safeSend({ type: 'codeProjectCreated', project }),
                       onPrototypesCreated: (screens) =>
                         safeSend({ type: 'prototypesCreated', screens }),
+                      onGmailPlatformsFound: (result) =>
+                        safeSend({ type: 'gmailPlatforms', result }),
+                      onGmailInboxFound: (result) =>
+                        safeSend({ type: 'gmailInbox', result }),
+                      onGmailAuthNeeded: (prompt) =>
+                        safeSend({ type: 'gmailAuthPrompt', prompt }),
                     }
                   );
                   if (isWebTool) {
@@ -6577,6 +7149,9 @@ async function startServer() {
         type?: string;
         authToken?: string;
         githubSessionId?: string;
+        gmailAccessToken?: string;
+        gmailTokensMap?: unknown;
+        imapSessionsMap?: unknown;
         data?: string;
         text?: string;
         voiceName?: string;
@@ -6614,6 +7189,24 @@ async function startServer() {
           parsed.githubSessionId.trim()
         ) {
           wsGithubSessionId = parsed.githubSessionId.trim();
+        }
+        if (
+          typeof parsed.gmailAccessToken === 'string' &&
+          parsed.gmailAccessToken.trim()
+        ) {
+          wsGmailAccessToken = parsed.gmailAccessToken.trim();
+        } else {
+          wsGmailAccessToken = undefined;
+        }
+        if (parsed.gmailTokensMap && typeof parsed.gmailTokensMap === 'object') {
+          wsGmailTokensMap = parseSessionHeaderJson(
+            JSON.stringify(parsed.gmailTokensMap)
+          );
+        }
+        if (parsed.imapSessionsMap && typeof parsed.imapSessionsMap === 'object') {
+          wsImapSessionsMap = parseSessionHeaderJson(
+            JSON.stringify(parsed.imapSessionsMap)
+          );
         }
 
         if (!process.env.GEMINI_API_KEY) {
@@ -6723,6 +7316,22 @@ async function startServer() {
       } else if (parsed.type === 'setVoice' && typeof parsed.voiceName === 'string') {
         currentVoiceName = CALM_SORA_VOICE;
         safeSend({ type: 'voiceApplied', voiceName: currentVoiceName });
+      } else if (parsed.type === 'setGmailToken') {
+        wsGmailAccessToken =
+          typeof parsed.gmailAccessToken === 'string' &&
+          parsed.gmailAccessToken.trim()
+            ? parsed.gmailAccessToken.trim()
+            : undefined;
+        if (parsed.gmailTokensMap && typeof parsed.gmailTokensMap === 'object') {
+          wsGmailTokensMap = parseSessionHeaderJson(
+            JSON.stringify(parsed.gmailTokensMap)
+          );
+        }
+        if (parsed.imapSessionsMap && typeof parsed.imapSessionsMap === 'object') {
+          wsImapSessionsMap = parseSessionHeaderJson(
+            JSON.stringify(parsed.imapSessionsMap)
+          );
+        }
       } else if (parsed.type === 'context') {
         currentMemoryEnabled = Boolean(parsed.memoryEnabled);
         currentMemories = Array.isArray(parsed.memories) ? parsed.memories : [];

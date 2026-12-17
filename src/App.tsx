@@ -47,6 +47,12 @@ import {
   PrototypeGalleryCard,
 } from './components/CodeProjectCard';
 import { CodeStudioPanel } from './components/CodeStudioPanel';
+import {
+  type EmailConnectSuccessInfo,
+  GmailConnectCard,
+  GmailInboxCard,
+  GmailPlatformsCard,
+} from './components/GmailInventoryCards';
 import { MemoryPanel } from './components/MemoryPanel';
 import { OsintPanel } from './components/OsintPanel';
 import { PanelBriefingCard } from './components/PanelBriefingCard';
@@ -66,6 +72,7 @@ import {
   setAuthToken,
   setGithubSessionId,
 } from './utils/authSession';
+import { initGmailAuth } from './utils/gmailAuth';
 import {
   loadSavedMessages,
   persistMessages,
@@ -79,6 +86,9 @@ import {
   type ChatMessage,
   type CodeProject,
   type CommunicationMode,
+  type GmailAuthPrompt,
+  type GmailInboxInventoryResult,
+  type GmailPlatformInventoryResult,
   type GroundingSource,
   type MemoryMutationEvent,
   type OsintFinding,
@@ -290,7 +300,16 @@ export default function App() {
   const pendingLivePanelRef = useRef<PanelBriefing | null>(null);
   const pendingLiveCodeProjectsRef = useRef<CodeProject[]>([]);
   const pendingLivePrototypesRef = useRef<PrototypeScreen[] | null>(null);
+  const pendingLiveGmailPlatformsRef =
+    useRef<GmailPlatformInventoryResult | null>(null);
+  const pendingLiveGmailInboxRef = useRef<GmailInboxInventoryResult | null>(
+    null
+  );
+  const pendingLiveGmailAuthPromptRef = useRef<GmailAuthPrompt | null>(null);
   const [togglingChatLinkId, setTogglingChatLinkId] = useState<string | null>(null);
+  const [loadingMoreInboxMsgId, setLoadingMoreInboxMsgId] = useState<
+    string | null
+  >(null);
   const modeRef = useRef(mode);
   const selectedVoiceRef = useRef(selectedVoice);
 
@@ -393,6 +412,8 @@ export default function App() {
       setAuthGateState('login');
     });
   }, [refreshAuthStatus]);
+
+  useEffect(() => initGmailAuth(), []);
 
   useEffect(() => {
     if (authGateState !== 'unlocked') return;
@@ -536,6 +557,15 @@ export default function App() {
           const pendingPrototypes =
             pendingLivePrototypesRef.current ?? undefined;
           pendingLivePrototypesRef.current = null;
+          const pendingGmailPlatforms =
+            pendingLiveGmailPlatformsRef.current ?? undefined;
+          pendingLiveGmailPlatformsRef.current = null;
+          const pendingGmailInbox =
+            pendingLiveGmailInboxRef.current ?? undefined;
+          pendingLiveGmailInboxRef.current = null;
+          const pendingGmailAuthPrompt =
+            pendingLiveGmailAuthPromptRef.current ?? undefined;
+          pendingLiveGmailAuthPromptRef.current = null;
           return [
             ...prev,
             {
@@ -553,6 +583,9 @@ export default function App() {
               codeProject: pendingCodeProjects?.[0],
               codeProjects: pendingCodeProjects,
               prototypeScreens: pendingPrototypes,
+              gmailPlatforms: pendingGmailPlatforms,
+              gmailInbox: pendingGmailInbox,
+              gmailAuthPrompt: pendingGmailAuthPrompt,
             },
           ];
         });
@@ -861,6 +894,57 @@ export default function App() {
     []
   );
 
+  const handleLiveGmailPlatforms = useCallback(
+    (result: GmailPlatformInventoryResult) => {
+      const currentId = liveSoraMsgIdRef.current;
+      if (currentId) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === currentId
+              ? { ...m, gmailPlatforms: result, gmailAuthPrompt: undefined }
+              : m
+          )
+        );
+        return;
+      }
+      pendingLiveGmailPlatformsRef.current = result;
+      pendingLiveGmailAuthPromptRef.current = null;
+    },
+    []
+  );
+
+  const handleLiveGmailInbox = useCallback(
+    (result: GmailInboxInventoryResult) => {
+      const currentId = liveSoraMsgIdRef.current;
+      if (currentId) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === currentId
+              ? { ...m, gmailInbox: result, gmailAuthPrompt: undefined }
+              : m
+          )
+        );
+        return;
+      }
+      pendingLiveGmailInboxRef.current = result;
+      pendingLiveGmailAuthPromptRef.current = null;
+    },
+    []
+  );
+
+  const handleLiveGmailAuthNeeded = useCallback((prompt: GmailAuthPrompt) => {
+    const currentId = liveSoraMsgIdRef.current;
+    if (currentId) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === currentId ? { ...m, gmailAuthPrompt: prompt } : m
+        )
+      );
+      return;
+    }
+    pendingLiveGmailAuthPromptRef.current = prompt;
+  }, []);
+
   const recentHistory = useMemo(
     () =>
       messages
@@ -890,6 +974,9 @@ export default function App() {
     onPanelCreated: handleLivePanelCreated,
     onCodeProjectCreated: handleLiveCodeProjectCreated,
     onPrototypesCreated: handleLivePrototypesCreated,
+    onGmailPlatforms: handleLiveGmailPlatforms,
+    onGmailInbox: handleLiveGmailInbox,
+    onGmailAuthNeeded: handleLiveGmailAuthNeeded,
   });
 
   const syncedLiveContextKeyRef = useRef<string | null>(null);
@@ -1169,6 +1256,205 @@ export default function App() {
     }
   };
 
+  const handleGmailConnectFromPrompt = async (
+    msgId: string,
+    info: EmailConnectSuccessInfo,
+    prompt: GmailAuthPrompt
+  ) => {
+    const targetEmail = prompt.requestedEmail ?? info.email;
+    const isInbox = prompt.pendingAction === 'inbox';
+    const endpoint = isInbox ? '/api/email/inbox' : '/api/email/platforms';
+    const payload = isInbox
+      ? {
+          email: targetEmail,
+          query: prompt.pendingQuery,
+          maxResults: 50,
+          explicitConfirmed: true,
+        }
+      : { email: targetEmail };
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(payload),
+    });
+
+    const data = (await res.json().catch(() => ({}))) as {
+      result?: GmailPlatformInventoryResult | GmailInboxInventoryResult;
+      error?: string;
+      reason?: GmailAuthPrompt['reason'];
+      requestedEmail?: string;
+      connectedEmail?: string;
+      providerKind?: GmailAuthPrompt['providerKind'];
+      providerLabel?: string;
+      suggestedImapHost?: string;
+      suggestedImapPort?: number;
+      supportsGoogleOAuth?: boolean;
+      supportsImap?: boolean;
+      appPasswordHint?: string;
+    };
+
+    if (res.status === 401) {
+      if (data.reason) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === msgId
+              ? {
+                  ...m,
+                  gmailAuthPrompt: {
+                    reason: data.reason!,
+                    requestedEmail: data.requestedEmail ?? targetEmail,
+                    connectedEmail:
+                      data.connectedEmail ??
+                      (info.kind === 'gmail' ? info.email : undefined),
+                    message:
+                      data.error ||
+                      'Veuillez vous connecter avec le compte e-mail correspondant.',
+                    pendingAction: prompt.pendingAction,
+                    pendingQuery: prompt.pendingQuery,
+                    providerKind: data.providerKind ?? prompt.providerKind,
+                    providerLabel: data.providerLabel ?? prompt.providerLabel,
+                    suggestedImapHost:
+                      data.suggestedImapHost ?? prompt.suggestedImapHost,
+                    suggestedImapPort:
+                      data.suggestedImapPort ?? prompt.suggestedImapPort,
+                    supportsGoogleOAuth:
+                      data.supportsGoogleOAuth ?? prompt.supportsGoogleOAuth,
+                    supportsImap: data.supportsImap ?? prompt.supportsImap,
+                    appPasswordHint:
+                      data.appPasswordHint ?? prompt.appPasswordHint,
+                  },
+                }
+              : m
+          )
+        );
+        return;
+      }
+      notifyAuthUnauthorized();
+      return;
+    }
+
+    if (!res.ok || !data.result) {
+      throw new Error(
+        data.error || 'Impossible de lancer l’inventaire pour cette adresse.'
+      );
+    }
+
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (m.id !== msgId) return m;
+        if (isInbox) {
+          return {
+            ...m,
+            gmailAuthPrompt: undefined,
+            gmailInbox: data.result as GmailInboxInventoryResult,
+          };
+        }
+        return {
+          ...m,
+          gmailAuthPrompt: undefined,
+          gmailPlatforms: data.result as GmailPlatformInventoryResult,
+        };
+      })
+    );
+  };
+
+  const handleLoadMoreInboxInChat = async (
+    msgId: string,
+    inbox: GmailInboxInventoryResult,
+    nextPageToken: string
+  ) => {
+    setLoadingMoreInboxMsgId(msgId);
+    try {
+      const res = await fetch('/api/email/inbox', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          email: inbox.verifiedEmail,
+          query: inbox.query,
+          maxResults: 50,
+          pageToken: nextPageToken,
+          explicitConfirmed: true,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        result?: GmailInboxInventoryResult;
+        error?: string;
+        reason?: GmailAuthPrompt['reason'];
+        requestedEmail?: string;
+        connectedEmail?: string;
+        providerKind?: GmailAuthPrompt['providerKind'];
+        providerLabel?: string;
+        suggestedImapHost?: string;
+        suggestedImapPort?: number;
+        supportsGoogleOAuth?: boolean;
+        supportsImap?: boolean;
+        appPasswordHint?: string;
+      };
+      if (res.status === 401) {
+        if (data.reason) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === msgId
+                ? {
+                    ...m,
+                    gmailAuthPrompt: {
+                      reason: data.reason!,
+                      requestedEmail:
+                        data.requestedEmail ?? inbox.verifiedEmail,
+                      connectedEmail: data.connectedEmail,
+                      message:
+                        data.error ||
+                        'Session expirée. Reconnectez-vous en lecture seule.',
+                      pendingAction: 'inbox',
+                      pendingQuery: inbox.query,
+                      providerKind: data.providerKind ?? inbox.providerKind,
+                      providerLabel: data.providerLabel ?? inbox.providerLabel,
+                      suggestedImapHost: data.suggestedImapHost,
+                      suggestedImapPort: data.suggestedImapPort,
+                      supportsGoogleOAuth: data.supportsGoogleOAuth,
+                      supportsImap: data.supportsImap,
+                      appPasswordHint: data.appPasswordHint,
+                    },
+                  }
+                : m
+            )
+          );
+          return;
+        }
+        notifyAuthUnauthorized();
+        return;
+      }
+      if (!res.ok || !data.result) {
+        setChatError(
+          data.error || 'Impossible de charger les messages suivants.'
+        );
+        return;
+      }
+      const nextPage = data.result;
+      setMessages((prev) =>
+        prev.map((m) => {
+          if (m.id !== msgId || !m.gmailInbox) return m;
+          const existingIds = new Set(m.gmailInbox.messages.map((x) => x.id));
+          const merged = [
+            ...m.gmailInbox.messages,
+            ...nextPage.messages.filter((x) => !existingIds.has(x.id)),
+          ];
+          return {
+            ...m,
+            gmailInbox: {
+              ...nextPage,
+              messages: merged,
+              scannedCount: merged.length,
+            },
+          };
+        })
+      );
+    } finally {
+      setLoadingMoreInboxMsgId(null);
+    }
+  };
+
   const handleSendText = async (overrideText?: string) => {
     const text = (overrideText ?? inputText).trim();
     const attachmentsToSend = overrideText ? [] : pendingAttachments;
@@ -1227,6 +1513,9 @@ export default function App() {
     let turnPanel: PanelBriefing | undefined;
     const turnCodeProjects: CodeProject[] = [];
     let turnPrototypes: PrototypeScreen[] | undefined;
+    let turnGmailPlatforms: GmailPlatformInventoryResult | undefined;
+    let turnGmailInbox: GmailInboxInventoryResult | undefined;
+    let turnGmailAuthPrompt: GmailAuthPrompt | undefined;
 
     try {
       const response = await fetch('/api/chat', {
@@ -1286,6 +1575,10 @@ export default function App() {
             panel?: PanelBriefing;
             project?: CodeProject;
             screens?: PrototypeScreen[];
+            result?:
+              | GmailPlatformInventoryResult
+              | GmailInboxInventoryResult;
+            prompt?: GmailAuthPrompt;
           };
           try {
             evt = JSON.parse(jsonStr);
@@ -1421,6 +1714,43 @@ export default function App() {
                   : m
               )
             );
+          } else if (evt.type === 'gmailPlatforms' && evt.result) {
+            turnGmailPlatforms = evt.result as GmailPlatformInventoryResult;
+            turnGmailAuthPrompt = undefined;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? {
+                      ...m,
+                      gmailPlatforms: turnGmailPlatforms,
+                      gmailAuthPrompt: undefined,
+                    }
+                  : m
+              )
+            );
+          } else if (evt.type === 'gmailInbox' && evt.result) {
+            turnGmailInbox = evt.result as GmailInboxInventoryResult;
+            turnGmailAuthPrompt = undefined;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? {
+                      ...m,
+                      gmailInbox: turnGmailInbox,
+                      gmailAuthPrompt: undefined,
+                    }
+                  : m
+              )
+            );
+          } else if (evt.type === 'gmailAuthPrompt' && evt.prompt) {
+            turnGmailAuthPrompt = evt.prompt;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? { ...m, gmailAuthPrompt: turnGmailAuthPrompt }
+                  : m
+              )
+            );
           } else if (evt.type === 'error') {
             throw new Error(evt.message || 'Erreur lors de la génération.');
           }
@@ -1450,6 +1780,9 @@ export default function App() {
                 codeProjects:
                   turnCodeProjects.length > 0 ? [...turnCodeProjects] : undefined,
                 prototypeScreens: turnPrototypes,
+                gmailPlatforms: turnGmailPlatforms,
+                gmailInbox: turnGmailInbox,
+                gmailAuthPrompt: turnGmailAuthPrompt,
                 isStreaming: false,
               }
             : m
@@ -1479,6 +1812,11 @@ export default function App() {
     pendingLiveSharesRef.current = [];
     pendingLiveAppLinksRef.current = [];
     pendingLivePanelRef.current = null;
+    pendingLiveCodeProjectsRef.current = [];
+    pendingLivePrototypesRef.current = null;
+    pendingLiveGmailPlatformsRef.current = null;
+    pendingLiveGmailInboxRef.current = null;
+    pendingLiveGmailAuthPromptRef.current = null;
     setMessages([]);
     setPendingAttachments([]);
     setChatError(null);
@@ -2460,6 +2798,45 @@ export default function App() {
                                     />
                                   ))}
                                 </div>
+                              )}
+
+                              {/* Gmail Read-Only Connect Prompt, Authenticated Platforms Inventory & On-Demand Inbox Inventory */}
+                              {msg.gmailAuthPrompt && (
+                                <GmailConnectCard
+                                  prompt={msg.gmailAuthPrompt}
+                                  onConnected={(info, prompt) =>
+                                    handleGmailConnectFromPrompt(
+                                      msg.id,
+                                      info,
+                                      prompt
+                                    )
+                                  }
+                                />
+                              )}
+
+                              {msg.gmailPlatforms && (
+                                <GmailPlatformsCard
+                                  data={msg.gmailPlatforms}
+                                  onRequestInboxInventory={(email) => {
+                                    void handleSendText(
+                                      `Fais l’inventaire des messages de la boîte de réception de ${email}`
+                                    );
+                                  }}
+                                />
+                              )}
+
+                              {msg.gmailInbox && (
+                                <GmailInboxCard
+                                  data={msg.gmailInbox}
+                                  loadingMore={loadingMoreInboxMsgId === msg.id}
+                                  onLoadMore={(nextPageToken) =>
+                                    handleLoadMoreInboxInChat(
+                                      msg.id,
+                                      msg.gmailInbox!,
+                                      nextPageToken
+                                    )
+                                  }
+                                />
                               )}
 
                               {/* Verified Social Media Videos & Public Posts (TikTok, Instagram, Facebook, Snapchat) */}
