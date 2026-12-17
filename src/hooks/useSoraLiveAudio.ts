@@ -12,7 +12,11 @@ import type {
   SocialMediaResult,
 } from '../types/sora';
 import { StreamingWsolaTimeStretcher } from '../utils/wsolaTimeStretch';
-import { getAuthToken, notifyAuthUnauthorized } from '../utils/authSession';
+import {
+  getAuthToken,
+  getGithubSessionId,
+  notifyAuthUnauthorized,
+} from '../utils/authSession';
 
 const LIVE_VOICE_TEMPO = 0.88;
 
@@ -969,6 +973,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           JSON.stringify({
             type: 'init',
             authToken: getAuthToken() ?? '',
+            githubSessionId: getGithubSessionId() ?? undefined,
             voiceName: currentOpts.voiceName,
             mode: currentOpts.mode,
             memoryEnabled: currentOpts.memoryEnabled,

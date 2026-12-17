@@ -94,6 +94,8 @@ const SENSITIVE_FILENAMES = new Set([
   '.htpasswd',
   'sora-access-lock.json',
   'external-exchanges.json',
+  'github-oauth-sessions.enc.json',
+  'sora-github-key.bin',
   'id_rsa',
   'id_ed25519',
   'id_ecdsa',
@@ -432,11 +434,20 @@ async function fetchSafeWithPublicRedirects(
     const cleanHost = normalizeAndValidateDomain(parsed.hostname);
     await assertPublicDnsResolution(cleanHost);
 
-    const requestHeaders: Record<string, string> = {
-      'User-Agent': 'sora-studio-cloner',
-      ...headers,
-    };
-    if (githubToken && parsed.hostname === 'api.github.com') {
+    const isGitHubApiHost = parsed.hostname === 'api.github.com';
+    const requestHeaders: Record<string, string> = isGitHubApiHost
+      ? {
+          'User-Agent': 'sora-studio-cloner',
+          ...headers,
+        }
+      : {
+          'User-Agent': 'sora-studio-cloner',
+          Accept:
+            hop === 0 && headers.Accept
+              ? headers.Accept
+              : 'application/zip, application/octet-stream, */*',
+        };
+    if (githubToken && isGitHubApiHost) {
       requestHeaders.Authorization = `Bearer ${githubToken}`;
     }
 
@@ -553,6 +564,173 @@ async function downloadGitHubArchiveViaCodeload(
   return { zipBuffer: null, refUsed: target.ref || 'main', lastStatus };
 }
 
+function encodeGitRefPath(ref: string): string {
+  return ref
+    .split('/')
+    .filter(Boolean)
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+}
+
+function parseGitHubSsoUrl(headerValue: string | null): string | null {
+  if (!headerValue) return null;
+  const match = headerValue.match(/url=([^\s;]+)/i);
+  return match?.[1] || null;
+}
+
+async function cloneViaGitHubGitTreesApi(options: {
+  owner: string;
+  repo: string;
+  ref: string;
+  subpath?: string;
+  githubToken: string;
+}): Promise<{
+  files: Array<{ path: string; content: string }>;
+  skippedCount: number;
+} | null> {
+  const ownerEnc = encodeURIComponent(options.owner);
+  const repoEnc = encodeURIComponent(options.repo);
+  const refPath = encodeGitRefPath(options.ref || 'HEAD');
+  const treeUrl = `https://api.github.com/repos/${ownerEnc}/${repoEnc}/git/trees/${refPath}?recursive=1`;
+
+  const treeRes = await fetchSafeWithPublicRedirects(
+    treeUrl,
+    {
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+    },
+    options.githubToken
+  );
+
+  if (!treeRes.ok) {
+    return null;
+  }
+
+  const treeData = (await treeRes.json().catch(() => ({}))) as {
+    tree?: Array<{
+      path?: string;
+      type?: string;
+      sha?: string;
+      size?: number;
+    }>;
+  };
+
+  if (!Array.isArray(treeData.tree) || treeData.tree.length === 0) {
+    return null;
+  }
+
+  const normalizedSubpath = options.subpath
+    ? sanitizeProjectFilePath(options.subpath)?.replace(/\/+$/, '') || ''
+    : '';
+
+  const candidates: Array<{ relPath: string; sha: string }> = [];
+  let skippedCount = 0;
+
+  for (const item of treeData.tree) {
+    if (item.type !== 'blob' || !item.path || !item.sha) continue;
+    const cleanFull = sanitizeProjectFilePath(item.path);
+    if (!cleanFull) {
+      skippedCount++;
+      continue;
+    }
+
+    let relPath = cleanFull;
+    if (normalizedSubpath) {
+      if (
+        cleanFull !== normalizedSubpath &&
+        !cleanFull.startsWith(normalizedSubpath + '/')
+      ) {
+        continue;
+      }
+      relPath = cleanFull.startsWith(normalizedSubpath + '/')
+        ? cleanFull.slice(normalizedSubpath.length + 1)
+        : path.basename(cleanFull);
+    }
+
+    if (!relPath || isExcludedOrSensitivePath(relPath)) {
+      skippedCount++;
+      continue;
+    }
+
+    if (typeof item.size === 'number' && item.size > MAX_FILE_BYTES) {
+      skippedCount++;
+      continue;
+    }
+
+    if (candidates.length >= MAX_FILES_PER_PROJECT) {
+      skippedCount++;
+      continue;
+    }
+
+    candidates.push({ relPath, sha: item.sha });
+  }
+
+  if (candidates.length === 0) {
+    return null;
+  }
+
+  const files: Array<{ path: string; content: string }> = [];
+  let totalBytes = 0;
+  const BATCH = 6;
+
+  for (let i = 0; i < candidates.length; i += BATCH) {
+    const batch = candidates.slice(i, i + BATCH);
+    const settled = await Promise.allSettled(
+      batch.map(async (entry) => {
+        const blobUrl = `https://api.github.com/repos/${ownerEnc}/${repoEnc}/git/blobs/${encodeURIComponent(
+          entry.sha
+        )}`;
+        const blobRes = await fetchSafeWithPublicRedirects(
+          blobUrl,
+          {
+            Accept: 'application/vnd.github+json',
+            'X-GitHub-Api-Version': '2022-11-28',
+          },
+          options.githubToken
+        );
+        if (!blobRes.ok) {
+          throw new Error(`HTTP ${blobRes.status}`);
+        }
+        const blobJson = (await blobRes.json()) as {
+          content?: string;
+          encoding?: string;
+        };
+        if (typeof blobJson.content !== 'string') {
+          throw new Error('Contenu absent');
+        }
+        const buf =
+          blobJson.encoding === 'base64'
+            ? Buffer.from(blobJson.content.replace(/\s+/g, ''), 'base64')
+            : Buffer.from(blobJson.content, 'utf8');
+        return { relPath: entry.relPath, buf };
+      })
+    );
+
+    for (const outcome of settled) {
+      if (outcome.status !== 'fulfilled') {
+        skippedCount++;
+        continue;
+      }
+      const { relPath, buf } = outcome.value;
+      if (
+        !isReadableTextBuffer(buf) ||
+        totalBytes + buf.length > MAX_TOTAL_TEXT_BYTES
+      ) {
+        skippedCount++;
+        continue;
+      }
+      totalBytes += buf.length;
+      files.push({ path: relPath, content: buf.toString('utf8') });
+    }
+  }
+
+  if (files.length === 0) {
+    return null;
+  }
+
+  return { files, skippedCount };
+}
+
 async function cloneFromGitHubTarget(
   target: ParsedGitHubTarget,
   options: {
@@ -560,41 +738,93 @@ async function cloneFromGitHubTarget(
     githubToken?: string;
   }
 ): Promise<{ project: CodeProject; skippedCount: number }> {
+  const effectiveToken =
+    options.githubToken?.trim() ||
+    process.env['GITHUB_TOKEN']?.trim() ||
+    process.env['GH_TOKEN']?.trim() ||
+    undefined;
+
   let zipBuffer: Buffer | null = null;
+  let treeFallbackFiles: Array<{ path: string; content: string }> | null = null;
+  let treeFallbackSkipped = 0;
+  let resolvedOwner = target.owner;
+  let resolvedRepo = target.repo;
   let ref = target.ref || 'main';
   let repoDisplayName = target.repo;
   let repoDescription: string | null = null;
   let lastStatus = 404;
+  let lastApiMessage = '';
+  let ssoUrl: string | null = null;
+  let oauthScopes: string | null = null;
 
-  // 1. If user has an authenticated GitHub OAuth token, query GitHub API first (supports private repos + higher quota)
-  if (options.githubToken) {
-    const metaUrl = `https://api.github.com/repos/${encodeURIComponent(
-      target.owner
-    )}/${encodeURIComponent(target.repo)}`;
+  // 1. If user has an authenticated GitHub token, query GitHub API first (supports private repos + higher quota)
+  if (effectiveToken) {
+    const fetchRepoMeta = async (ownerName: string, repoName: string) =>
+      fetchSafeWithPublicRedirects(
+        `https://api.github.com/repos/${encodeURIComponent(
+          ownerName
+        )}/${encodeURIComponent(repoName)}`,
+        {
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+        },
+        effectiveToken
+      );
 
-    const metaRes = await fetchSafeWithPublicRedirects(
-      metaUrl,
-      {
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-      },
-      options.githubToken
-    );
+    let metaRes = await fetchRepoMeta(resolvedOwner, resolvedRepo);
+
+    // If 404 with an authenticated token, check /user/repos in case owner/repo capitalization or ownership differs
+    if (metaRes.status === 404) {
+      try {
+        const myReposRes = await fetchSafeWithPublicRedirects(
+          'https://api.github.com/user/repos?affiliation=owner,collaborator,organization_member&sort=updated&per_page=100',
+          {
+            Accept: 'application/vnd.github+json',
+            'X-GitHub-Api-Version': '2022-11-28',
+          },
+          effectiveToken
+        );
+        if (myReposRes.ok) {
+          const items = (await myReposRes.json().catch(() => [])) as GitHubApiRepoItem[];
+          const exactFullNeedle = `${resolvedOwner}/${resolvedRepo}`.toLowerCase();
+          const matched =
+            items.find(
+              (r) => (r.full_name || '').toLowerCase() === exactFullNeedle
+            ) ||
+            items.find(
+              (r) => (r.name || '').toLowerCase() === resolvedRepo.toLowerCase()
+            );
+          if (matched?.full_name && matched.full_name.includes('/')) {
+            const [mOwner, mRepo] = matched.full_name.split('/');
+            if (mOwner && mRepo) {
+              resolvedOwner = mOwner;
+              resolvedRepo = mRepo;
+              metaRes = await fetchRepoMeta(resolvedOwner, resolvedRepo);
+            }
+          }
+        }
+      } catch {
+        // Ignore lookup fallback error
+      }
+    }
 
     lastStatus = metaRes.status;
+    ssoUrl = parseGitHubSsoUrl(metaRes.headers.get('x-github-sso')) || ssoUrl;
+    oauthScopes = metaRes.headers.get('x-oauth-scopes') ?? oauthScopes;
+
     if (metaRes.ok) {
       const repoMeta = (await metaRes.json().catch(() => ({}))) as {
         name?: string;
         description?: string | null;
         default_branch?: string;
       };
-      repoDisplayName = repoMeta.name || target.repo;
+      repoDisplayName = repoMeta.name || resolvedRepo;
       repoDescription = repoMeta.description ?? null;
       ref = target.ref || repoMeta.default_branch || 'main';
 
       const zipUrl = `https://api.github.com/repos/${encodeURIComponent(
-        target.owner
-      )}/${encodeURIComponent(target.repo)}/zipball/${encodeURIComponent(ref)}`;
+        resolvedOwner
+      )}/${encodeURIComponent(resolvedRepo)}/zipball/${encodeGitRefPath(ref)}`;
 
       const zipRes = await fetchSafeWithPublicRedirects(
         zipUrl,
@@ -602,55 +832,122 @@ async function cloneFromGitHubTarget(
           Accept: 'application/vnd.github+json',
           'X-GitHub-Api-Version': '2022-11-28',
         },
-        options.githubToken
+        effectiveToken
       );
       lastStatus = zipRes.status;
+      ssoUrl = parseGitHubSsoUrl(zipRes.headers.get('x-github-sso')) || ssoUrl;
+
       if (zipRes.ok) {
         zipBuffer = await readBoundedResponseBuffer(zipRes);
+      } else {
+        const errBody = (await zipRes.json().catch(() => ({}))) as {
+          message?: string;
+        };
+        if (errBody?.message) lastApiMessage = errBody.message;
+
+        // Authenticated fallback via GitHub Git Trees & Blobs API (does not rely on codeload.github.com redirects)
+        const treeResult = await cloneViaGitHubGitTreesApi({
+          owner: resolvedOwner,
+          repo: resolvedRepo,
+          ref,
+          subpath: target.subpath,
+          githubToken: effectiveToken,
+        }).catch(() => null);
+        if (treeResult && treeResult.files.length > 0) {
+          treeFallbackFiles = treeResult.files;
+          treeFallbackSkipped = treeResult.skippedCount;
+        }
       }
+    } else {
+      const errBody = (await metaRes.json().catch(() => ({}))) as {
+        message?: string;
+      };
+      if (errBody?.message) lastApiMessage = errBody.message;
     }
   }
 
   // 2. Direct codeload.github.com ZIP download (bypasses api.github.com 60 req/hr 403 rate limits on public repos)
-  if (!zipBuffer) {
-    const direct = await downloadGitHubArchiveViaCodeload(target);
+  if (!zipBuffer && !treeFallbackFiles) {
+    const direct = await downloadGitHubArchiveViaCodeload({
+      ...target,
+      owner: resolvedOwner,
+      repo: resolvedRepo,
+    });
     if (direct.zipBuffer) {
       zipBuffer = direct.zipBuffer;
       ref = direct.refUsed;
-    } else if (!options.githubToken || lastStatus === 200) {
+    } else if (!effectiveToken || lastStatus === 200) {
       lastStatus = direct.lastStatus;
     }
   }
 
-  if (!zipBuffer) {
-    if (!options.githubToken) {
+  if (!zipBuffer && !treeFallbackFiles) {
+    if (!effectiveToken) {
       throw new Error(
-        `Le dépôt GitHub « ${target.owner}/${target.repo} » est privé ou son accès est restreint (HTTP ${lastStatus}). Vous n’avez pas besoin de le rendre public : connectez votre compte GitHub dans Studio Code > 3. GitHub (OAuth) pour cloner vos dépôts privés, ou importez le dossier via « Choisir un dossier sur cet ordinateur » / un fichier ZIP.`
+        `Aucune session GitHub OAuth active reçue sur cette requête et le dépôt « ${resolvedOwner}/${resolvedRepo} » n’est pas accessible publiquement (HTTP ${lastStatus}). Reconnectez votre compte GitHub dans Studio Code > 3. GitHub (OAuth) pour cloner vos dépôts privés sans le rendre public.`
       );
     }
+
+    if (ssoUrl) {
+      throw new Error(
+        `Votre organisation GitHub exige une autorisation SAML SSO pour l’application OAuth (HTTP ${lastStatus}). Autorisez d’abord le jeton ici : ${ssoUrl} puis relancez le clonage.`
+      );
+    }
+
+    if (lastStatus === 401) {
+      throw new Error(
+        `La session OAuth GitHub a expiré ou été révoquée (HTTP 401${
+          lastApiMessage ? ` — ${lastApiMessage}` : ''
+        }). Cliquez sur « Déconnecter » puis reconnectez votre compte GitHub dans Studio Code > 3. GitHub.`
+      );
+    }
+
+    if (
+      oauthScopes !== null &&
+      !oauthScopes
+        .split(',')
+        .map((s) => s.trim())
+        .includes('repo')
+    ) {
+      throw new Error(
+        `Le jeton OAuth connecté ne possède pas la permission « repo » requise pour les dépôts privés (scopes actuels : « ${
+          oauthScopes || 'aucun'
+        } »). Reconnectez GitHub dans Studio Code > 3. GitHub.`
+      );
+    }
+
+    if (lastStatus === 403 || lastStatus === 404) {
+      throw new Error(
+        `GitHub a refusé ou masqué l’accès au dépôt « ${resolvedOwner}/${resolvedRepo} » malgré une session active (HTTP ${lastStatus}${
+          lastApiMessage ? ` — ${lastApiMessage}` : ''
+        }). S’il appartient à une organisation GitHub, autorisez l’OAuth App dans github.com/settings/connections/applications (ou vérifiez l’orthographe exacte du dépôt).`
+      );
+    }
+
     throw new Error(
-      `Accès refusé par GitHub sur « ${target.owner}/${target.repo} » (HTTP ${lastStatus}). Vérifiez que le compte GitHub connecté a bien accès à ce dépôt (et l’autorisation SSO éventuelle), ou sélectionnez le dossier local / une archive ZIP dans Studio Code.`
+      `Impossible de cloner « ${resolvedOwner}/${resolvedRepo} » via GitHub (HTTP ${lastStatus}${
+        lastApiMessage ? ` — ${lastApiMessage}` : ''
+      }).`
     );
   }
 
-  const { files, skippedCount } = await extractTextFilesFromZipBuffer(
-    zipBuffer,
-    target.subpath
-  );
+  const { files, skippedCount } = treeFallbackFiles
+    ? { files: treeFallbackFiles, skippedCount: treeFallbackSkipped }
+    : await extractTextFilesFromZipBuffer(zipBuffer!, target.subpath);
 
   const fallbackName = target.subpath
-    ? `${target.repo}-${path.basename(target.subpath)}`
-    : repoDisplayName || target.repo;
+    ? `${resolvedRepo}-${path.basename(target.subpath)}`
+    : repoDisplayName || resolvedRepo;
 
   const project = createClonedCodeProject({
     name: normalizeCloneTargetName(options.customName, fallbackName),
     description:
       repoDescription?.trim() ||
-      `Clone complet depuis GitHub (${target.owner}/${target.repo}, branche ${ref})`,
+      `Clone complet depuis GitHub (${resolvedOwner}/${resolvedRepo}, branche ${ref})`,
     sourceKind: 'github',
     sourcePath: target.displayPath,
     files,
-    architectureSummary: `Projet cloné depuis GitHub : ${target.owner}/${target.repo} (branche ${ref}${
+    architectureSummary: `Projet cloné depuis GitHub : ${resolvedOwner}/${resolvedRepo} (branche ${ref}${
       target.subpath ? `, sous-dossier ${target.subpath}` : ''
     }). ${files.length} fichiers sources importés${
       skippedCount > 0 ? ` (${skippedCount} binaires/fichiers ignorés)` : ''
@@ -1468,9 +1765,14 @@ export async function listGitHubAccountRepositories(options: {
   const account = normalizeGitHubAccountName(options.account);
   const includeForks = options.includeForks !== false;
   const maxPages = Math.max(1, Math.min(options.maxPages ?? 3, 5));
+  const effectiveToken =
+    options.githubToken?.trim() ||
+    process.env['GITHUB_TOKEN']?.trim() ||
+    process.env['GH_TOKEN']?.trim() ||
+    undefined;
 
   const isOwnConnectedAccount = Boolean(
-    options.githubToken &&
+    effectiveToken &&
       options.authenticatedLogin &&
       options.authenticatedLogin.toLowerCase() === account.toLowerCase()
   );
@@ -1479,6 +1781,7 @@ export async function listGitHubAccountRepositories(options: {
   const seenNames = new Set<string>();
   let useOrgEndpoint = false;
   let apiRateLimitedOrFailed = false;
+  let ownAuthError: string | null = null;
 
   for (let page = 1; page <= maxPages; page++) {
     let apiUrl: string;
@@ -1501,7 +1804,7 @@ export async function listGitHubAccountRepositories(options: {
           Accept: 'application/vnd.github+json',
           'X-GitHub-Api-Version': '2022-11-28',
         },
-        options.githubToken
+        effectiveToken
       );
 
       if (res.status === 404 && !isOwnConnectedAccount && !useOrgEndpoint && page === 1) {
@@ -1515,6 +1818,17 @@ export async function listGitHubAccountRepositories(options: {
       }
 
       if (res.status === 403 || res.status === 429 || res.status === 401) {
+        if (isOwnConnectedAccount && (res.status === 401 || res.status === 403)) {
+          const errJson = (await res.json().catch(() => ({}))) as {
+            message?: string;
+          };
+          const sso = parseGitHubSsoUrl(res.headers.get('x-github-sso'));
+          ownAuthError = sso
+            ? `Autorisation SAML SSO requise sur GitHub pour lister vos dépôts privés : ${sso}`
+            : `Impossible de lister vos dépôts privés avec la session GitHub actuelle (HTTP ${res.status}${
+                errJson?.message ? ` — ${errJson.message}` : ''
+              }). Reconnectez votre compte GitHub dans Studio Code > 3. GitHub.`;
+        }
         apiRateLimitedOrFailed = true;
         break;
       }
@@ -1554,6 +1868,10 @@ export async function listGitHubAccountRepositories(options: {
       apiRateLimitedOrFailed = true;
       break;
     }
+  }
+
+  if (ownAuthError && collected.length === 0) {
+    throw new Error(ownAuthError);
   }
 
   if (apiRateLimitedOrFailed && collected.length === 0) {

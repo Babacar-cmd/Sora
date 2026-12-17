@@ -1,4 +1,7 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { CodeProject, GitHubDeploymentInfo } from '../src/types/sora.ts';
 import { sanitizeProjectFilePath } from './codeStudio.ts';
 
@@ -6,6 +9,8 @@ const STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const MAX_PENDING_STATES = 1000;
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 const MAX_SESSIONS = 5000;
+const GITHUB_SESSIONS_FILENAME = 'github-oauth-sessions.enc.json';
+const GITHUB_KEY_FILENAME = 'sora-github-key.bin';
 
 export const GITHUB_AUTHORIZE_URL = 'https://github.com/login/oauth/authorize';
 export const GITHUB_TOKEN_URL = 'https://github.com/login/oauth/access_token';
@@ -35,10 +40,148 @@ interface GitHubSessionEntry {
 const globalStore = globalThis as typeof globalThis & {
   __soraGithubPendingStates?: Map<string, PendingStateEntry>;
   __soraGithubSessions?: Map<string, GitHubSessionEntry>;
+  __soraGithubSessionsLoaded?: boolean;
 };
 
 const pendingStates = (globalStore.__soraGithubPendingStates ??= new Map());
 const sessions = (globalStore.__soraGithubSessions ??= new Map());
+
+function resolveGithubDataDir(): string {
+  const candidates = [
+    process.env.SORA_DATA_DIR
+      ? path.resolve(process.env.SORA_DATA_DIR)
+      : path.resolve(process.cwd(), 'data'),
+    path.join(os.tmpdir(), 'sora-data'),
+  ];
+  for (const dir of candidates) {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.accessSync(dir, fs.constants.W_OK);
+      return dir;
+    } catch {
+      // try next dir
+    }
+  }
+  return path.resolve(process.cwd(), 'data');
+}
+
+const GITHUB_DATA_DIR = resolveGithubDataDir();
+const GITHUB_SESSIONS_PATH = path.resolve(
+  GITHUB_DATA_DIR,
+  GITHUB_SESSIONS_FILENAME
+);
+const GITHUB_KEY_PATH = path.resolve(GITHUB_DATA_DIR, GITHUB_KEY_FILENAME);
+
+function getSessionEncryptionKey(): Buffer {
+  const envSecret =
+    process.env['SORA_SESSION_SECRET']?.trim() ||
+    process.env['GITHUB_CLIENT_SECRET']?.trim();
+  if (envSecret) {
+    return crypto
+      .createHash('sha256')
+      .update(`sora-github-session-v1:${envSecret}`, 'utf8')
+      .digest();
+  }
+  try {
+    if (fs.existsSync(GITHUB_KEY_PATH)) {
+      const existing = fs.readFileSync(GITHUB_KEY_PATH);
+      if (existing.length === 32) return existing;
+    }
+    const generated = crypto.randomBytes(32);
+    fs.writeFileSync(GITHUB_KEY_PATH, generated, { mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto
+      .createHash('sha256')
+      .update(`sora-ephemeral-${os.hostname()}-${process.cwd()}`, 'utf8')
+      .digest();
+  }
+}
+
+function loadSessionsFromDiskOnce(): void {
+  if (globalStore.__soraGithubSessionsLoaded) return;
+  globalStore.__soraGithubSessionsLoaded = true;
+  try {
+    if (!fs.existsSync(GITHUB_SESSIONS_PATH)) return;
+    const raw = fs.readFileSync(GITHUB_SESSIONS_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as {
+      v?: number;
+      iv?: string;
+      tag?: string;
+      data?: string;
+    };
+    if (
+      parsed?.v !== 1 ||
+      typeof parsed.iv !== 'string' ||
+      typeof parsed.tag !== 'string' ||
+      typeof parsed.data !== 'string'
+    ) {
+      return;
+    }
+    const key = getSessionEncryptionKey();
+    const decipher = crypto.createDecipheriv(
+      'aes-256-gcm',
+      key,
+      Buffer.from(parsed.iv, 'base64')
+    );
+    decipher.setAuthTag(Buffer.from(parsed.tag, 'base64'));
+    const decrypted = Buffer.concat([
+      decipher.update(Buffer.from(parsed.data, 'base64')),
+      decipher.final(),
+    ]).toString('utf8');
+    const list = JSON.parse(decrypted) as Array<
+      [string, GitHubSessionEntry]
+    >;
+    const now = Date.now();
+    if (Array.isArray(list)) {
+      for (const [sid, entry] of list) {
+        if (
+          typeof sid === 'string' &&
+          entry &&
+          typeof entry.accessToken === 'string' &&
+          entry.user?.login &&
+          entry.expiresAt > now
+        ) {
+          sessions.set(sid, entry);
+        }
+      }
+    }
+  } catch {
+    // Ignore unreadable or key-rotated session store
+  }
+}
+
+function persistSessionsToDisk(): void {
+  try {
+    const now = Date.now();
+    const active: Array<[string, GitHubSessionEntry]> = [];
+    for (const [sid, entry] of sessions.entries()) {
+      if (entry.expiresAt > now) {
+        active.push([sid, entry]);
+      }
+    }
+    const key = getSessionEncryptionKey();
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+    const encrypted = Buffer.concat([
+      cipher.update(JSON.stringify(active), 'utf8'),
+      cipher.final(),
+    ]);
+    const payload = {
+      v: 1,
+      iv: iv.toString('base64'),
+      tag: cipher.getAuthTag().toString('base64'),
+      data: encrypted.toString('base64'),
+    };
+    fs.writeFileSync(GITHUB_SESSIONS_PATH, JSON.stringify(payload), {
+      mode: 0o600,
+    });
+  } catch {
+    // Non-fatal in read-only environments
+  }
+}
+
+loadSessionsFromDiskOnce();
 
 export function getAppUrl(): string {
   const raw =
@@ -118,6 +261,7 @@ export function saveGitHubSession(
   accessToken: string,
   user: GitHubUserProfile
 ): void {
+  loadSessionsFromDiskOnce();
   const now = Date.now();
   for (const [key, entry] of sessions.entries()) {
     if (entry.expiresAt <= now) sessions.delete(key);
@@ -132,31 +276,42 @@ export function saveGitHubSession(
     user,
     expiresAt: now + SESSION_TTL_MS,
   });
+  persistSessionsToDisk();
 }
 
 export function getGitHubSession(
   sessionId: string | undefined
 ): GitHubSessionEntry | null {
+  loadSessionsFromDiskOnce();
   if (!sessionId) return null;
   const entry = sessions.get(sessionId);
   if (!entry) return null;
   if (entry.expiresAt <= Date.now()) {
     sessions.delete(sessionId);
+    persistSessionsToDisk();
     return null;
   }
   return entry;
 }
 
 export function deleteGitHubSession(sessionId: string | undefined): void {
-  if (sessionId) sessions.delete(sessionId);
+  loadSessionsFromDiskOnce();
+  if (sessionId) {
+    sessions.delete(sessionId);
+    persistSessionsToDisk();
+  }
 }
 
 export function renderOAuthCallbackHtml(
   success: boolean,
-  errorMessage?: string
+  errorMessage?: string,
+  githubSessionId?: string
 ): string {
   const payload = success
-    ? { type: 'OAUTH_AUTH_SUCCESS' }
+    ? {
+        type: 'OAUTH_AUTH_SUCCESS',
+        githubSessionId: githubSessionId || undefined,
+      }
     : { type: 'OAUTH_AUTH_ERROR', error: errorMessage || 'Authentication failed' };
   const safeJson = JSON.stringify(payload).replace(/</g, '\\u003c');
   const statusText = success

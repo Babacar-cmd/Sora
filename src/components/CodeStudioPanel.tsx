@@ -33,7 +33,11 @@ import type {
   GitHubRepoSummary,
   PrototypeScreen,
 } from '../types/sora';
-import { getAuthHeaders, notifyAuthUnauthorized } from '../utils/authSession';
+import {
+  getAuthHeaders,
+  notifyAuthUnauthorized,
+  setGithubSessionId,
+} from '../utils/authSession';
 import {
   downloadProjectZip,
   formatBytes,
@@ -214,7 +218,14 @@ export function CodeStudioPanel({
         return;
       }
       if (!res.ok) return;
-      const data = (await res.json()) as GitHubAccountStatus;
+      const data = (await res.json()) as GitHubAccountStatus & {
+        githubSessionId?: string | null;
+      };
+      if (data.githubSessionId) {
+        setGithubSessionId(data.githubSessionId);
+      } else if (!data.connected) {
+        setGithubSessionId(null);
+      }
       setGithubStatus(data);
     } catch {
       // Ignore transient network errors
@@ -230,6 +241,9 @@ export function CodeStudioPanel({
       if (event.origin !== window.location.origin) return;
       if (!popupRef.current || event.source !== popupRef.current) return;
       if (event.data?.type === 'OAUTH_AUTH_SUCCESS') {
+        if (typeof event.data.githubSessionId === 'string') {
+          setGithubSessionId(event.data.githubSessionId);
+        }
         stopOAuthPolling();
         popupRef.current = null;
         setIsConnectingGitHub(false);
@@ -314,6 +328,7 @@ export function CodeStudioPanel({
         headers: getAuthHeaders(),
         credentials: 'include',
       });
+      setGithubSessionId(null);
       await fetchGitHubStatus();
     } catch {
       setGithubError('Impossible de déconnecter GitHub.');

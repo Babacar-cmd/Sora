@@ -965,7 +965,7 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
   {
     name: 'audit_shared_code_security',
     description:
-      'Analyse statiquement de manière défensive un extrait de code, une archive ZIP partagée (shareId) ou un projet du Studio Code (codeProjectId) pour détecter secrets codés en dur, injections potentielles, XSS, TLS désactivé ou CORS permissif, avec correctifs sécurisés.',
+      'Analyse statiquement de manière défensive un extrait de code, une archive ZIP partagée (shareId), un projet du Studio Code (codeProjectId) ou directement un dépôt GitHub / chemin source (sourcePath) pour détecter secrets codés en dur, injections potentielles, XSS, TLS désactivé ou CORS permissif, avec correctifs sécurisés.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -980,6 +980,11 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
         codeProjectId: {
           type: Type.STRING,
           description: 'Identifiant d’un projet Studio Code à auditer (optionnel).',
+        },
+        sourcePath: {
+          type: Type.STRING,
+          description:
+            'URL ou chemin GitHub (https://github.com/owner/repo ou owner/repo) ou chemin autorisé à cloner et auditer directement en une étape (optionnel).',
         },
         label: {
           type: Type.STRING,
@@ -2204,6 +2209,8 @@ Règles :
     const shareId = typeof args.shareId === 'string' ? args.shareId.trim() : '';
     const codeProjectId =
       typeof args.codeProjectId === 'string' ? args.codeProjectId.trim() : '';
+    const sourcePath =
+      typeof args.sourcePath === 'string' ? args.sourcePath.trim() : '';
     const label = typeof args.label === 'string' ? args.label.trim() : undefined;
 
     if (codeProjectId) {
@@ -2216,6 +2223,44 @@ Règles :
         label: proj.name,
       });
       return { target: proj.name, source: 'codeStudio', ...audit };
+    }
+
+    if (sourcePath) {
+      try {
+        const cloned = await cloneProjectFromPath({
+          sourcePath,
+          customName: label,
+          githubToken: context.githubToken,
+        });
+        if (cloned.status === 'local_machine_path_detected') {
+          return {
+            error: cloned.message,
+            status: 'local_machine_path_detected',
+          };
+        }
+        context.onCodeProjectCreated?.(cloned.project);
+        const audit = auditSourceCodeDefensive({
+          files: cloned.project.files.map((f) => ({
+            path: f.path,
+            content: f.content,
+          })),
+          label: cloned.project.name,
+        });
+        return {
+          target: cloned.project.name,
+          source: 'clonedProject',
+          codeProjectId: cloned.project.id,
+          totalFiles: cloned.project.totalFiles,
+          ...audit,
+        };
+      } catch (err) {
+        return {
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Impossible d’accéder au dépôt ou chemin source pour l’audit.',
+        };
+      }
     }
 
     if (shareId) {
@@ -2236,7 +2281,7 @@ Règles :
     if (!codeSnippet || !codeSnippet.trim()) {
       return {
         error:
-          'Fournis un extrait de code, un identifiant de fichier/ZIP partagé (shareId) ou un identifiant de projet Studio Code.',
+          'Fournis un extrait de code, un identifiant de fichier/ZIP partagé (shareId), un identifiant de projet Studio Code ou une URL GitHub (sourcePath).',
       };
     }
     const audit = auditSourceCodeDefensive({ codeSnippet, label });
@@ -3047,16 +3092,43 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  const getGitHubSessionFromRequest = (req: express.Request) => {
+    const cookieSid =
+      typeof req.cookies?.[SESSION_COOKIE_NAME] === 'string' &&
+      req.cookies[SESSION_COOKIE_NAME].trim()
+        ? req.cookies[SESSION_COOKIE_NAME].trim()
+        : undefined;
+    const headerRaw = req.headers['x-github-session'];
+    const headerSid =
+      typeof headerRaw === 'string' && headerRaw.trim()
+        ? headerRaw.trim()
+        : undefined;
+
+    if (cookieSid) {
+      const cookieSession = getGitHubSession(cookieSid);
+      if (cookieSession) {
+        return { sid: cookieSid, session: cookieSession };
+      }
+    }
+    if (headerSid) {
+      const headerSession = getGitHubSession(headerSid);
+      if (headerSession) {
+        return { sid: headerSid, session: headerSession };
+      }
+    }
+    return { sid: undefined, session: null };
+  };
+
   // --- GitHub OAuth 2.0 & Real Repository Deployment ---
   app.get('/api/github/status', requireSoraAuth, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-    const session = getGitHubSession(sid);
+    const { sid, session } = getGitHubSessionFromRequest(req);
     res.json({
       configured: isGitHubOAuthConfigured(),
       connected: Boolean(session),
       callbackUrl: getRedirectUri('/auth/callback'),
       user: session ? session.user : null,
+      githubSessionId: session ? sid : null,
     });
   });
 
@@ -3160,7 +3232,7 @@ async function startServer() {
         ...OAUTH_BASE_COOKIE_OPTIONS,
         maxAge: 7 * 24 * 60 * 60 * 1000,
       });
-      res.type('html').send(renderOAuthCallbackHtml(true));
+      res.type('html').send(renderOAuthCallbackHtml(true, undefined, sessionId));
     } catch (err) {
       console.error('GitHub OAuth callback error:', err);
       res
@@ -3183,8 +3255,16 @@ async function startServer() {
       res.status(403).json({ error: 'Origine non autorisée.' });
       return;
     }
-    const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-    deleteGitHubSession(sid);
+    const cookieSid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+    const headerRaw = req.headers['x-github-session'];
+    const headerSid =
+      typeof headerRaw === 'string' && headerRaw.trim()
+        ? headerRaw.trim()
+        : undefined;
+    deleteGitHubSession(cookieSid);
+    if (headerSid && headerSid !== cookieSid) {
+      deleteGitHubSession(headerSid);
+    }
     res.clearCookie(SESSION_COOKIE_NAME, OAUTH_BASE_COOKIE_OPTIONS);
     res.json({ ok: true });
   });
@@ -3195,8 +3275,7 @@ async function startServer() {
       res.status(403).json({ error: 'Origine non autorisée.' });
       return;
     }
-    const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-    const session = getGitHubSession(sid);
+    const { session } = getGitHubSessionFromRequest(req);
     if (!session) {
       res.status(401).json({
         error:
@@ -3431,7 +3510,7 @@ async function startServer() {
       });
       return;
     }
-    const ghSession = getGitHubSession(req.cookies?.[SESSION_COOKIE_NAME]);
+    const { session: ghSession } = getGitHubSessionFromRequest(req);
     try {
       const result = await cloneProjectFromPath({
         sourcePath,
@@ -3520,7 +3599,7 @@ async function startServer() {
       return;
     }
     const includeForks = req.query.includeForks !== 'false';
-    const ghSession = getGitHubSession(req.cookies?.[SESSION_COOKIE_NAME]);
+    const { session: ghSession } = getGitHubSessionFromRequest(req);
     try {
       const result = await listGitHubAccountRepositories({
         account,
@@ -3577,7 +3656,7 @@ async function startServer() {
         ? Math.max(1, Math.min(Math.floor(body.limit), 25))
         : 20;
 
-    const ghSession = getGitHubSession(req.cookies?.[SESSION_COOKIE_NAME]);
+    const { session: ghSession } = getGitHubSessionFromRequest(req);
     try {
       const result = await cloneGitHubAccountProjects({
         account,
@@ -4321,7 +4400,8 @@ async function startServer() {
             });
           }
 
-          const chatGhSession = getGitHubSession(req.cookies?.[SESSION_COOKIE_NAME]);
+          const { session: chatGhSession } = getGitHubSessionFromRequest(req);
+          const allowOwnerGithub = !speakerCheck.isThirdParty;
           const toolResult = await executeSoraTool(call.name, call.args, {
             memoryEnabled,
             channel: mode,
@@ -4329,8 +4409,8 @@ async function startServer() {
             detectedVisitorName: speakerCheck.visitorName,
             latestUserMessage,
             recentSearchSources: allSources,
-            githubToken: chatGhSession?.accessToken,
-            githubLogin: chatGhSession?.user.login,
+            githubToken: allowOwnerGithub ? chatGhSession?.accessToken : undefined,
+            githubLogin: allowOwnerGithub ? chatGhSession?.user.login : undefined,
             onMemoryMutation: (ev) => sendEvent({ type: 'memory', event: ev }),
             onOsintFinding: (finding) => sendEvent({ type: 'osint', finding }),
             onSourcesFound: (foundSources) => {
@@ -4790,8 +4870,8 @@ async function startServer() {
       .map((part) => part.trim())
       .find((part) => part.startsWith(`${SESSION_COOKIE_NAME}=`))
       ?.slice(SESSION_COOKIE_NAME.length + 1);
-    const decodedWsGithubSid = wsGithubSid ? decodeURIComponent(wsGithubSid) : undefined;
-    const getWsGithubSession = () => getGitHubSession(decodedWsGithubSid);
+    let wsGithubSessionId = wsGithubSid ? decodeURIComponent(wsGithubSid) : undefined;
+    const getWsGithubSession = () => getGitHubSession(wsGithubSessionId);
     const getWsGithubToken = () => getWsGithubSession()?.accessToken;
     let liveSession: Awaited<ReturnType<typeof liveAi.live.connect>> | null = null;
     let transportMode: 'idle' | 'live' | 'relay' = 'idle';
@@ -6109,6 +6189,7 @@ async function startServer() {
       let parsed: {
         type?: string;
         authToken?: string;
+        githubSessionId?: string;
         data?: string;
         text?: string;
         voiceName?: string;
@@ -6141,6 +6222,12 @@ async function startServer() {
           return;
         }
         wsAuthenticated = true;
+        if (
+          typeof parsed.githubSessionId === 'string' &&
+          parsed.githubSessionId.trim()
+        ) {
+          wsGithubSessionId = parsed.githubSessionId.trim();
+        }
 
         if (!process.env.GEMINI_API_KEY) {
           safeSend({

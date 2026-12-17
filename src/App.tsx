@@ -60,6 +60,7 @@ import {
   notifyAuthUnauthorized,
   onAuthUnauthorized,
   setAuthToken,
+  setGithubSessionId,
 } from './utils/authSession';
 import {
   loadSavedMessages,
@@ -431,6 +432,21 @@ export default function App() {
           if (data.projects.length > 0) {
             setSelectedProjectId((prev) => prev ?? data.projects![0].id);
           }
+        }
+      })
+      .catch(() => {});
+    fetch('/api/github/status', {
+      headers: getAuthHeaders(),
+      credentials: 'include',
+      cache: 'no-store',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { connected?: boolean; githubSessionId?: string | null } | null) => {
+        if (cancelled || !data) return;
+        if (data.githubSessionId) {
+          setGithubSessionId(data.githubSessionId);
+        } else if (!data.connected) {
+          setGithubSessionId(null);
         }
       })
       .catch(() => {});
