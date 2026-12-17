@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -10,15 +10,31 @@ import {
   Film,
   Globe,
   Image as ImageIcon,
+  Link2,
   Lock,
   MessageCircle,
+  PauseCircle,
   Pencil,
+  PlayCircle,
+  Plus,
   Presentation,
+  RefreshCw,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
-import type { SharedItemKind, SharedResource } from '../types/sora';
+import type {
+  SharedResource,
+  UnifiedAppLinkItem,
+} from '../types/sora';
+import { getAuthHeaders, notifyAuthUnauthorized } from '../utils/authSession';
+
+function isSafeBrowserHref(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
+  return /^https?:\/\//i.test(trimmed);
+}
 
 interface SharedResourceCardProps {
   resource: SharedResource;
@@ -572,6 +588,240 @@ export function SharesPanel({
   const [filter, setFilter] = useState<ShareFilter>('all');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [appLinks, setAppLinks] = useState<UnifiedAppLinkItem[]>([]);
+  const [linksLoading, setLinksLoading] = useState(false);
+  const [linksError, setLinksError] = useState<string | null>(null);
+  const [togglingLinkId, setTogglingLinkId] = useState<string | null>(null);
+  const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
+  const [newLinkLabel, setNewLinkLabel] = useState('');
+  const [newLinkUrl, setNewLinkUrl] = useState('');
+  const [newLinkReason, setNewLinkReason] = useState('');
+  const [creatingLink, setCreatingLink] = useState(false);
+  const [showAddLinkForm, setShowAddLinkForm] = useState(false);
+
+  const loadAppLinks = useCallback(async () => {
+    setLinksLoading(true);
+    setLinksError(null);
+    try {
+      const res = await fetch('/api/app-links', {
+        headers: getAuthHeaders(),
+      });
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        links?: UnifiedAppLinkItem[];
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || 'Impossible de charger les liens d’application.');
+      }
+      setAppLinks(Array.isArray(data.links) ? data.links : []);
+    } catch (err) {
+      setLinksError(
+        err instanceof Error
+          ? err.message
+          : 'Erreur lors du chargement des liens d’application.'
+      );
+    } finally {
+      setLinksLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAppLinks();
+  }, [loadAppLinks, shares]);
+
+  const handleToggleAppLink = async (item: UnifiedAppLinkItem) => {
+    setTogglingLinkId(item.id);
+    setLinksError(null);
+    try {
+      if (item.source === 'share') {
+        const updated = await onUpdateLink(item.id, { isPublic: !item.enabled });
+        if (!updated) {
+          throw new Error('Impossible de modifier ce lien de partage.');
+        }
+        await loadAppLinks();
+        return;
+      }
+
+      const res = await fetch(`/api/app-links/${encodeURIComponent(item.id)}`, {
+        method: 'PATCH',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          target: item.targetUrl || item.id,
+          enabled: !item.enabled,
+          label: item.label,
+        }),
+      });
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        links?: UnifiedAppLinkItem[];
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || 'Impossible de modifier ce lien.');
+      }
+      if (Array.isArray(data.links)) {
+        setAppLinks(data.links);
+      } else {
+        await loadAppLinks();
+      }
+    } catch (err) {
+      setLinksError(
+        err instanceof Error ? err.message : 'Erreur lors du changement d’état.'
+      );
+    } finally {
+      setTogglingLinkId(null);
+    }
+  };
+
+  const handleCreateAppLink = async (
+    e: React.FormEvent,
+    startDisabled: boolean
+  ) => {
+    e.preventDefault();
+    const targetUrl = newLinkUrl.trim();
+    if (!targetUrl) {
+      setLinksError('Indiquez l’URL (https://...) ou le chemin (/...) du lien.');
+      return;
+    }
+    setCreatingLink(true);
+    setLinksError(null);
+    try {
+      const res = await fetch('/api/app-links', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          label: newLinkLabel.trim() || undefined,
+          targetUrl,
+          enabled: !startDisabled,
+          disabledReason:
+            startDisabled && newLinkReason.trim()
+              ? newLinkReason.trim()
+              : undefined,
+        }),
+      });
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        links?: UnifiedAppLinkItem[];
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || 'Impossible d’enregistrer ce lien.');
+      }
+      if (Array.isArray(data.links)) {
+        setAppLinks(data.links);
+      } else {
+        await loadAppLinks();
+      }
+      setNewLinkLabel('');
+      setNewLinkUrl('');
+      setNewLinkReason('');
+      setShowAddLinkForm(false);
+    } catch (err) {
+      setLinksError(
+        err instanceof Error ? err.message : 'Erreur lors de l’ajout du lien.'
+      );
+    } finally {
+      setCreatingLink(false);
+    }
+  };
+
+  const handleDeleteManagedLink = async (id: string) => {
+    setTogglingLinkId(id);
+    setLinksError(null);
+    try {
+      const res = await fetch(`/api/app-links/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
+      });
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        links?: UnifiedAppLinkItem[];
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || 'Impossible de supprimer ce lien.');
+      }
+      if (Array.isArray(data.links)) {
+        setAppLinks(data.links);
+      } else {
+        await loadAppLinks();
+      }
+    } catch (err) {
+      setLinksError(
+        err instanceof Error ? err.message : 'Erreur lors de la suppression.'
+      );
+    } finally {
+      setTogglingLinkId(null);
+    }
+  };
+
+  const handleReactivateAllDisabled = async () => {
+    setTogglingLinkId('all-disabled');
+    setLinksError(null);
+    try {
+      const res = await fetch('/api/app-links/all-disabled', {
+        method: 'PATCH',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ target: 'all-disabled', enabled: true }),
+      });
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        links?: UnifiedAppLinkItem[];
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || 'Impossible de réactiver les liens.');
+      }
+      if (Array.isArray(data.links)) {
+        setAppLinks(data.links);
+      }
+      // Sync share items state via existing toggle or page reload fallback
+      for (const s of shares) {
+        if (!s.isPublic) {
+          await onUpdateLink(s.id, { isPublic: true });
+        }
+      }
+    } catch (err) {
+      setLinksError(
+        err instanceof Error ? err.message : 'Erreur lors de la réactivation.'
+      );
+    } finally {
+      setTogglingLinkId(null);
+    }
+  };
+
+  const handleCopyManagedLink = async (item: UnifiedAppLinkItem) => {
+    try {
+      const fullUrl =
+        item.publicUrl.startsWith('/') && typeof window !== 'undefined'
+          ? `${window.location.origin}${item.publicUrl}`
+          : item.publicUrl;
+      await navigator.clipboard.writeText(fullUrl);
+      setCopiedLinkId(item.id);
+      window.setTimeout(() => setCopiedLinkId(null), 1600);
+    } catch {
+      // Clipboard unavailable
+    }
+  };
+
+  const disabledCount = appLinks.filter((l) => !l.enabled).length;
+
   const filtered = shares.filter((s) => {
     if (filter === 'all') return true;
     if (filter === 'documents') {
@@ -591,7 +841,7 @@ export function SharesPanel({
             Fichiers, médias créés &amp; liens publics
           </h1>
           <p className="mt-1 text-sm text-[#52525B] dark:text-[#A1A8B0] max-w-xl">
-            Partagez avec Sora vos fichiers Word, PowerPoint, PDF, Excel, dossiers ZIP, images ou vidéos, et téléchargez ici les images et vidéos créées par Sora.
+            Partagez avec Sora vos fichiers Word, PowerPoint, PDF, Excel, dossiers ZIP, images ou vidéos, téléchargez vos créations et contrôlez temporairement l’activation de n’importe quel lien d’application.
           </p>
         </div>
 
@@ -631,6 +881,268 @@ export function SharesPanel({
           {uploadError}
         </p>
       )}
+
+      {/* Application Link Gatekeeper Section */}
+      <section className="bg-white dark:bg-[#151A1E] border border-[#E6E5DF] dark:border-[#252D33] rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <Link2 className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF] shrink-0" />
+              <h2 className="text-sm sm:text-base font-semibold text-[#18181B] dark:text-[#F5F4EF]">
+                Contrôle temporaire des liens d’application
+              </h2>
+              {disabledCount > 0 && (
+                <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded-md bg-[#FEF2F2] dark:bg-[#2C1618] text-[#B91C1C] dark:text-[#FCA5A5] border border-[#FECACA] dark:border-[#7F1D1D]">
+                  {disabledCount} en pause
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-[#52525B] dark:text-[#A1A8B0] leading-relaxed">
+              Désactivez temporairement ou réactivez n’importe quel lien (ou demandez-le directement à Sora dans la discussion).
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {disabledCount > 0 && (
+              <button
+                type="button"
+                disabled={togglingLinkId === 'all-disabled'}
+                onClick={() => void handleReactivateAllDisabled()}
+                className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                <PlayCircle className="w-3.5 h-3.5" />
+                <span>Tout réactiver</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setLinksError(null);
+                setShowAddLinkForm((v) => !v);
+              }}
+              className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#DCDCD5] dark:border-[#2C353C] bg-[#FAF9F6] dark:bg-[#1B2126] text-[#18181B] dark:text-[#F1F0EA] hover:bg-[#EFEFE9] dark:hover:bg-[#232B31] transition-colors cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+              <span>Ajouter un lien</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={linksLoading}
+              onClick={() => void loadAppLinks()}
+              aria-label="Actualiser les liens"
+              className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-2 rounded-lg border border-[#DCDCD5] dark:border-[#2C353C] text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-white transition-colors cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${linksLoading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+        </div>
+
+        {showAddLinkForm && (
+          <form
+            onSubmit={(e) => void handleCreateAppLink(e, false)}
+            className="p-3.5 rounded-xl bg-[#FAF9F6] dark:bg-[#1A2025] border border-[#E5E4DE] dark:border-[#273036] space-y-3"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[#52525B] dark:text-[#A1A8B0] mb-1">
+                  URL ou chemin d’application
+                </label>
+                <input
+                  type="text"
+                  value={newLinkUrl}
+                  onChange={(e) => setNewLinkUrl(e.target.value)}
+                  placeholder="https://mon-app.onrender.com ou /studio"
+                  className="min-h-[42px] sm:min-h-0 w-full px-3 py-2 text-base sm:text-xs font-mono text-[#18181B] dark:text-[#F1F0EA] bg-white dark:bg-[#13181C] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#52525B] dark:text-[#A1A8B0] mb-1">
+                  Nom affiché (optionnel)
+                </label>
+                <input
+                  type="text"
+                  value={newLinkLabel}
+                  onChange={(e) => setNewLinkLabel(e.target.value)}
+                  placeholder="Ex : Portail client"
+                  className="min-h-[42px] sm:min-h-0 w-full px-3 py-2 text-base sm:text-xs text-[#18181B] dark:text-[#F1F0EA] bg-white dark:bg-[#13181C] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF]"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#52525B] dark:text-[#A1A8B0] mb-1">
+                Motif de pause (optionnel, affiché si désactivé)
+              </label>
+              <input
+                type="text"
+                value={newLinkReason}
+                onChange={(e) => setNewLinkReason(e.target.value)}
+                placeholder="Ex : Maintenance temporaire décidée par Babacar"
+                className="min-h-[42px] sm:min-h-0 w-full px-3 py-2 text-base sm:text-xs text-[#18181B] dark:text-[#F1F0EA] bg-white dark:bg-[#13181C] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF]"
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAddLinkForm(false)}
+                className="min-h-[38px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-[#52525B] dark:text-[#A1A8B0] hover:text-[#18181B] dark:hover:text-white cursor-pointer"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                disabled={creatingLink}
+                onClick={(e) => void handleCreateAppLink(e, true)}
+                className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#FEF2F2] dark:bg-[#2C1618] text-[#B91C1C] dark:text-[#FCA5A5] border border-[#FECACA] dark:border-[#7F1D1D] hover:bg-[#FEE2E2] dark:hover:bg-[#3A1C1F] disabled:opacity-50 cursor-pointer"
+              >
+                <PauseCircle className="w-3.5 h-3.5" />
+                <span>Enregistrer et désactiver</span>
+              </button>
+              <button
+                type="submit"
+                disabled={creatingLink}
+                className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-50 cursor-pointer"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>Enregistrer (actif)</span>
+              </button>
+            </div>
+          </form>
+        )}
+
+        {linksError && (
+          <p
+            role="alert"
+            className="text-xs text-[#B91C1C] dark:text-[#FCA5A5] bg-[#FEF2F2] dark:bg-[#2C1618] border border-[#FECACA] dark:border-[#7F1D1D] rounded-xl px-3.5 py-2.5"
+          >
+            {linksError}
+          </p>
+        )}
+
+        {appLinks.length === 0 ? (
+          <p className="text-xs text-[#71717A] dark:text-[#9CA3AF]">
+            Aucun lien d’application enregistré pour le moment. Partagez une ressource, générez un projet Studio ou ajoutez une URL ci-dessus pour la contrôler ici ou par commande à Sora.
+          </p>
+        ) : (
+          <ul className="divide-y divide-[#EFEFE9] dark:divide-[#222A30]">
+            {appLinks.map((item) => {
+              const busy = togglingLinkId === item.id;
+              return (
+                <li
+                  key={item.id}
+                  className="py-3 first:pt-1 last:pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md border ${
+                          item.enabled
+                            ? 'bg-[#FAF9F6] dark:bg-[#142322] text-[#0F766E] dark:text-[#2DD4BF] border-[#0F766E]/30 dark:border-[#2DD4BF]/30'
+                            : 'bg-[#FEF2F2] dark:bg-[#2C1618] text-[#B91C1C] dark:text-[#FCA5A5] border-[#FECACA] dark:border-[#7F1D1D]'
+                        }`}
+                      >
+                        {item.enabled ? (
+                          <Globe className="w-3 h-3" />
+                        ) : (
+                          <Lock className="w-3 h-3" />
+                        )}
+                        <span>{item.enabled ? 'Actif' : 'Désactivé'}</span>
+                      </span>
+                      <span className="text-xs font-semibold text-[#18181B] dark:text-[#F1F0EA] truncate">
+                        {item.label}
+                      </span>
+                      <span className="text-[11px] text-[#71717A] dark:text-[#9CA3AF]">
+                        · {item.kindLabel}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-[#52525B] dark:text-[#9CA3AF]">
+                      <span className="truncate max-w-full">{item.publicUrl}</span>
+                      {item.targetUrl !== item.publicUrl && (
+                        <span className="truncate max-w-full text-[#71717A] dark:text-[#7E8790]">
+                          → {item.targetUrl}
+                        </span>
+                      )}
+                    </div>
+                    {!item.enabled && item.disabledReason && (
+                      <p className="text-[11px] text-[#B91C1C] dark:text-[#FCA5A5]">
+                        Motif : {item.disabledReason}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyManagedLink(item)}
+                      className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-[#DCDCD5] dark:border-[#2C353C] bg-white dark:bg-[#1B2126] text-[#18181B] dark:text-[#F1F0EA] hover:bg-[#FAF9F6] dark:hover:bg-[#232B31] transition-colors cursor-pointer"
+                    >
+                      {copiedLinkId === item.id ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+                          <span className="text-[#0F766E] dark:text-[#2DD4BF]">Copié</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copier</span>
+                        </>
+                      )}
+                    </button>
+
+                    {item.enabled && isSafeBrowserHref(item.publicUrl) && (
+                      <a
+                        href={item.publicUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-[#DCDCD5] dark:border-[#2C353C] bg-white dark:bg-[#1B2126] text-[#18181B] dark:text-[#F1F0EA] hover:bg-[#FAF9F6] dark:hover:bg-[#232B31] transition-colors"
+                      >
+                        <span>Ouvrir</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleToggleAppLink(item)}
+                      className={`min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer disabled:opacity-50 ${
+                        item.enabled
+                          ? 'bg-[#FEF2F2] dark:bg-[#2C1618] text-[#B91C1C] dark:text-[#FCA5A5] border-[#FECACA] dark:border-[#7F1D1D] hover:bg-[#FEE2E2] dark:hover:bg-[#3A1C1F]'
+                          : 'bg-[#0F766E] text-white border-[#0F766E] hover:bg-[#115E59]'
+                      }`}
+                    >
+                      {item.enabled ? (
+                        <>
+                          <PauseCircle className="w-3.5 h-3.5" />
+                          <span>Désactiver</span>
+                        </>
+                      ) : (
+                        <>
+                          <PlayCircle className="w-3.5 h-3.5" />
+                          <span>Réactiver</span>
+                        </>
+                      )}
+                    </button>
+
+                    {item.source === 'managed' && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleDeleteManagedLink(item.id)}
+                        aria-label="Supprimer ce lien géré"
+                        className="min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-1.5 text-[#71717A] dark:text-[#9CA3AF] hover:text-[#B91C1C] dark:hover:text-[#FCA5A5] hover:bg-[#FEF2F2] dark:hover:bg-[#2C1618] rounded-lg transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
 
       <div className="flex items-center gap-1 p-1 bg-[#EFEFE9] dark:bg-[#161B1F] rounded-lg overflow-x-auto no-scrollbar max-w-full sm:w-fit">
         {(

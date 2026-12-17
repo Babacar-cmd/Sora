@@ -101,6 +101,35 @@ export interface SharedResource {
   updatedAt: number;
 }
 
+export type ManagedAppLinkKind = 'external' | 'route' | 'studio';
+
+export interface ManagedAppLink {
+  id: string;
+  slug: string;
+  label: string;
+  targetUrl: string;
+  publicUrl: string;
+  kind: ManagedAppLinkKind;
+  enabled: boolean;
+  disabledReason?: string;
+  disabledAt?: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface UnifiedAppLinkItem {
+  id: string;
+  source: 'managed' | 'share' | 'studio';
+  slug: string;
+  label: string;
+  publicUrl: string;
+  targetUrl: string;
+  enabled: boolean;
+  disabledReason?: string;
+  kindLabel: string;
+  updatedAt: number;
+}
+
 export interface ChatAttachment {
   id: string;
   shareId: string;

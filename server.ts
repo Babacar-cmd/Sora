@@ -117,6 +117,19 @@ import {
   saveGitHubSession,
 } from './server/githubOAuth.ts';
 import {
+  createOrUpdateManagedAppLink,
+  deleteManagedAppLink,
+  findDisabledAppLinkForRequest,
+  findManagedAppLinkByIdOrSlug,
+  getShareDisabledReason,
+  listAllControllableLinks,
+  listManagedAppLinks,
+  patchManagedAppLink,
+  renderDisabledLinkHtml,
+  setAnyApplicationLinkState,
+  validateLinkTargetUrl,
+} from './server/appLinkManager.ts';
+import {
   CURATED_FEMALE_VOICES,
   type ChatAttachment,
   type ChatMessage,
@@ -592,6 +605,51 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
         },
       },
       required: ['target'],
+    },
+  },
+  {
+    name: 'list_application_links',
+    description:
+      'Liste tous les liens d’application contrôlables par Sora (liens gérés /l/<slug>, URLs d’applications externes, routes internes, archives Studio ZIP, déploiements GitHub Pages et partages /share/<slug>) avec leur état actif ou temporairement désactivé.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {},
+    },
+  },
+  {
+    name: 'set_application_link_state',
+    description:
+      'Désactive temporairement ou réactive immédiatement n’importe quel lien d’application (lien géré /l/<slug>, URL https://..., route interne /..., lien de partage /share/<slug>, téléchargement ZIP Studio /api/studio/projects/.../zip, ou "all-disabled" pour tout réactiver). Réservé exclusivement à Babacar.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        target: {
+          type: Type.STRING,
+          description:
+            'URL complète (https://...), chemin (/share/..., /l/..., /studio, etc.), slug, identifiant, nom/libellé du lien, ou "all-disabled" pour réactiver tous les liens en pause.',
+        },
+        enabled: {
+          type: Type.BOOLEAN,
+          description:
+            'false pour désactiver temporairement le lien, true pour le réactiver.',
+        },
+        reason: {
+          type: Type.STRING,
+          description:
+            'Motif affiché sur la page de pause lorsque enabled est false (optionnel).',
+        },
+        label: {
+          type: Type.STRING,
+          description:
+            'Nom lisible du lien s’il doit être enregistré pour la première fois (optionnel).',
+        },
+        customSlug: {
+          type: Type.STRING,
+          description:
+            'Slug court personnalisé pour /l/<slug> lors de l’enregistrement d’une URL externe (optionnel).',
+        },
+      },
+      required: ['target', 'enabled'],
     },
   },
   {
@@ -1329,6 +1387,14 @@ async function executeSoraTool(
   }
 
   if (name === 'update_public_link') {
+    if (context.isThirdPartySession) {
+      return {
+        updated: false,
+        forbidden: true,
+        error:
+          'Action refusée : seul Babacar est autorisé à modifier ou désactiver ses liens.',
+      };
+    }
     const rawTarget = typeof args.target === 'string' ? args.target.trim() : '';
     const allShares = listShares();
     let resolvedIdOrSlug = rawTarget;
@@ -1377,6 +1443,81 @@ async function executeSoraTool(
       publicUrl: updated.resource.publicUrl,
       isPublic: updated.resource.isPublic,
       title: updated.resource.title,
+    };
+  }
+
+  if (name === 'list_application_links') {
+    if (context.isThirdPartySession) {
+      return {
+        forbidden: true,
+        error:
+          'Accès refusé : seul Babacar peut consulter l’état interne de ses liens d’application.',
+      };
+    }
+    const links = listAllControllableLinks();
+    return {
+      count: links.length,
+      activeCount: links.filter((l) => l.enabled).length,
+      disabledCount: links.filter((l) => !l.enabled).length,
+      links: links.slice(0, 60).map((l) => ({
+        id: l.id,
+        source: l.source,
+        slug: l.slug,
+        label: l.label,
+        publicUrl: l.publicUrl,
+        targetUrl: l.targetUrl,
+        enabled: l.enabled,
+        disabledReason: l.disabledReason,
+        kindLabel: l.kindLabel,
+      })),
+    };
+  }
+
+  if (name === 'set_application_link_state') {
+    if (context.isThirdPartySession) {
+      return {
+        ok: false,
+        forbidden: true,
+        error:
+          'Action refusée : seul Babacar est autorisé à activer ou désactiver un lien d’application.',
+      };
+    }
+    const target = typeof args.target === 'string' ? args.target.trim() : '';
+    const enabled = Boolean(args.enabled);
+    const reason =
+      typeof args.reason === 'string' ? args.reason.trim() : undefined;
+    const label = typeof args.label === 'string' ? args.label.trim() : undefined;
+    const customSlug =
+      typeof args.customSlug === 'string' ? args.customSlug.trim() : undefined;
+
+    const outcome = setAnyApplicationLinkState({
+      target,
+      enabled,
+      reason,
+      label,
+      customSlug,
+    });
+
+    if (outcome.updatedShare) {
+      context.onShareUpdated?.(outcome.updatedShare);
+    } else if (outcome.updatedItems && outcome.updatedItems.length > 0) {
+      for (const item of outcome.updatedItems) {
+        if (item.source === 'share') {
+          const foundShare = findShareByIdOrSlug(item.id);
+          if (foundShare) {
+            context.onShareUpdated?.(foundShare.resource);
+          }
+        }
+      }
+    }
+
+    return {
+      ok: outcome.ok,
+      enabled: outcome.enabled,
+      affectedCount: outcome.affectedCount ?? 0,
+      updatedItems: outcome.updatedItems ?? [],
+      message: outcome.message,
+      error: outcome.error,
     };
   }
 
@@ -3092,6 +3233,35 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  // Global enforcement for temporarily disabled application links & routes
+  app.use((req, res, next) => {
+    const disabled = findDisabledAppLinkForRequest(req.path);
+    if (!disabled) {
+      next();
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    if (req.path.startsWith('/api/')) {
+      res.status(503).json({
+        error: 'Ce lien d’application est temporairement désactivé par Sora.',
+        disabled: true,
+        label: disabled.label,
+        reason: disabled.disabledReason,
+      });
+      return;
+    }
+    res
+      .status(503)
+      .type('html')
+      .send(
+        renderDisabledLinkHtml({
+          title: 'Lien temporairement désactivé',
+          targetLabel: disabled.label,
+          reason: disabled.disabledReason,
+        })
+      );
+  });
+
   const getGitHubSessionFromRequest = (req: express.Request) => {
     const cookieSid =
       typeof req.cookies?.[SESSION_COOKIE_NAME] === 'string' &&
@@ -3978,8 +4148,17 @@ async function startServer() {
         : undefined;
 
     const fileData = readShareFileBuffer(req.params.id, format);
-    if (!fileData || !fileData.resource.isPublic) {
-      res.status(404).json({ error: 'Ressource introuvable ou lien public désactivé.' });
+    if (!fileData) {
+      res.status(404).json({ error: 'Ressource introuvable.' });
+      return;
+    }
+    if (!fileData.resource.isPublic) {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      res.status(503).json({
+        error: 'Lien public temporairement désactivé.',
+        disabled: true,
+        reason: getShareDisabledReason(fileData.resource.id),
+      });
       return;
     }
 
@@ -4004,12 +4183,30 @@ async function startServer() {
 
   app.get('/share/:slug', (req, res) => {
     const found = findShareByIdOrSlug(req.params.slug);
-    res.setHeader('Cache-Control', 'no-store');
-    if (!found || !found.resource.isPublic) {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    if (!found) {
       res
         .status(404)
         .type('html')
-        .send(`<!doctype html><html lang="fr"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Lien indisponible · Sora</title><style>body{font-family:Inter,sans-serif;background:#F6F6F3;color:#18181B;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px;}main{max-width:440px;background:#fff;border:1px solid #E5E4DE;border-radius:16px;padding:28px;text-align:center;}a{color:#0F766E;font-weight:600;text-decoration:none;}</style></head><body><main><h1>Lien public indisponible</h1><p>Ce lien de partage a été désactivé, renommé ou supprimé.</p><p><a href="/">Retourner à Sora</a></p></main></body></html>`);
+        .send(
+          renderDisabledLinkHtml({
+            title: 'Lien public introuvable',
+            reason: 'Ce lien de partage n’existe pas ou a été supprimé.',
+          })
+        );
+      return;
+    }
+    if (!found.resource.isPublic) {
+      res
+        .status(503)
+        .type('html')
+        .send(
+          renderDisabledLinkHtml({
+            title: 'Lien temporairement désactivé',
+            targetLabel: found.resource.title,
+            reason: getShareDisabledReason(found.resource.id),
+          })
+        );
       return;
     }
 
@@ -4017,6 +4214,170 @@ async function startServer() {
       .status(200)
       .type('html')
       .send(renderPublicShareHtml(found.resource, found.slides));
+  });
+
+  app.get('/l/:slug', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    const link = findManagedAppLinkByIdOrSlug(req.params.slug);
+    if (!link) {
+      res
+        .status(404)
+        .type('html')
+        .send(
+          renderDisabledLinkHtml({
+            title: 'Lien d’application introuvable',
+            reason: 'Ce lien géré n’existe pas ou a été supprimé.',
+          })
+        );
+      return;
+    }
+    if (!link.enabled) {
+      res
+        .status(503)
+        .type('html')
+        .send(
+          renderDisabledLinkHtml({
+            title: 'Lien temporairement désactivé',
+            targetLabel: link.label,
+            reason: link.disabledReason,
+          })
+        );
+      return;
+    }
+    const validated = validateLinkTargetUrl(link.targetUrl);
+    if (!validated.ok) {
+      res
+        .status(400)
+        .type('html')
+        .send(
+          renderDisabledLinkHtml({
+            title: 'Destination invalide',
+            reason: validated.error,
+          })
+        );
+      return;
+    }
+    res.redirect(302, validated.targetUrl);
+  });
+
+  app.get('/api/app-links', requireSoraAuth, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      links: listAllControllableLinks(),
+      managed: listManagedAppLinks(),
+    });
+  });
+
+  app.post('/api/app-links', requireSoraAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedRequestOrigin(req.headers.origin)) {
+      res.status(403).json({ error: 'Origine non autorisée.' });
+      return;
+    }
+    const body = req.body as {
+      label?: unknown;
+      targetUrl?: unknown;
+      slug?: unknown;
+      enabled?: unknown;
+      disabledReason?: unknown;
+    };
+    const result = createOrUpdateManagedAppLink({
+      label: typeof body?.label === 'string' ? body.label : undefined,
+      targetUrl: typeof body?.targetUrl === 'string' ? body.targetUrl : '',
+      slug: typeof body?.slug === 'string' ? body.slug : undefined,
+      enabled: typeof body?.enabled === 'boolean' ? body.enabled : true,
+      disabledReason:
+        typeof body?.disabledReason === 'string'
+          ? body.disabledReason
+          : undefined,
+    });
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.status(result.created ? 201 : 200).json({
+      link: result.link,
+      links: listAllControllableLinks(),
+    });
+  });
+
+  app.patch('/api/app-links/:id', requireSoraAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedRequestOrigin(req.headers.origin)) {
+      res.status(403).json({ error: 'Origine non autorisée.' });
+      return;
+    }
+    const body = req.body as {
+      enabled?: unknown;
+      disabledReason?: unknown;
+      label?: unknown;
+      slug?: unknown;
+      targetUrl?: unknown;
+      target?: unknown;
+    };
+    const id = req.params.id;
+    const existingManaged = findManagedAppLinkByIdOrSlug(id);
+    if (existingManaged) {
+      const patched = patchManagedAppLink(existingManaged.id, {
+        enabled: typeof body?.enabled === 'boolean' ? body.enabled : undefined,
+        disabledReason:
+          typeof body?.disabledReason === 'string'
+            ? body.disabledReason
+            : undefined,
+        label: typeof body?.label === 'string' ? body.label : undefined,
+        slug: typeof body?.slug === 'string' ? body.slug : undefined,
+        targetUrl:
+          typeof body?.targetUrl === 'string' ? body.targetUrl : undefined,
+      });
+      if (!patched.ok) {
+        res.status(400).json({ error: patched.error });
+        return;
+      }
+      res.json({ link: patched.link, links: listAllControllableLinks() });
+      return;
+    }
+
+    const target =
+      typeof body?.target === 'string' && body.target.trim()
+        ? body.target.trim()
+        : id;
+    if (typeof body?.enabled !== 'boolean') {
+      res.status(404).json({ error: 'Lien d’application introuvable.' });
+      return;
+    }
+    const outcome = setAnyApplicationLinkState({
+      target,
+      enabled: body.enabled,
+      reason:
+        typeof body?.disabledReason === 'string'
+          ? body.disabledReason
+          : undefined,
+      label: typeof body?.label === 'string' ? body.label : undefined,
+    });
+    if (!outcome.ok) {
+      res.status(400).json({ error: outcome.error || outcome.message });
+      return;
+    }
+    res.json({
+      ok: true,
+      outcome,
+      links: listAllControllableLinks(),
+      shares: listShares(),
+    });
+  });
+
+  app.delete('/api/app-links/:id', requireSoraAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedRequestOrigin(req.headers.origin)) {
+      res.status(403).json({ error: 'Origine non autorisée.' });
+      return;
+    }
+    const deleted = deleteManagedAppLink(req.params.id);
+    if (!deleted) {
+      res.status(404).json({ error: 'Lien d’application introuvable.' });
+      return;
+    }
+    res.json({ ok: true, links: listAllControllableLinks() });
   });
 
   app.get('/api/voices', requireSoraAuth, (_req, res) => {
