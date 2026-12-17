@@ -169,6 +169,43 @@ export function isCriticalProtectedPath(pathname: string): boolean {
   );
 }
 
+export function stripTrailingUrlPunctuation(raw: string): string {
+  let s = raw.trim();
+  // Strip wrapping <...> or quotes
+  if (
+    (s.startsWith('<') && s.endsWith('>')) ||
+    (s.startsWith('"') && s.endsWith('"')) ||
+    (s.startsWith("'") && s.endsWith("'"))
+  ) {
+    s = s.slice(1, -1).trim();
+  }
+  while (s.length > 0 && /[.,;!?)'"\]]$/.test(s)) {
+    // Keep balanced closing parenthesis if there is an opening one inside the URL
+    if (s.endsWith(')')) {
+      const opens = (s.match(/\(/g) ?? []).length;
+      const closes = (s.match(/\)/g) ?? []).length;
+      if (opens >= closes) break;
+    }
+    s = s.slice(0, -1);
+  }
+  return s.trim();
+}
+
+function normalizeUrlForComparison(raw: string): string {
+  const cleaned = stripTrailingUrlPunctuation(raw);
+  if (cleaned.startsWith('/')) {
+    return normalizePathOnly(cleaned).toLowerCase();
+  }
+  try {
+    const u = new URL(cleaned);
+    const pathname =
+      u.pathname === '/' ? '' : normalizePathOnly(u.pathname);
+    return `${u.protocol.toLowerCase()}//${u.host.toLowerCase()}${pathname}${u.search}`;
+  } catch {
+    return cleaned.toLowerCase();
+  }
+}
+
 export function validateLinkTargetUrl(raw: unknown):
   | {
       ok: true;
@@ -179,7 +216,7 @@ export function validateLinkTargetUrl(raw: unknown):
   if (typeof raw !== 'string') {
     return { ok: false, error: 'L’URL ou le chemin du lien est requis.' };
   }
-  const trimmed = raw.trim();
+  const trimmed = stripTrailingUrlPunctuation(raw);
   if (!trimmed || trimmed.length > 2048 || /[\x00-\x1f\x7f]/.test(trimmed)) {
     return { ok: false, error: 'Lien invalide ou caractères non autorisés.' };
   }
@@ -232,9 +269,17 @@ export function validateLinkTargetUrl(raw: unknown):
     };
   }
 
+  const normalizedPathname =
+    parsedUrl.pathname === '/' ? '/' : normalizePathOnly(parsedUrl.pathname);
+  const canonicalExternal = `${parsedUrl.protocol.toLowerCase()}//${parsedUrl.host.toLowerCase()}${
+    normalizedPathname === '/' && !parsedUrl.search && !parsedUrl.hash
+      ? ''
+      : normalizedPathname
+  }${parsedUrl.search}${parsedUrl.hash}`;
+
   return {
     ok: true,
-    targetUrl: parsedUrl.toString(),
+    targetUrl: canonicalExternal,
     kind: 'external',
   };
 }
@@ -408,9 +453,9 @@ export function createOrUpdateManagedAppLink(input: {
   const validated = validateLinkTargetUrl(input.targetUrl);
   if (!validated.ok) return validated;
 
-  const normalizedTargetLower = validated.targetUrl.toLowerCase();
+  const normalizedTargetLower = normalizeUrlForComparison(validated.targetUrl);
   const existing = Array.from(managedLinks.values()).find(
-    (l) => l.targetUrl.toLowerCase() === normalizedTargetLower
+    (l) => normalizeUrlForComparison(l.targetUrl) === normalizedTargetLower
   );
 
   const now = Date.now();
@@ -781,18 +826,22 @@ export function setAnyApplicationLinkState(params: {
     };
   }
 
-  const candidatePath = extractPathIfUrl(rawTarget);
+  const cleanRawTarget = stripTrailingUrlPunctuation(rawTarget);
+  const cleanLower = cleanRawTarget.toLowerCase();
+  const comparedTarget = normalizeUrlForComparison(cleanRawTarget);
+  const candidatePath = extractPathIfUrl(cleanRawTarget);
   const pathLower = candidatePath.toLowerCase();
 
-  // 1. Exact or fuzzy match in Managed App Links
+  // 1. Exact or normalized match in Managed App Links
   const directManaged =
-    findManagedAppLinkByIdOrSlug(rawTarget) ||
+    findManagedAppLinkByIdOrSlug(cleanRawTarget) ||
     findManagedAppLinkByIdOrSlug(candidatePath) ||
     Array.from(managedLinks.values()).find(
       (l) =>
-        l.targetUrl.toLowerCase() === lower ||
-        l.publicUrl.toLowerCase() === lower ||
-        l.targetUrl.toLowerCase() === pathLower ||
+        normalizeUrlForComparison(l.targetUrl) === comparedTarget ||
+        normalizeUrlForComparison(l.publicUrl) === comparedTarget ||
+        l.targetUrl.toLowerCase() === cleanLower ||
+        l.publicUrl.toLowerCase() === cleanLower ||
         l.publicUrl.toLowerCase() === pathLower
     );
 
@@ -1033,10 +1082,10 @@ export function setAnyApplicationLinkState(params: {
   }
 
   // 5. Direct URL or internal route path provided -> register & set state immediately!
-  if (rawTarget.startsWith('/') || /^https?:\/\//i.test(rawTarget)) {
+  if (cleanRawTarget.startsWith('/') || /^https?:\/\//i.test(cleanRawTarget)) {
     const created = createOrUpdateManagedAppLink({
       label: params.label,
-      targetUrl: rawTarget,
+      targetUrl: cleanRawTarget,
       slug: params.customSlug,
       enabled: params.enabled,
       disabledReason: cleanReason,
@@ -1067,8 +1116,8 @@ export function setAnyApplicationLinkState(params: {
       ],
       message:
         created.link.kind === 'external'
-          ? `Lien d’application enregistré sous ${created.link.publicUrl} (vers ${created.link.targetUrl}) et ${
-              created.link.enabled ? 'activé' : 'désactivé temporairement'
+          ? `Lien externe enregistré et contrôlé sous ${created.link.publicUrl} (vers ${created.link.targetUrl}) — état : ${
+              created.link.enabled ? 'actif' : 'désactivé temporairement'
             }.`
           : `La route d’application ${created.link.targetUrl} est maintenant ${
               created.link.enabled ? 'active' : 'désactivée temporairement'
@@ -1081,4 +1130,64 @@ export function setAnyApplicationLinkState(params: {
     message: `Aucun lien d’application correspondant à « ${rawTarget} » n’a été trouvé. Indiquez son URL complète (https://...), son chemin (/...) ou son slug.`,
     error: 'Lien introuvable.',
   };
+}
+
+const LINK_DISABLE_VERB_RE =
+  /\b(d[eé]sactiv(?:e|er|ez|ons)?|coup(?:e|er|ez|ons)?|suspend(?:s|re|ez|ons)?|mets?\s+en\s+pause|bloquer?|bloque[rz]?|mets?\s+hors\s+ligne|ferme[rz]?\s+(?:ce\s+|le\s+)?lien)\b/i;
+
+const LINK_ENABLE_VERB_RE =
+  /\b(r[eé]activ(?:e|er|ez|ons)?|r[eé]tabl(?:is|ir|issez|issons)?|d[eé]bloquer?|d[eé]bloque[rz]?|remet(?:s|tre|tez)?\s+en\s+ligne|rouvr(?:e|ir|ez)|activ(?:e|er|ez|ons)?\s+(?:ce\s+|le\s+|ces\s+|les\s+|mon\s+)?lien)\b/i;
+
+export interface PastedLinkControlIntent {
+  urls: string[];
+  desiredEnabled: boolean;
+}
+
+/**
+ * Detects when the user pastes one or more external URLs (or /l/... / /share/... paths)
+ * inside the discussion together with an instruction to disable or reactivate them.
+ */
+export function detectPastedLinkControlRequest(
+  messageText: string
+): PastedLinkControlIntent | null {
+  const text = messageText.trim();
+  if (!text) return null;
+
+  const wantsEnable = LINK_ENABLE_VERB_RE.test(text);
+  const wantsDisable = LINK_DISABLE_VERB_RE.test(text);
+  if (!wantsEnable && !wantsDisable) return null;
+
+  const rawMatches = [
+    ...(text.match(/https?:\/\/[^\s<>"']+/gi) ?? []),
+    ...(text.match(/(?:^|\s)(\/(?:l|share)\/[a-z0-9._~:/?#[\]@!$&'()*+,;=-]+)/gi) ??
+      []),
+  ];
+
+  const urls: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of rawMatches) {
+    const cleaned = stripTrailingUrlPunctuation(raw);
+    if (!cleaned) continue;
+    const key = normalizeUrlForComparison(cleaned);
+    if (!seen.has(key)) {
+      seen.add(key);
+      urls.push(cleaned);
+    }
+  }
+
+  if (urls.length === 0) return null;
+
+  // If both words appear (rare, e.g. "désactive ... puis réactive"), respect the last mentioned intent
+  let desiredEnabled = wantsEnable && !wantsDisable;
+  if (wantsEnable && wantsDisable) {
+    const lastEnableIdx = text.search(
+      /\b(r[eé]activ(?:e|er|ez)?|r[eé]tabl(?:is|ir|issez)?|d[eé]bloque[rz]?|remet(?:s|tre|tez)?\s+en\s+ligne)\b(?![\s\S]*\b(r[eé]activ|r[eé]tabl|d[eé]bloque|remet)\b)/i
+    );
+    const lastDisableIdx = text.search(
+      /\b(d[eé]sactiv(?:e|er|ez)?|coup(?:e|er|ez)?|suspend(?:s|re|ez)?|mets?\s+en\s+pause|bloque[rz]?)\b(?![\s\S]*\b(d[eé]sactiv|coup|suspend|en\s+pause|bloque)\b)/i
+    );
+    desiredEnabled = lastEnableIdx > lastDisableIdx;
+  }
+
+  return { urls, desiredEnabled };
 }

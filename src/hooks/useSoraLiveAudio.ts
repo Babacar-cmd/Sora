@@ -10,6 +10,7 @@ import type {
   PrototypeScreen,
   SharedResource,
   SocialMediaResult,
+  UnifiedAppLinkItem,
 } from '../types/sora';
 import { StreamingWsolaTimeStretcher } from '../utils/wsolaTimeStretch';
 import {
@@ -44,6 +45,7 @@ interface UseSoraLiveAudioOptions {
   onSocialResults?: (results: SocialMediaResult[]) => void;
   onShareCreated?: (resource: SharedResource) => void;
   onShareUpdated?: (resource: SharedResource) => void;
+  onAppLinksUpdated?: (links: UnifiedAppLinkItem[]) => void;
   onPanelCreated?: (panel: PanelBriefing) => void;
   onCodeProjectCreated?: (project: CodeProject) => void;
   onPrototypesCreated?: (screens: PrototypeScreen[]) => void;
@@ -999,6 +1001,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           sources?: GroundingSource[];
           results?: SocialMediaResult[];
           resource?: SharedResource;
+          links?: UnifiedAppLinkItem[];
           panel?: PanelBriefing;
           project?: CodeProject;
           screens?: PrototypeScreen[];
@@ -1138,6 +1141,8 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           callbacksRef.current.onShareCreated?.(msg.resource);
         } else if (msg.type === 'shareUpdated' && msg.resource) {
           callbacksRef.current.onShareUpdated?.(msg.resource);
+        } else if (msg.type === 'appLinksUpdated' && Array.isArray(msg.links)) {
+          callbacksRef.current.onAppLinksUpdated?.(msg.links);
         } else if (msg.type === 'panelCreated' && msg.panel) {
           callbacksRef.current.onPanelCreated?.(msg.panel);
         } else if (msg.type === 'codeProjectCreated' && msg.project) {

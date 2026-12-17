@@ -555,6 +555,135 @@ export function SharedResourceCard({
   );
 }
 
+export interface AppLinkControlCardProps {
+  item: UnifiedAppLinkItem;
+  onToggle: (item: UnifiedAppLinkItem) => Promise<void>;
+  busy?: boolean;
+}
+
+export function AppLinkControlCard({
+  item,
+  onToggle,
+  busy = false,
+}: AppLinkControlCardProps) {
+  const [copied, setCopied] = useState(false);
+
+  const fullPublicUrl =
+    item.publicUrl.startsWith('/') && typeof window !== 'undefined'
+      ? `${window.location.origin}${item.publicUrl}`
+      : item.publicUrl;
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(fullPublicUrl);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // Clipboard unavailable
+    }
+  };
+
+  return (
+    <div className="bg-[#FAF9F6] dark:bg-[#192025] border border-[#E6E5DF] dark:border-[#263037] rounded-xl p-3.5 space-y-2.5">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md border ${
+                item.enabled
+                  ? 'bg-white dark:bg-[#142322] text-[#0F766E] dark:text-[#2DD4BF] border-[#0F766E]/30 dark:border-[#2DD4BF]/30'
+                  : 'bg-[#FEF2F2] dark:bg-[#2C1618] text-[#B91C1C] dark:text-[#FCA5A5] border-[#FECACA] dark:border-[#7F1D1D]'
+              }`}
+            >
+              {item.enabled ? (
+                <Globe className="w-3 h-3" />
+              ) : (
+                <Lock className="w-3 h-3" />
+              )}
+              <span>{item.enabled ? 'Lien actif' : 'Désactivé temporairement'}</span>
+            </span>
+            <span className="text-xs font-semibold text-[#18181B] dark:text-[#F1F0EA] truncate">
+              {item.label}
+            </span>
+            <span className="text-[11px] text-[#71717A] dark:text-[#9CA3AF]">
+              · {item.kindLabel}
+            </span>
+          </div>
+
+          <div className="text-[11px] font-mono text-[#18181B] dark:text-[#E5E7EB] break-all">
+            {fullPublicUrl}
+          </div>
+          {item.targetUrl !== item.publicUrl && (
+            <div className="text-[11px] font-mono text-[#71717A] dark:text-[#9CA3AF] break-all">
+              Cible : {item.targetUrl}
+            </div>
+          )}
+          {!item.enabled && item.disabledReason && (
+            <p className="text-[11px] text-[#B91C1C] dark:text-[#FCA5A5]">
+              Motif : {item.disabledReason}
+            </p>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => void handleCopy()}
+            className="min-h-[36px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-[#DCDCD5] dark:border-[#2C353C] bg-white dark:bg-[#1B2126] text-[#18181B] dark:text-[#F1F0EA] hover:bg-[#EFEFE9] dark:hover:bg-[#232B31] transition-colors cursor-pointer"
+          >
+            {copied ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+                <span className="text-[#0F766E] dark:text-[#2DD4BF]">Copié</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copier</span>
+              </>
+            )}
+          </button>
+
+          {item.enabled && isSafeBrowserHref(item.publicUrl) && (
+            <a
+              href={item.publicUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[36px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-[#DCDCD5] dark:border-[#2C353C] bg-white dark:bg-[#1B2126] text-[#18181B] dark:text-[#F1F0EA] hover:bg-[#EFEFE9] dark:hover:bg-[#232B31] transition-colors"
+            >
+              <span>Ouvrir</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          )}
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void onToggle(item)}
+            className={`min-h-[36px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer disabled:opacity-50 ${
+              item.enabled
+                ? 'bg-[#FEF2F2] dark:bg-[#2C1618] text-[#B91C1C] dark:text-[#FCA5A5] border-[#FECACA] dark:border-[#7F1D1D] hover:bg-[#FEE2E2] dark:hover:bg-[#3A1C1F]'
+                : 'bg-[#0F766E] text-white border-[#0F766E] hover:bg-[#115E59]'
+            }`}
+          >
+            {item.enabled ? (
+              <>
+                <PauseCircle className="w-3.5 h-3.5" />
+                <span>Désactiver</span>
+              </>
+            ) : (
+              <>
+                <PlayCircle className="w-3.5 h-3.5" />
+                <span>Réactiver</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface SharesPanelProps {
   shares: SharedResource[];
   onUploadFiles: (files: FileList | File[]) => Promise<void>;

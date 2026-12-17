@@ -119,6 +119,7 @@ import {
 import {
   createOrUpdateManagedAppLink,
   deleteManagedAppLink,
+  detectPastedLinkControlRequest,
   findDisabledAppLinkForRequest,
   findManagedAppLinkByIdOrSlug,
   getShareDisabledReason,
@@ -147,6 +148,7 @@ import {
   type ResearchLinkItem,
   type SharedResource,
   type SocialMediaResult,
+  type UnifiedAppLinkItem,
 } from './src/types/sora.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1178,6 +1180,7 @@ async function executeSoraTool(
     onSocialResultsFound?: (results: SocialMediaResult[]) => void;
     onShareCreated?: (resource: SharedResource) => void;
     onShareUpdated?: (resource: SharedResource) => void;
+    onAppLinksUpdated?: (links: UnifiedAppLinkItem[]) => void;
     onPanelCreated?: (panel: PanelBriefing) => void;
     onCodeProjectCreated?: (project: CodeProject) => void;
     onPrototypesCreated?: (screens: PrototypeScreen[]) => void;
@@ -1509,6 +1512,9 @@ async function executeSoraTool(
           }
         }
       }
+    }
+    if (outcome.updatedItems && outcome.updatedItems.length > 0) {
+      context.onAppLinksUpdated?.(outcome.updatedItems);
     }
 
     return {
@@ -4421,7 +4427,11 @@ async function startServer() {
         ?.text?.trim() ?? '';
     const externalStats = getExternalExchangesStats();
 
-    const systemInstruction = buildSoraSystemPrompt({
+    const linkControlIntent = !speakerCheck.isThirdParty
+      ? detectPastedLinkControlRequest(latestUserMessage)
+      : null;
+
+    const baseSystemInstruction = buildSoraSystemPrompt({
       mode,
       memoryEnabled,
       memories,
@@ -4434,6 +4444,14 @@ async function startServer() {
         ? ''
         : formatExternalExchangesForBabacarPrompt(15),
     });
+
+    const systemInstruction = linkControlIntent
+      ? `${baseSystemInstruction}\n\n[DIRECTIVE IMMÉDIATE — CONTRÔLE DE LIEN COLLÉ DANS LA DISCUSSION]\nBabacar vient de coller le(s) lien(s) suivant(s) avec une demande explicite de ${
+          linkControlIntent.desiredEnabled
+            ? 'RÉACTIVATION (enabled: true)'
+            : 'DÉSACTIVATION TEMPORAIRE (enabled: false)'
+        } : ${linkControlIntent.urls.join(', ')}.\nTu DOIS appeler IMMÉDIATEMENT l’outil \`set_application_link_state\` pour chaque lien ci-dessus avec \`enabled: ${linkControlIntent.desiredEnabled}\`. Ne refuse JAMAIS et n’essaie pas d’ouvrir ou résumer la page web avant d’exécuter l’outil.`
+      : baseSystemInstruction;
     const contents: Content[] = [];
     for (let idx = 0; idx < recentRaw.length; idx++) {
       const m = recentRaw[idx];
@@ -4529,7 +4547,9 @@ async function startServer() {
       };
 
       let activeToolTier: 'hybrid_full' | 'hybrid_search' | 'functions_only' =
-        webSearchEnabled && Date.now() >= googleSearchQuotaCooldownUntil
+        !linkControlIntent &&
+        webSearchEnabled &&
+        Date.now() >= googleSearchQuotaCooldownUntil
           ? 'hybrid_full'
           : 'functions_only';
 
@@ -4800,6 +4820,8 @@ async function startServer() {
             },
             onShareCreated: (resource) => sendEvent({ type: 'share', resource }),
             onShareUpdated: (resource) => sendEvent({ type: 'shareUpdate', resource }),
+            onAppLinksUpdated: (links) =>
+              sendEvent({ type: 'appLinksUpdate', links }),
             onPanelCreated: (panel) => sendEvent({ type: 'panel', panel }),
             onCodeProjectCreated: (project) =>
               sendEvent({ type: 'codeProject', project }),
@@ -5800,6 +5822,8 @@ async function startServer() {
                 safeSend({ type: 'shareCreated', resource }),
               onShareUpdated: (resource) =>
                 safeSend({ type: 'shareUpdated', resource }),
+              onAppLinksUpdated: (links) =>
+                safeSend({ type: 'appLinksUpdated', links }),
               onPanelCreated: (panel) =>
                 safeSend({ type: 'panelCreated', panel }),
               onCodeProjectCreated: (project) =>
@@ -6441,6 +6465,8 @@ async function startServer() {
                         safeSend({ type: 'shareCreated', resource }),
                       onShareUpdated: (resource) =>
                         safeSend({ type: 'shareUpdated', resource }),
+                      onAppLinksUpdated: (links) =>
+                        safeSend({ type: 'appLinksUpdated', links }),
                       onPanelCreated: (panel) =>
                         safeSend({ type: 'panelCreated', panel }),
                       onCodeProjectCreated: (project) =>

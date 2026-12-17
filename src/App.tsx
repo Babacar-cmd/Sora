@@ -50,7 +50,11 @@ import { CodeStudioPanel } from './components/CodeStudioPanel';
 import { MemoryPanel } from './components/MemoryPanel';
 import { OsintPanel } from './components/OsintPanel';
 import { PanelBriefingCard } from './components/PanelBriefingCard';
-import { SharedResourceCard, SharesPanel } from './components/SharesPanel';
+import {
+  AppLinkControlCard,
+  SharedResourceCard,
+  SharesPanel,
+} from './components/SharesPanel';
 import { SocialResultsGrid } from './components/SocialResultsGrid';
 import { SoraAvatar } from './components/SoraAvatar';
 import { VoiceStage } from './components/VoiceStage';
@@ -82,6 +86,7 @@ import {
   type PrototypeScreen,
   type SharedResource,
   type SocialMediaResult,
+  type UnifiedAppLinkItem,
   type VoiceOption,
 } from './types/sora';
 
@@ -281,9 +286,11 @@ export default function App() {
   const pendingLiveSourcesRef = useRef<GroundingSource[]>([]);
   const pendingLiveSocialResultsRef = useRef<SocialMediaResult[]>([]);
   const pendingLiveSharesRef = useRef<SharedResource[]>([]);
+  const pendingLiveAppLinksRef = useRef<UnifiedAppLinkItem[]>([]);
   const pendingLivePanelRef = useRef<PanelBriefing | null>(null);
   const pendingLiveCodeProjectsRef = useRef<CodeProject[]>([]);
   const pendingLivePrototypesRef = useRef<PrototypeScreen[] | null>(null);
+  const [togglingChatLinkId, setTogglingChatLinkId] = useState<string | null>(null);
   const modeRef = useRef(mode);
   const selectedVoiceRef = useRef(selectedVoice);
 
@@ -514,6 +521,11 @@ export default function App() {
               ? [...pendingLiveSharesRef.current]
               : undefined;
           pendingLiveSharesRef.current = [];
+          const pendingAppLinks =
+            pendingLiveAppLinksRef.current.length > 0
+              ? [...pendingLiveAppLinksRef.current]
+              : undefined;
+          pendingLiveAppLinksRef.current = [];
           const pendingPanel = pendingLivePanelRef.current ?? undefined;
           pendingLivePanelRef.current = null;
           const pendingCodeProjects =
@@ -536,6 +548,7 @@ export default function App() {
               sources: pendingSources,
               socialResults: pendingSocial,
               sharedResources: pendingShares,
+              appLinks: pendingAppLinks,
               panelBriefing: pendingPanel,
               codeProject: pendingCodeProjects?.[0],
               codeProjects: pendingCodeProjects,
@@ -666,6 +679,39 @@ export default function App() {
       }
     },
     [upsertShare]
+  );
+
+  const handleLiveAppLinksUpdated = useCallback(
+    (incomingLinks: UnifiedAppLinkItem[]) => {
+      if (!incomingLinks.length) return;
+      const mergeLinks = (existing: UnifiedAppLinkItem[]) => {
+        const next = [...existing];
+        for (const item of incomingLinks) {
+          const idx = next.findIndex((l) => l.id === item.id);
+          if (idx >= 0) {
+            next[idx] = item;
+          } else {
+            next.push(item);
+          }
+        }
+        return next;
+      };
+      const currentId = liveSoraMsgIdRef.current;
+      if (currentId) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === currentId
+              ? { ...m, appLinks: mergeLinks(m.appLinks ?? []) }
+              : m
+          )
+        );
+        return;
+      }
+      pendingLiveAppLinksRef.current = mergeLinks(
+        pendingLiveAppLinksRef.current
+      );
+    },
+    []
   );
 
   const handleLivePanelCreated = useCallback((panel: PanelBriefing) => {
@@ -840,6 +886,7 @@ export default function App() {
     onSocialResults: handleLiveSocialResults,
     onShareCreated: handleLiveShareCreated,
     onShareUpdated: upsertShare,
+    onAppLinksUpdated: handleLiveAppLinksUpdated,
     onPanelCreated: handleLivePanelCreated,
     onCodeProjectCreated: handleLiveCodeProjectCreated,
     onPrototypesCreated: handleLivePrototypesCreated,
@@ -1012,6 +1059,98 @@ export default function App() {
     }
   };
 
+  const handleToggleChatAppLink = async (item: UnifiedAppLinkItem) => {
+    setTogglingChatLinkId(item.id);
+    try {
+      if (item.source === 'share') {
+        const updated = await handleUpdateShareLink(item.id, {
+          isPublic: !item.enabled,
+        });
+        if (updated) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.appLinks?.some((l) => l.id === item.id)
+                ? {
+                    ...m,
+                    appLinks: m.appLinks.map((l) =>
+                      l.id === item.id
+                        ? {
+                            ...l,
+                            enabled: updated.isPublic,
+                            publicUrl: updated.publicUrl,
+                            label: updated.title,
+                            disabledReason: updated.isPublic
+                              ? undefined
+                              : l.disabledReason,
+                            updatedAt: updated.updatedAt,
+                          }
+                        : l
+                    ),
+                  }
+                : m
+            )
+          );
+        }
+        return;
+      }
+
+      const res = await fetch(`/api/app-links/${encodeURIComponent(item.id)}`, {
+        method: 'PATCH',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          target: item.targetUrl || item.id,
+          enabled: !item.enabled,
+          label: item.label,
+        }),
+      });
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        link?: {
+          id: string;
+          enabled: boolean;
+          disabledReason?: string;
+          updatedAt: number;
+        };
+        links?: UnifiedAppLinkItem[];
+      };
+      if (!res.ok) return;
+
+      const updatedFromList = data.links?.find((l) => l.id === item.id);
+      const nextEnabled =
+        updatedFromList?.enabled ?? data.link?.enabled ?? !item.enabled;
+      const nextReason =
+        updatedFromList?.disabledReason ??
+        (nextEnabled ? undefined : data.link?.disabledReason);
+      const nextUpdatedAt =
+        updatedFromList?.updatedAt ?? data.link?.updatedAt ?? Date.now();
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.appLinks?.some((l) => l.id === item.id)
+            ? {
+                ...m,
+                appLinks: m.appLinks.map((l) =>
+                  l.id === item.id
+                    ? {
+                        ...l,
+                        enabled: nextEnabled,
+                        disabledReason: nextReason,
+                        updatedAt: nextUpdatedAt,
+                      }
+                    : l
+                ),
+              }
+            : m
+        )
+      );
+    } finally {
+      setTogglingChatLinkId(null);
+    }
+  };
+
   const handleDeleteShare = async (id: string) => {
     try {
       const res = await fetch(`/api/shares/${encodeURIComponent(id)}`, {
@@ -1081,6 +1220,7 @@ export default function App() {
     let fullReply = '';
     const turnFindings: OsintFinding[] = [];
     const turnSharedResources: SharedResource[] = [];
+    const turnAppLinks: UnifiedAppLinkItem[] = [];
     let turnSources: GroundingSource[] = [];
     let turnSocialResults: SocialMediaResult[] = [];
     let turnSearchQueries: string[] = [];
@@ -1142,6 +1282,7 @@ export default function App() {
             finding?: OsintFinding;
             event?: MemoryMutationEvent;
             resource?: SharedResource;
+            links?: UnifiedAppLinkItem[];
             panel?: PanelBriefing;
             project?: CodeProject;
             screens?: PrototypeScreen[];
@@ -1222,6 +1363,26 @@ export default function App() {
                   : m
               )
             );
+          } else if (
+            evt.type === 'appLinksUpdate' &&
+            Array.isArray(evt.links)
+          ) {
+            for (const item of evt.links) {
+              const existingIdx = turnAppLinks.findIndex((l) => l.id === item.id);
+              if (existingIdx >= 0) {
+                turnAppLinks[existingIdx] = item;
+              } else {
+                turnAppLinks.push(item);
+              }
+            }
+            const nextLinksSnapshot = [...turnAppLinks];
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? { ...m, appLinks: nextLinksSnapshot }
+                  : m
+              )
+            );
           } else if (evt.type === 'panel' && evt.panel) {
             turnPanel = evt.panel;
             setMessages((prev) =>
@@ -1281,6 +1442,8 @@ export default function App() {
                 osintFindings: turnFindings.length > 0 ? turnFindings : undefined,
                 sharedResources:
                   turnSharedResources.length > 0 ? turnSharedResources : undefined,
+                appLinks:
+                  turnAppLinks.length > 0 ? turnAppLinks : undefined,
                 panelBriefing: turnPanel,
                 codeProject:
                   turnCodeProjects.length > 0 ? turnCodeProjects[0] : undefined,
@@ -1314,6 +1477,7 @@ export default function App() {
     pendingLiveSourcesRef.current = [];
     pendingLiveSocialResultsRef.current = [];
     pendingLiveSharesRef.current = [];
+    pendingLiveAppLinksRef.current = [];
     pendingLivePanelRef.current = null;
     setMessages([]);
     setPendingAttachments([]);
@@ -2283,6 +2447,20 @@ export default function App() {
                                       ))}
                                   </div>
                                 )}
+
+                              {/* Controlled Application / External Links toggled in discussion */}
+                              {msg.appLinks && msg.appLinks.length > 0 && (
+                                <div className="mt-4 pt-3.5 border-t border-[#EFEFE9] dark:border-[#222A30] space-y-2.5">
+                                  {msg.appLinks.map((lnk) => (
+                                    <AppLinkControlCard
+                                      key={lnk.id}
+                                      item={lnk}
+                                      busy={togglingChatLinkId === lnk.id}
+                                      onToggle={handleToggleChatAppLink}
+                                    />
+                                  ))}
+                                </div>
+                              )}
 
                               {/* Verified Social Media Videos & Public Posts (TikTok, Instagram, Facebook, Snapchat) */}
                               {msg.socialResults && msg.socialResults.length > 0 && (

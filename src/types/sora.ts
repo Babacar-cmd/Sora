@@ -283,6 +283,7 @@ export interface ChatMessage {
   osintFindings?: OsintFinding[];
   attachments?: ChatAttachment[];
   sharedResources?: SharedResource[];
+  appLinks?: UnifiedAppLinkItem[];
   panelBriefing?: PanelBriefing;
   codeProject?: CodeProject;
   codeProjects?: CodeProject[];
