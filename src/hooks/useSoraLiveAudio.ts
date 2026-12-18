@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   CodeProject,
   CommunicationMode,
+  EmailPublicFootprintResult,
   GmailAuthPrompt,
   GmailInboxInventoryResult,
   GmailPlatformInventoryResult,
@@ -17,11 +18,14 @@ import type {
 } from '../types/sora';
 import { StreamingWsolaTimeStretcher } from '../utils/wsolaTimeStretch';
 import {
+  getArchiveSessionsMap,
   getAuthToken,
   getGithubSessionId,
   getGmailAccessToken,
   getGmailTokensMap,
   getImapSessionsMap,
+  getJmapSessionsMap,
+  getMicrosoftSessionsMap,
   notifyAuthUnauthorized,
   onGmailSessionChange,
 } from '../utils/authSession';
@@ -59,6 +63,7 @@ interface UseSoraLiveAudioOptions {
   onGmailPlatforms?: (result: GmailPlatformInventoryResult) => void;
   onGmailInbox?: (result: GmailInboxInventoryResult) => void;
   onGmailAuthNeeded?: (prompt: GmailAuthPrompt) => void;
+  onEmailPublicFootprint?: (result: EmailPublicFootprintResult) => void;
 }
 
 const HEADSET_LABEL_RE =
@@ -989,6 +994,9 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
             gmailAccessToken: getGmailAccessToken() ?? undefined,
             gmailTokensMap: getGmailTokensMap(),
             imapSessionsMap: getImapSessionsMap(),
+            microsoftSessionsMap: getMicrosoftSessionsMap(),
+            archiveSessionsMap: getArchiveSessionsMap(),
+            jmapSessionsMap: getJmapSessionsMap(),
             voiceName: currentOpts.voiceName,
             mode: currentOpts.mode,
             memoryEnabled: currentOpts.memoryEnabled,
@@ -1018,7 +1026,10 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           panel?: PanelBriefing;
           project?: CodeProject;
           screens?: PrototypeScreen[];
-          result?: GmailPlatformInventoryResult | GmailInboxInventoryResult;
+          result?:
+            | GmailPlatformInventoryResult
+            | GmailInboxInventoryResult
+            | EmailPublicFootprintResult;
           prompt?: GmailAuthPrompt;
           voiceName?: string;
         };
@@ -1177,6 +1188,10 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           );
         } else if (msg.type === 'gmailAuthPrompt' && msg.prompt) {
           callbacksRef.current.onGmailAuthNeeded?.(msg.prompt);
+        } else if (msg.type === 'emailPublicFootprint' && msg.result) {
+          callbacksRef.current.onEmailPublicFootprint?.(
+            msg.result as EmailPublicFootprintResult
+          );
         } else if (msg.type === 'closed') {
           if (hangupPendingRef.current || msg.graceful) {
             hangupPendingRef.current = true;
@@ -1318,6 +1333,9 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
             gmailAccessToken: getGmailAccessToken() ?? '',
             gmailTokensMap: getGmailTokensMap(),
             imapSessionsMap: getImapSessionsMap(),
+            microsoftSessionsMap: getMicrosoftSessionsMap(),
+            archiveSessionsMap: getArchiveSessionsMap(),
+            jmapSessionsMap: getJmapSessionsMap(),
           })
         );
       }

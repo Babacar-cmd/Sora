@@ -11,6 +11,7 @@ import type {
   GmailPlatformInventoryResult,
 } from '../src/types/sora.ts';
 import {
+  verifyGmailAccessProfile,
   classifyPlatformSignal,
   cleanServiceDisplayName,
   extractRootDomain,
@@ -25,6 +26,23 @@ import {
   assertPublicDnsResolution,
   normalizeAndValidateDomain,
 } from './osintTools.ts';
+import {
+  fetchMicrosoftGraphMe,
+  getMicrosoftSessionForEmail,
+  inventoryMicrosoftInboxMessages,
+  isMicrosoftOAuthConfigured,
+  saveMicrosoftMailSession,
+  scanAuthenticatedPlatformsFromMicrosoft,
+} from './microsoftMailOAuth.ts';
+import {
+  createJmapTokenSession,
+  getArchiveSessionForEmail,
+  getJmapSessionForEmail,
+  inventoryArchiveInbox,
+  inventoryJmapInbox,
+  scanAuthenticatedPlatformsFromArchive,
+  scanAuthenticatedPlatformsFromJmap,
+} from './passwordlessMailMethods.ts';
 
 export interface DetectedEmailProviderInfo {
   email: string;
@@ -34,6 +52,10 @@ export interface DetectedEmailProviderInfo {
   suggestedImapHost: string;
   suggestedImapPort: number;
   supportsGoogleOAuth: boolean;
+  supportsMicrosoftOAuth: boolean;
+  microsoftOAuthConfigured: boolean;
+  supportsArchiveImport: boolean;
+  supportsJmapToken: boolean;
   supportsImap: boolean;
   mxHosts: string[];
   appPasswordHint?: string;
@@ -91,6 +113,28 @@ async function resolveMxWithTimeout(domain: string, timeoutMs = 2600): Promise<s
   }
 }
 
+function buildProviderInfo(
+  partial: Omit<
+    DetectedEmailProviderInfo,
+    | 'supportsMicrosoftOAuth'
+    | 'microsoftOAuthConfigured'
+    | 'supportsArchiveImport'
+    | 'supportsJmapToken'
+  > & {
+    supportsMicrosoftOAuth?: boolean;
+    supportsArchiveImport?: boolean;
+    supportsJmapToken?: boolean;
+  }
+): DetectedEmailProviderInfo {
+  return {
+    ...partial,
+    supportsMicrosoftOAuth: partial.supportsMicrosoftOAuth ?? false,
+    microsoftOAuthConfigured: isMicrosoftOAuthConfigured(),
+    supportsArchiveImport: partial.supportsArchiveImport ?? true,
+    supportsJmapToken: partial.supportsJmapToken ?? false,
+  };
+}
+
 export async function detectEmailProviderInfo(
   rawEmail: string
 ): Promise<DetectedEmailProviderInfo> {
@@ -110,7 +154,7 @@ export async function detectEmailProviderInfo(
       (h) => h.endsWith('.google.com') || h.endsWith('.googlemail.com')
     )
   ) {
-    return {
+    return buildProviderInfo({
       email,
       domain,
       providerKind: 'gmail',
@@ -121,8 +165,8 @@ export async function detectEmailProviderInfo(
       supportsImap: true,
       mxHosts,
       appPasswordHint:
-        'Connectez-vous directement avec Google en lecture seule (recommandé), ou utilisez un mot de passe d’application Google via IMAP.',
-    };
+        'Sans mot de passe : connexion Google en lecture seule, import d’archive Google Takeout (.mbox/.zip) ou empreinte publique OSINT.',
+    });
   }
 
   // 2. Microsoft Outlook / Hotmail / Live / Office 365
@@ -135,19 +179,20 @@ export async function detectEmailProviderInfo(
         h.includes('mail.protection.outlook.com')
     )
   ) {
-    return {
+    return buildProviderInfo({
       email,
       domain,
-      providerKind: 'imap',
+      providerKind: 'microsoft',
       providerLabel: 'Microsoft Outlook / 365',
       suggestedImapHost: 'outlook.office365.com',
       suggestedImapPort: 993,
       supportsGoogleOAuth: false,
+      supportsMicrosoftOAuth: true,
       supportsImap: true,
       mxHosts,
       appPasswordHint:
-        'Utilisez votre mot de passe ou un mot de passe d’application Microsoft (vérifiez que l’accès IMAP est activé dans vos paramètres Outlook).',
-    };
+        'Sans mot de passe : connexion Microsoft OAuth (lecture seule Mail.Read), import d’archive (.mbox/.eml/.zip) ou jeton API Graph.',
+    });
   }
 
   // 3. Yahoo Mail
@@ -157,7 +202,7 @@ export async function detectEmailProviderInfo(
     ) ||
     mxHosts.some((h) => h.endsWith('.yahoodns.net'))
   ) {
-    return {
+    return buildProviderInfo({
       email,
       domain,
       providerKind: 'imap',
@@ -168,8 +213,8 @@ export async function detectEmailProviderInfo(
       supportsImap: true,
       mxHosts,
       appPasswordHint:
-        'Yahoo exige un mot de passe d’application spécifique généré depuis la section Sécurité du compte Yahoo.',
-    };
+        'Sans mot de passe : importez une archive (.mbox / .eml / .zip) ou lancez l’empreinte publique OSINT. Sinon utilisez un mot de passe d’application Yahoo.',
+    });
   }
 
   // 4. Apple iCloud
@@ -177,7 +222,7 @@ export async function detectEmailProviderInfo(
     /^(icloud\.com|me\.com|mac\.com)$/i.test(domain) ||
     mxHosts.some((h) => h.endsWith('.mail.icloud.com'))
   ) {
-    return {
+    return buildProviderInfo({
       email,
       domain,
       providerKind: 'imap',
@@ -188,8 +233,8 @@ export async function detectEmailProviderInfo(
       supportsImap: true,
       mxHosts,
       appPasswordHint:
-        'Apple iCloud exige un mot de passe pour app spécifique généré sur appleid.apple.com.',
-    };
+        'Sans mot de passe : importez un export Apple Mail (.mbox / .eml / .zip) ou utilisez l’empreinte publique OSINT.',
+    });
   }
 
   // 5. Zoho Mail
@@ -198,7 +243,7 @@ export async function detectEmailProviderInfo(
     mxHosts.some((h) => h.includes('zoho.'))
   ) {
     const isEu = mxHosts.some((h) => h.endsWith('.zoho.eu'));
-    return {
+    return buildProviderInfo({
       email,
       domain,
       providerKind: 'imap',
@@ -209,13 +254,13 @@ export async function detectEmailProviderInfo(
       supportsImap: true,
       mxHosts,
       appPasswordHint:
-        'Activez l’accès IMAP dans Zoho Mail (et utilisez un mot de passe d’application si la double authentification est active).',
-    };
+        'Sans mot de passe : importez une archive Zoho (.eml/.mbox/.zip) ou connectez un accès IMAP lecture seule.',
+    });
   }
 
   // 6. OVHcloud
   if (mxHosts.some((h) => h.endsWith('.ovh.net') || h.endsWith('.ovh.com'))) {
-    return {
+    return buildProviderInfo({
       email,
       domain,
       providerKind: 'imap',
@@ -223,14 +268,15 @@ export async function detectEmailProviderInfo(
       suggestedImapHost: 'ssl0.ovh.net',
       suggestedImapPort: 993,
       supportsGoogleOAuth: false,
+      supportsJmapToken: true,
       supportsImap: true,
       mxHosts,
-    };
+    });
   }
 
   // 7. Gandi
   if (mxHosts.some((h) => h.endsWith('.gandi.net'))) {
-    return {
+    return buildProviderInfo({
       email,
       domain,
       providerKind: 'imap',
@@ -238,14 +284,15 @@ export async function detectEmailProviderInfo(
       suggestedImapHost: 'mail.gandi.net',
       suggestedImapPort: 993,
       supportsGoogleOAuth: false,
+      supportsJmapToken: true,
       supportsImap: true,
       mxHosts,
-    };
+    });
   }
 
   // 8. Infomaniak
   if (mxHosts.some((h) => h.includes('infomaniak.'))) {
-    return {
+    return buildProviderInfo({
       email,
       domain,
       providerKind: 'imap',
@@ -253,9 +300,10 @@ export async function detectEmailProviderInfo(
       suggestedImapHost: 'mail.infomaniak.com',
       suggestedImapPort: 993,
       supportsGoogleOAuth: false,
+      supportsJmapToken: true,
       supportsImap: true,
       mxHosts,
-    };
+    });
   }
 
   // 9. IONOS
@@ -267,7 +315,7 @@ export async function detectEmailProviderInfo(
         h.includes('kundenserver.de')
     )
   ) {
-    return {
+    return buildProviderInfo({
       email,
       domain,
       providerKind: 'imap',
@@ -277,12 +325,12 @@ export async function detectEmailProviderInfo(
       supportsGoogleOAuth: false,
       supportsImap: true,
       mxHosts,
-    };
+    });
   }
 
   // 10. Hostinger
   if (mxHosts.some((h) => h.includes('hostinger.'))) {
-    return {
+    return buildProviderInfo({
       email,
       domain,
       providerKind: 'imap',
@@ -292,32 +340,33 @@ export async function detectEmailProviderInfo(
       supportsGoogleOAuth: false,
       supportsImap: true,
       mxHosts,
-    };
+    });
   }
 
-  // 11. Fastmail
+  // 11. Fastmail (JMAP natif sans mot de passe principal)
   if (
     /^(fastmail\.(com|fm))$/i.test(domain) ||
     mxHosts.some((h) => h.endsWith('.messagingengine.com'))
   ) {
-    return {
+    return buildProviderInfo({
       email,
       domain,
-      providerKind: 'imap',
-      providerLabel: 'Fastmail',
+      providerKind: 'jmap',
+      providerLabel: 'Fastmail (JMAP / API)',
       suggestedImapHost: 'imap.fastmail.com',
       suggestedImapPort: 993,
       supportsGoogleOAuth: false,
+      supportsJmapToken: true,
       supportsImap: true,
       mxHosts,
       appPasswordHint:
-        'Fastmail requiert un mot de passe d’application dédié avec accès IMAP.',
-    };
+        'Sans mot de passe : collez un jeton API JMAP lecture seule (Mail), ou importez une archive (.mbox / .eml / .zip).',
+    });
   }
 
   // 12. Orange / Free / SFR / La Poste / GMX
   if (/^(orange\.(fr|sn)|wanadoo\.fr|sentoo\.sn)$/i.test(domain)) {
-    return {
+    return buildProviderInfo({
       email,
       domain,
       providerKind: 'imap',
@@ -327,10 +376,10 @@ export async function detectEmailProviderInfo(
       supportsGoogleOAuth: false,
       supportsImap: true,
       mxHosts,
-    };
+    });
   }
   if (domain === 'free.fr') {
-    return {
+    return buildProviderInfo({
       email,
       domain,
       providerKind: 'imap',
@@ -340,10 +389,10 @@ export async function detectEmailProviderInfo(
       supportsGoogleOAuth: false,
       supportsImap: true,
       mxHosts,
-    };
+    });
   }
   if (/^(sfr\.fr|neuf\.fr)$/i.test(domain)) {
-    return {
+    return buildProviderInfo({
       email,
       domain,
       providerKind: 'imap',
@@ -353,10 +402,10 @@ export async function detectEmailProviderInfo(
       supportsGoogleOAuth: false,
       supportsImap: true,
       mxHosts,
-    };
+    });
   }
   if (domain === 'laposte.net') {
-    return {
+    return buildProviderInfo({
       email,
       domain,
       providerKind: 'imap',
@@ -366,10 +415,10 @@ export async function detectEmailProviderInfo(
       supportsGoogleOAuth: false,
       supportsImap: true,
       mxHosts,
-    };
+    });
   }
   if (/^gmx\.(com|fr|de|net)$/i.test(domain)) {
-    return {
+    return buildProviderInfo({
       email,
       domain,
       providerKind: 'imap',
@@ -379,31 +428,31 @@ export async function detectEmailProviderInfo(
       supportsGoogleOAuth: false,
       supportsImap: true,
       mxHosts,
-    };
+    });
   }
 
   // 13. Proton Mail
   if (/^(proton\.me|protonmail\.(com|ch)|pm\.me)$/i.test(domain)) {
-    return {
+    return buildProviderInfo({
       email,
       domain,
       providerKind: 'imap',
-      providerLabel: 'Proton Mail (via IMAP Bridge)',
+      providerLabel: 'Proton Mail',
       suggestedImapHost: `imap.${domain}`,
       suggestedImapPort: 993,
       supportsGoogleOAuth: false,
       supportsImap: true,
       mxHosts,
       appPasswordHint:
-        'Proton Mail chiffre les messages côté client et ne propose pas d’accès IMAP cloud direct (sauf passerelle Bridge).',
-    };
+        'Sans mot de passe : exportez vos messages Proton en .eml/.mbox/.zip et importez-les dans Sora (ou utilisez Proton Bridge en IMAP).',
+    });
   }
 
   // 14. Generic external domain
   const mxFallback =
     mxHosts.find((h) => !h.includes('spam') && !h.includes('relay')) || '';
   const suggestedHost = `imap.${domain}`;
-  return {
+  return buildProviderInfo({
     email,
     domain,
     providerKind: 'imap',
@@ -411,15 +460,16 @@ export async function detectEmailProviderInfo(
     suggestedImapHost: suggestedHost,
     suggestedImapPort: 993,
     supportsGoogleOAuth: false,
+    supportsJmapToken: true,
     supportsImap: true,
     mxHosts,
     appPasswordHint: mxFallback
-      ? `Serveur MX détecté : ${mxFallback}. Saisissez le serveur IMAP de votre hébergeur (ex. ${suggestedHost} ou mail.${domain}) si différent.`
+      ? `Serveur MX détecté : ${mxFallback}. Sans mot de passe : importez une archive (.mbox/.eml/.zip), connectez un jeton JMAP, ou vérifiez l’empreinte publique OSINT.`
       : undefined,
-  };
+  });
 }
 
-async function validateImapHostPublic(rawHost: string): Promise<string> {
+export async function validateImapHostPublic(rawHost: string): Promise<string> {
   const host = normalizeAndValidateDomain(rawHost);
   const { ipv4, ipv6 } = await assertPublicDnsResolution(host);
   if (ipv4.length === 0 && ipv6.length === 0) {
@@ -1090,6 +1140,85 @@ export interface EmailAuthBundle {
   gmailAccessToken?: string;
   gmailTokensMap?: Record<string, string>;
   imapSessionsMap?: Record<string, string>;
+  microsoftSessionsMap?: Record<string, string>;
+  microsoftCookieSid?: string;
+  archiveSessionsMap?: Record<string, string>;
+  jmapSessionsMap?: Record<string, string>;
+}
+
+export async function connectReadOnlyTokenSession(input: {
+  tokenType: 'jmap' | 'microsoft' | 'gmail';
+  token: string;
+  email?: string;
+  jmapBaseUrl?: string;
+}): Promise<{
+  tokenType: 'jmap' | 'microsoft' | 'gmail';
+  session?: ExternalMailSessionInfo;
+  gmailEmail?: string;
+  gmailAccessToken?: string;
+}> {
+  const cleanToken = (input.token || '').trim().replace(/^Bearer\s+/i, '');
+  if (!cleanToken) {
+    throw new Error('Jeton API lecture seule requis.');
+  }
+
+  if (input.tokenType === 'jmap') {
+    const email = extractValidEmail(input.email || '');
+    const session = await createJmapTokenSession({
+      email,
+      token: cleanToken,
+      jmapBaseUrl: input.jmapBaseUrl,
+    });
+    return { tokenType: 'jmap', session };
+  }
+
+  if (input.tokenType === 'microsoft') {
+    const profile = await fetchMicrosoftGraphMe(cleanToken);
+    if (
+      input.email &&
+      input.email.trim() &&
+      normalizeEmailForCompare(input.email) !==
+        normalizeEmailForCompare(profile.email)
+    ) {
+      throw new GmailAuthError({
+        status: 401,
+        reason: 'account_mismatch',
+        requestedEmail: input.email.trim().toLowerCase(),
+        connectedEmail: profile.email,
+        providerKind: 'microsoft',
+        message: `Ce jeton Microsoft appartient à ${profile.email}, pas à ${input.email.trim().toLowerCase()}.`,
+      });
+    }
+    const session = saveMicrosoftMailSession(
+      cleanToken,
+      profile.email,
+      profile.displayName
+    );
+    return { tokenType: 'microsoft', session };
+  }
+
+  // Gmail API read-only Bearer token verified live against /users/me/profile
+  const profile = await verifyGmailAccessProfile(cleanToken);
+  if (
+    input.email &&
+    input.email.trim() &&
+    normalizeEmailForCompare(input.email) !==
+      normalizeEmailForCompare(profile.emailAddress)
+  ) {
+    throw new GmailAuthError({
+      status: 401,
+      reason: 'account_mismatch',
+      requestedEmail: input.email.trim().toLowerCase(),
+      connectedEmail: profile.emailAddress,
+      providerKind: 'gmail',
+      message: `Ce jeton Gmail appartient à ${profile.emailAddress}, pas à ${input.email.trim().toLowerCase()}.`,
+    });
+  }
+  return {
+    tokenType: 'gmail',
+    gmailEmail: profile.emailAddress,
+    gmailAccessToken: cleanToken,
+  };
 }
 
 export function parseSessionHeaderJson(raw: unknown): Record<string, string> {
@@ -1134,21 +1263,34 @@ function buildProviderAwareAuthError(
   baseErr: GmailAuthError,
   provider: DetectedEmailProviderInfo
 ): GmailAuthError {
-  const isExternalImap = provider.providerKind === 'imap';
+  const isNonGoogle = provider.providerKind !== 'gmail';
   let message = baseErr.message;
-  if (isExternalImap && baseErr.reason !== 'token_expired') {
-    message = `Pour inventorier ${provider.email} (${provider.providerLabel}), autorisez la connexion lecture seule IMAP (${provider.suggestedImapHost}).`;
+  if (isNonGoogle && baseErr.reason !== 'token_expired') {
+    if (provider.providerKind === 'microsoft') {
+      message = `Pour inventorier ${provider.email} (${provider.providerLabel}), autorisez la connexion sans mot de passe via Microsoft OAuth ou importez une archive e-mail.`;
+    } else if (provider.providerKind === 'jmap') {
+      message = `Pour inventorier ${provider.email} (${provider.providerLabel}), connectez un jeton JMAP lecture seule ou importez une archive e-mail.`;
+    } else {
+      message = `Pour inventorier ${provider.email} (${provider.providerLabel}), importez une archive (.mbox / .eml / .zip) sans mot de passe ou connectez la boîte en lecture seule.`;
+    }
   }
   return new GmailAuthError({
     status: baseErr.status,
-    reason: isExternalImap && baseErr.reason === 'account_mismatch' ? 'not_signed_in' : baseErr.reason,
+    reason:
+      isNonGoogle && baseErr.reason === 'account_mismatch'
+        ? 'not_signed_in'
+        : baseErr.reason,
     requestedEmail: baseErr.requestedEmail || provider.email,
-    connectedEmail: isExternalImap ? undefined : baseErr.connectedEmail,
+    connectedEmail: isNonGoogle ? undefined : baseErr.connectedEmail,
     providerKind: provider.providerKind,
     providerLabel: provider.providerLabel,
     suggestedImapHost: provider.suggestedImapHost,
     suggestedImapPort: provider.suggestedImapPort,
     supportsGoogleOAuth: provider.supportsGoogleOAuth,
+    supportsMicrosoftOAuth: provider.supportsMicrosoftOAuth,
+    microsoftOAuthConfigured: provider.microsoftOAuthConfigured,
+    supportsArchiveImport: provider.supportsArchiveImport,
+    supportsJmapToken: provider.supportsJmapToken,
     supportsImap: provider.supportsImap,
     appPasswordHint: provider.appPasswordHint,
     message,
@@ -1161,13 +1303,51 @@ export async function inventoryPlatformsUnified(
 ): Promise<GmailPlatformInventoryResult> {
   const cleanEmail = requestedEmail?.trim().toLowerCase();
 
-  // 1. Direct match on an already-connected external IMAP session for this email
+  // 1. Direct match on any active passwordless or IMAP session for the requested email
   if (cleanEmail) {
+    const archiveRec = getArchiveSessionForEmail(cleanEmail, auth.archiveSessionsMap);
+    if (archiveRec) {
+      return scanAuthenticatedPlatformsFromArchive(archiveRec, cleanEmail);
+    }
+
+    const msRec = getMicrosoftSessionForEmail(
+      cleanEmail,
+      auth.microsoftSessionsMap,
+      auth.microsoftCookieSid
+    );
+    if (msRec) {
+      return scanAuthenticatedPlatformsFromMicrosoft(msRec, cleanEmail);
+    }
+
+    const jmapRec = getJmapSessionForEmail(cleanEmail, auth.jmapSessionsMap);
+    if (jmapRec) {
+      return scanAuthenticatedPlatformsFromJmap(jmapRec, cleanEmail);
+    }
+
     const imapRec = getImapSessionForEmail(cleanEmail, auth.imapSessionsMap);
     if (imapRec) {
       return scanAuthenticatedPlatformsFromImap(imapRec, cleanEmail);
     }
   } else {
+    const anyArchive = getArchiveSessionForEmail(undefined, auth.archiveSessionsMap);
+    if (anyArchive) {
+      return scanAuthenticatedPlatformsFromArchive(anyArchive);
+    }
+
+    const anyMs = getMicrosoftSessionForEmail(
+      undefined,
+      auth.microsoftSessionsMap,
+      auth.microsoftCookieSid
+    );
+    if (anyMs) {
+      return scanAuthenticatedPlatformsFromMicrosoft(anyMs);
+    }
+
+    const anyJmap = getJmapSessionForEmail(undefined, auth.jmapSessionsMap);
+    if (anyJmap) {
+      return scanAuthenticatedPlatformsFromJmap(anyJmap);
+    }
+
     const anyImap = getAnyImapSessionFromMap(auth.imapSessionsMap);
     const fallbackGmailToken = pickGmailTokenForEmail(undefined, auth);
     if (anyImap && !fallbackGmailToken) {
@@ -1183,21 +1363,27 @@ export async function inventoryPlatformsUnified(
 
   const matchedGmailToken = pickGmailTokenForEmail(cleanEmail, auth);
 
-  // If it's clearly an external non-Google provider (Outlook, Yahoo, iCloud, OVH, custom domain)
-  // and we don't have an IMAP session yet, prompt cleanly for external IMAP read-only login!
-  if (providerInfo && providerInfo.providerKind === 'imap') {
+  // If it's clearly a non-Google provider and no passwordless or IMAP session exists yet
+  if (providerInfo && providerInfo.providerKind !== 'gmail') {
     throw new GmailAuthError({
       status: 401,
       reason: 'not_signed_in',
       requestedEmail: providerInfo.email,
-      providerKind: 'imap',
+      providerKind: providerInfo.providerKind,
       providerLabel: providerInfo.providerLabel,
       suggestedImapHost: providerInfo.suggestedImapHost,
       suggestedImapPort: providerInfo.suggestedImapPort,
       supportsGoogleOAuth: false,
-      supportsImap: true,
+      supportsMicrosoftOAuth: providerInfo.supportsMicrosoftOAuth,
+      microsoftOAuthConfigured: providerInfo.microsoftOAuthConfigured,
+      supportsArchiveImport: providerInfo.supportsArchiveImport,
+      supportsJmapToken: providerInfo.supportsJmapToken,
+      supportsImap: providerInfo.supportsImap,
       appPasswordHint: providerInfo.appPasswordHint,
-      message: `Pour inventorier les plateformes liées à ${providerInfo.email} (${providerInfo.providerLabel}), autorisez la connexion lecture seule de cette boîte mail externe.`,
+      message:
+        providerInfo.providerKind === 'microsoft'
+          ? `Pour inventorier les plateformes liées à ${providerInfo.email} (${providerInfo.providerLabel}) sans mot de passe, connectez-vous via Microsoft OAuth ou importez une archive e-mail.`
+          : `Pour inventorier les plateformes liées à ${providerInfo.email} (${providerInfo.providerLabel}) sans mot de passe, importez une archive (.mbox / .eml / .zip), utilisez un jeton API, ou connectez la boîte en lecture seule.`,
     });
   }
 
@@ -1221,26 +1407,61 @@ export async function inventoryInboxUnified(
   } = {}
 ): Promise<GmailInboxInventoryResult> {
   const cleanEmail = options.requestedEmail?.trim().toLowerCase();
+  const pageOpts = {
+    query: options.query,
+    maxResults: options.maxResults,
+    pageToken: options.pageToken,
+  };
 
-  // 1. Direct match on connected external IMAP session
+  // 1. Direct match on active passwordless or IMAP session
   if (cleanEmail) {
+    const archiveRec = getArchiveSessionForEmail(cleanEmail, auth.archiveSessionsMap);
+    if (archiveRec) {
+      return inventoryArchiveInbox(archiveRec, pageOpts);
+    }
+
+    const msRec = getMicrosoftSessionForEmail(
+      cleanEmail,
+      auth.microsoftSessionsMap,
+      auth.microsoftCookieSid
+    );
+    if (msRec) {
+      return inventoryMicrosoftInboxMessages(msRec, pageOpts);
+    }
+
+    const jmapRec = getJmapSessionForEmail(cleanEmail, auth.jmapSessionsMap);
+    if (jmapRec) {
+      return inventoryJmapInbox(jmapRec, pageOpts);
+    }
+
     const imapRec = getImapSessionForEmail(cleanEmail, auth.imapSessionsMap);
     if (imapRec) {
-      return inventoryExternalImapInbox(imapRec, {
-        query: options.query,
-        maxResults: options.maxResults,
-        pageToken: options.pageToken,
-      });
+      return inventoryExternalImapInbox(imapRec, pageOpts);
     }
   } else {
+    const anyArchive = getArchiveSessionForEmail(undefined, auth.archiveSessionsMap);
+    if (anyArchive) {
+      return inventoryArchiveInbox(anyArchive, pageOpts);
+    }
+
+    const anyMs = getMicrosoftSessionForEmail(
+      undefined,
+      auth.microsoftSessionsMap,
+      auth.microsoftCookieSid
+    );
+    if (anyMs) {
+      return inventoryMicrosoftInboxMessages(anyMs, pageOpts);
+    }
+
+    const anyJmap = getJmapSessionForEmail(undefined, auth.jmapSessionsMap);
+    if (anyJmap) {
+      return inventoryJmapInbox(anyJmap, pageOpts);
+    }
+
     const anyImap = getAnyImapSessionFromMap(auth.imapSessionsMap);
     const fallbackGmailToken = pickGmailTokenForEmail(undefined, auth);
     if (anyImap && !fallbackGmailToken) {
-      return inventoryExternalImapInbox(anyImap, {
-        query: options.query,
-        maxResults: options.maxResults,
-        pageToken: options.pageToken,
-      });
+      return inventoryExternalImapInbox(anyImap, pageOpts);
     }
   }
 
@@ -1249,19 +1470,23 @@ export async function inventoryInboxUnified(
     providerInfo = await detectEmailProviderInfo(cleanEmail);
   }
 
-  if (providerInfo && providerInfo.providerKind === 'imap') {
+  if (providerInfo && providerInfo.providerKind !== 'gmail') {
     throw new GmailAuthError({
       status: 401,
       reason: 'not_signed_in',
       requestedEmail: providerInfo.email,
-      providerKind: 'imap',
+      providerKind: providerInfo.providerKind,
       providerLabel: providerInfo.providerLabel,
       suggestedImapHost: providerInfo.suggestedImapHost,
       suggestedImapPort: providerInfo.suggestedImapPort,
       supportsGoogleOAuth: false,
-      supportsImap: true,
+      supportsMicrosoftOAuth: providerInfo.supportsMicrosoftOAuth,
+      microsoftOAuthConfigured: providerInfo.microsoftOAuthConfigured,
+      supportsArchiveImport: providerInfo.supportsArchiveImport,
+      supportsJmapToken: providerInfo.supportsJmapToken,
+      supportsImap: providerInfo.supportsImap,
       appPasswordHint: providerInfo.appPasswordHint,
-      message: `Pour récupérer les messages de la boîte de réception de ${providerInfo.email} (${providerInfo.providerLabel}), connectez d’abord cette adresse externe en lecture seule.`,
+      message: `Pour récupérer les messages de la boîte de réception de ${providerInfo.email} (${providerInfo.providerLabel}), connectez d’abord cette adresse via une méthode autorisée (OAuth, archive importée, jeton API ou IMAP).`,
     });
   }
 

@@ -137,6 +137,7 @@ import {
   verifyGmailAccessProfile,
 } from './server/gmailInventory.ts';
 import {
+  connectReadOnlyTokenSession,
   createImapSession,
   deleteImapSession,
   detectEmailProviderInfo,
@@ -145,11 +146,30 @@ import {
   parseSessionHeaderJson,
 } from './server/externalEmailInventory.ts';
 import {
+  MS_SESSION_COOKIE_NAME,
+  MS_STATE_COOKIE_NAME,
+  consumeMicrosoftOAuthState,
+  createMicrosoftOAuthUrl,
+  deleteMicrosoftSession,
+  exchangeMicrosoftCodeForSession,
+  getMicrosoftRedirectUri,
+  getMissingMicrosoftEnvVars,
+  isMicrosoftOAuthConfigured,
+  renderMicrosoftOAuthCallbackHtml,
+} from './server/microsoftMailOAuth.ts';
+import {
+  deleteArchiveSession,
+  deleteJmapSession,
+  importEmailArchiveSession,
+  inspectEmailPublicFootprint,
+} from './server/passwordlessMailMethods.ts';
+import {
   CURATED_FEMALE_VOICES,
   type ChatAttachment,
   type ChatMessage,
   type CodeProject,
   type CommunicationMode,
+  type EmailPublicFootprintResult,
   type GmailAuthPrompt,
   type GmailInboxInventoryResult,
   type GmailPlatformInventoryResult,
@@ -376,7 +396,7 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
   {
     name: 'inventory_email_platforms',
     description:
-      'Dresse l’inventaire des plateformes, applications et espaces en ligne où une adresse e-mail (Gmail, Google Workspace ou adresse e-mail externe Outlook, Yahoo, iCloud, OVH, domaine pro...) est déjà authentifiée, en analysant uniquement les en-têtes/métadonnées d’inscription, de vérification, de connexion et OAuth en lecture seule (sans lire les messages de la boîte de réception). À appeler dès qu’une adresse e-mail est fournie dans la discussion.',
+      'Dresse l’inventaire des plateformes, applications et espaces en ligne où une adresse e-mail (Gmail, Google Workspace ou adresse externe Outlook, Yahoo, iCloud, Proton, OVH, Fastmail, domaine pro...) est déjà authentifiée, en analysant uniquement les en-têtes/métadonnées d’inscription, de vérification, de connexion et OAuth en lecture seule — y compris sans mot de passe via OAuth Google/Microsoft, archive importée (.mbox/.eml/.zip) ou jeton API JMAP (sans lire les messages de la boîte de réception). À appeler dès qu’une adresse e-mail est fournie dans la discussion.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -390,9 +410,24 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'inspect_email_public_footprint',
+    description:
+      'Découvre sans aucun mot de passe ni accès boîte mail l’empreinte publique OSINT d’une adresse e-mail : fournisseur DNS MX, profil public Gravatar et comptes associés, comptes GitHub publics rattachés à l’e-mail, et clé publique OpenPGP (keys.openpgp.org). Idéal quand aucun mot de passe ni archive n’est encore fourni, tout en rappelant que les plateformes privées et messages nécessitent une méthode autorisée (OAuth, archive .mbox/.eml/.zip ou jeton API).',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        email: {
+          type: Type.STRING,
+          description: 'Adresse e-mail externe ou personnelle à analyser publiquement sans mot de passe.',
+        },
+      },
+      required: ['email'],
+    },
+  },
+  {
     name: 'inventory_gmail_inbox',
     description:
-      'Récupère et inventorie les messages présents dans la boîte de réception du compte e-mail autorisé (Gmail, Google Workspace ou boîte mail externe via IMAP lecture seule : expéditeur, objet, date, statut non lu, catégorie, extrait, pièces jointes, pagination). NE JAMAIS appeler tant que Babacar ne demande pas explicitement de récupérer ou inventorier les messages de la boîte de réception.',
+      'Récupère et inventorie les messages présents dans la boîte de réception du compte e-mail autorisé (Google OAuth, Microsoft OAuth, archive .mbox/.eml/.zip importée sans mot de passe, jeton JMAP, ou IMAP lecture seule : expéditeur, objet, date, statut non lu, catégorie, extrait, pièces jointes, pagination). NE JAMAIS appeler tant que Babacar ne demande pas explicitement de récupérer ou inventorier les messages de la boîte de réception.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -1242,6 +1277,10 @@ async function executeSoraTool(
     gmailAccessToken?: string;
     gmailTokensMap?: Record<string, string>;
     imapSessionsMap?: Record<string, string>;
+    microsoftSessionsMap?: Record<string, string>;
+    microsoftCookieSid?: string;
+    archiveSessionsMap?: Record<string, string>;
+    jmapSessionsMap?: Record<string, string>;
     onMemoryMutation: (ev: MemoryMutationEvent) => void;
     onOsintFinding: (finding: OsintFinding) => void;
     onSourcesFound?: (sources: GroundingSource[]) => void;
@@ -1255,6 +1294,7 @@ async function executeSoraTool(
     onGmailPlatformsFound?: (result: GmailPlatformInventoryResult) => void;
     onGmailInboxFound?: (result: GmailInboxInventoryResult) => void;
     onGmailAuthNeeded?: (prompt: GmailAuthPrompt) => void;
+    onEmailPublicFootprint?: (result: EmailPublicFootprintResult) => void;
   }
 ): Promise<Record<string, unknown>> {
   if (name === 'save_memory') {
@@ -1334,6 +1374,39 @@ async function executeSoraTool(
     return rawResult;
   }
 
+  if (name === 'inspect_email_public_footprint') {
+    if (context.isThirdPartySession) {
+      return {
+        ok: false,
+        forbidden: true,
+        error:
+          'Accès refusé : seul Babacar est autorisé à lancer cette vérification dans son espace privé.',
+      };
+    }
+    const email = typeof args.email === 'string' ? args.email.trim().toLowerCase() : '';
+    if (!email || !email.includes('@')) {
+      return { ok: false, error: 'Adresse e-mail invalide.' };
+    }
+    try {
+      const footprint = await inspectEmailPublicFootprint(email);
+      context.onEmailPublicFootprint?.(footprint);
+      return {
+        ok: true,
+        ...footprint,
+        instruction:
+          'L’empreinte publique OSINT sans mot de passe est affichée directement dans la discussion. Résume honnêtement les indices publics trouvés (MX, Gravatar, GitHub, OpenPGP) et rappelle que pour les plateformes privées ou les messages, l’utilisateur peut importer une archive (.mbox/.eml/.zip) ou utiliser OAuth/jeton API sans saisir de mot de passe.',
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de vérifier l’empreinte publique de cette adresse.',
+      };
+    }
+  }
+
   if (name === 'inventory_email_platforms') {
     if (context.isThirdPartySession) {
       return {
@@ -1353,6 +1426,10 @@ async function executeSoraTool(
           gmailAccessToken: context.gmailAccessToken,
           gmailTokensMap: context.gmailTokensMap,
           imapSessionsMap: context.imapSessionsMap,
+          microsoftSessionsMap: context.microsoftSessionsMap,
+          microsoftCookieSid: context.microsoftCookieSid,
+          archiveSessionsMap: context.archiveSessionsMap,
+          jmapSessionsMap: context.jmapSessionsMap,
         },
         email
       );
@@ -1384,6 +1461,10 @@ async function executeSoraTool(
           suggestedImapHost: err.suggestedImapHost,
           suggestedImapPort: err.suggestedImapPort,
           supportsGoogleOAuth: err.supportsGoogleOAuth,
+          supportsMicrosoftOAuth: err.supportsMicrosoftOAuth,
+          microsoftOAuthConfigured: err.microsoftOAuthConfigured,
+          supportsArchiveImport: err.supportsArchiveImport,
+          supportsJmapToken: err.supportsJmapToken,
           supportsImap: err.supportsImap,
           appPasswordHint: err.appPasswordHint,
         };
@@ -1398,9 +1479,7 @@ async function executeSoraTool(
           connectedEmail: err.connectedEmail,
           message: err.message,
           instruction:
-            err.providerKind === 'imap'
-              ? `Une carte de connexion sécurisée en lecture seule (${err.providerLabel || 'IMAP externe'}) préremplie pour ${promptPayload.requestedEmail} vient d’être affichée dans la discussion. Explique calmement à Babacar qu’il peut saisir son mot de passe ou mot de passe d’application directement dans cette carte pour lancer l’inventaire réel des plateformes sans rien inventer.`
-              : 'La carte de connexion en lecture seule vient d’être affichée directement dans la discussion pour Babacar. Explique-lui calmement d’autoriser l’accès avec le compte concerné pour lancer l’inventaire réel des plateformes sans jamais inventer de résultat.',
+            'Une carte interactive complète vient d’être affichée dans la discussion avec les méthodes SANS mot de passe adaptées (OAuth Google/Microsoft selon le fournisseur, import d’archive .mbox/.eml/.zip, jeton API lecture seule JMAP/Graph/Gmail, et empreinte publique OSINT) ainsi que le repli IMAP. Guide calmement Babacar sans jamais inventer de résultat.',
         };
       }
       return {
@@ -1457,6 +1536,10 @@ async function executeSoraTool(
           gmailAccessToken: context.gmailAccessToken,
           gmailTokensMap: context.gmailTokensMap,
           imapSessionsMap: context.imapSessionsMap,
+          microsoftSessionsMap: context.microsoftSessionsMap,
+          microsoftCookieSid: context.microsoftCookieSid,
+          archiveSessionsMap: context.archiveSessionsMap,
+          jmapSessionsMap: context.jmapSessionsMap,
         },
         {
           requestedEmail: email,
@@ -1503,6 +1586,10 @@ async function executeSoraTool(
           suggestedImapHost: err.suggestedImapHost,
           suggestedImapPort: err.suggestedImapPort,
           supportsGoogleOAuth: err.supportsGoogleOAuth,
+          supportsMicrosoftOAuth: err.supportsMicrosoftOAuth,
+          microsoftOAuthConfigured: err.microsoftOAuthConfigured,
+          supportsArchiveImport: err.supportsArchiveImport,
+          supportsJmapToken: err.supportsJmapToken,
           supportsImap: err.supportsImap,
           appPasswordHint: err.appPasswordHint,
         };
@@ -1517,9 +1604,7 @@ async function executeSoraTool(
           connectedEmail: err.connectedEmail,
           message: err.message,
           instruction:
-            err.providerKind === 'imap'
-              ? `Une carte de connexion sécurisée en lecture seule (${err.providerLabel || 'IMAP externe'}) vient d’être affichée dans la discussion. Invite Babacar à autoriser cet accès pour récupérer les messages de la boîte de réception.`
-              : 'La carte de connexion en lecture seule vient d’être affichée dans la discussion. Invite Babacar à s’authentifier avec le compte concerné pour récupérer les messages de la boîte de réception.',
+            'La carte interactive de connexion sans mot de passe (OAuth, import d’archive .mbox/.eml/.zip, jeton API) ou IMAP vient d’être affichée dans la discussion. Invite Babacar à autoriser l’accès pour récupérer les messages.',
         };
       }
       return {
@@ -3122,6 +3207,27 @@ const uploadMiddleware = multer({
       cb(
         new Error(
           'Format non pris en charge. Utilisez Word (.doc, .docx), PowerPoint (.ppt, .pptx), PDF, Excel (.xls, .xlsx, .csv), ZIP, image (PNG, JPEG, WebP, GIF) ou vidéo (MP4, WebM, MOV).'
+        )
+      );
+      return;
+    }
+    cb(null, true);
+  },
+});
+
+const emailArchiveUploadMiddleware = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 30 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const lower = (file.originalname || '').toLowerCase();
+    if (
+      !lower.endsWith('.mbox') &&
+      !lower.endsWith('.eml') &&
+      !lower.endsWith('.zip')
+    ) {
+      cb(
+        new Error(
+          'Format d’archive non pris en charge. Utilisez un export .mbox, .eml ou .zip.'
         )
       );
       return;
@@ -5095,6 +5201,19 @@ async function startServer() {
           const chatImapSessionsMap = parseSessionHeaderJson(
             req.headers['x-imap-sessions']
           );
+          const chatMsSessionsMap = parseSessionHeaderJson(
+            req.headers['x-microsoft-sessions']
+          );
+          const chatMsCookieSid =
+            typeof req.cookies?.[MS_SESSION_COOKIE_NAME] === 'string'
+              ? req.cookies[MS_SESSION_COOKIE_NAME]
+              : undefined;
+          const chatArchiveSessionsMap = parseSessionHeaderJson(
+            req.headers['x-archive-sessions']
+          );
+          const chatJmapSessionsMap = parseSessionHeaderJson(
+            req.headers['x-jmap-sessions']
+          );
           const allowOwnerTokens = !speakerCheck.isThirdParty;
           const toolResult = await executeSoraTool(call.name, call.args, {
             memoryEnabled,
@@ -5108,6 +5227,10 @@ async function startServer() {
             gmailAccessToken: allowOwnerTokens ? chatGmailToken : undefined,
             gmailTokensMap: allowOwnerTokens ? chatGmailTokensMap : undefined,
             imapSessionsMap: allowOwnerTokens ? chatImapSessionsMap : undefined,
+            microsoftSessionsMap: allowOwnerTokens ? chatMsSessionsMap : undefined,
+            microsoftCookieSid: allowOwnerTokens ? chatMsCookieSid : undefined,
+            archiveSessionsMap: allowOwnerTokens ? chatArchiveSessionsMap : undefined,
+            jmapSessionsMap: allowOwnerTokens ? chatJmapSessionsMap : undefined,
             onMemoryMutation: (ev) => sendEvent({ type: 'memory', event: ev }),
             onOsintFinding: (finding) => sendEvent({ type: 'osint', finding }),
             onSourcesFound: (foundSources) => {
@@ -5149,6 +5272,8 @@ async function startServer() {
               sendEvent({ type: 'gmailInbox', result }),
             onGmailAuthNeeded: (prompt) =>
               sendEvent({ type: 'gmailAuthPrompt', prompt }),
+            onEmailPublicFootprint: (result) =>
+              sendEvent({ type: 'emailPublicFootprint', result }),
           });
           functionResponseParts.push({
             functionResponse: {
@@ -5521,7 +5646,14 @@ async function startServer() {
     }
   });
 
-  // --- Read-only Gmail & External Email Platform Inventory & On-Demand Inbox Inventory ---
+  // --- Read-only Gmail & External Email Platform Inventory & Passwordless Methods ---
+  const OAUTH_MS_STATE_COOKIE_OPTIONS = {
+    httpOnly: true,
+    secure: true,
+    sameSite: 'none' as const,
+    path: '/auth/microsoft/callback',
+  };
+
   const extractEmailAuthFromReq = (req: express.Request) => {
     const rawSingle = req.headers['x-gmail-token'];
     const gmailAccessToken =
@@ -5530,7 +5662,26 @@ async function startServer() {
         : undefined;
     const gmailTokensMap = parseSessionHeaderJson(req.headers['x-gmail-tokens']);
     const imapSessionsMap = parseSessionHeaderJson(req.headers['x-imap-sessions']);
-    return { gmailAccessToken, gmailTokensMap, imapSessionsMap };
+    const microsoftSessionsMap = parseSessionHeaderJson(
+      req.headers['x-microsoft-sessions']
+    );
+    const microsoftCookieSid =
+      typeof req.cookies?.[MS_SESSION_COOKIE_NAME] === 'string'
+        ? req.cookies[MS_SESSION_COOKIE_NAME]
+        : undefined;
+    const archiveSessionsMap = parseSessionHeaderJson(
+      req.headers['x-archive-sessions']
+    );
+    const jmapSessionsMap = parseSessionHeaderJson(req.headers['x-jmap-sessions']);
+    return {
+      gmailAccessToken,
+      gmailTokensMap,
+      imapSessionsMap,
+      microsoftSessionsMap,
+      microsoftCookieSid,
+      archiveSessionsMap,
+      jmapSessionsMap,
+    };
   };
 
   const sendEmailAuthErrorResponse = (res: express.Response, err: unknown, fallbackMsg: string) => {
@@ -5545,6 +5696,10 @@ async function startServer() {
         suggestedImapHost: err.suggestedImapHost,
         suggestedImapPort: err.suggestedImapPort,
         supportsGoogleOAuth: err.supportsGoogleOAuth,
+        supportsMicrosoftOAuth: err.supportsMicrosoftOAuth,
+        microsoftOAuthConfigured: err.microsoftOAuthConfigured,
+        supportsArchiveImport: err.supportsArchiveImport,
+        supportsJmapToken: err.supportsJmapToken,
         supportsImap: err.supportsImap,
         appPasswordHint: err.appPasswordHint,
       });
@@ -5584,6 +5739,270 @@ async function startServer() {
     } catch (err) {
       res.status(400).json({
         error: err instanceof Error ? err.message : 'Adresse e-mail invalide.',
+      });
+    }
+  });
+
+  // 1. Microsoft OAuth 2.0 (Outlook / Hotmail / Live / 365) — Read-only Mail.Read
+  app.get('/api/email/microsoft/status', requireSoraAuth, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      configured: isMicrosoftOAuthConfigured(),
+      missingVars: getMissingMicrosoftEnvVars(),
+      callbackUrl: getMicrosoftRedirectUri(),
+    });
+  });
+
+  app.get('/api/email/microsoft/auth/url', requireSoraAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isMicrosoftOAuthConfigured()) {
+      res.status(400).json({
+        configured: false,
+        missingVars: getMissingMicrosoftEnvVars(),
+        callbackUrl: getMicrosoftRedirectUri(),
+        error:
+          'Microsoft OAuth n’est pas encore configuré sur le serveur (MICROSOFT_CLIENT_ID et MICROSOFT_CLIENT_SECRET).',
+      });
+      return;
+    }
+    const loginHint =
+      typeof req.query.email === 'string' ? req.query.email : undefined;
+    try {
+      const { url, nonce, redirectUri } = createMicrosoftOAuthUrl(loginHint);
+      res.cookie(MS_STATE_COOKIE_NAME, nonce, {
+        ...OAUTH_MS_STATE_COOKIE_OPTIONS,
+        maxAge: 10 * 60 * 1000,
+      });
+      res.json({ url, callbackUrl: redirectUri });
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de préparer l’authentification Microsoft.',
+      });
+    }
+  });
+
+  app.get(
+    ['/auth/microsoft/callback', '/auth/microsoft/callback/'],
+    async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const rawError =
+        typeof req.query.error_description === 'string'
+          ? req.query.error_description
+          : typeof req.query.error === 'string'
+          ? req.query.error
+          : undefined;
+      const code = typeof req.query.code === 'string' ? req.query.code : '';
+      const state = typeof req.query.state === 'string' ? req.query.state : '';
+      const cookieNonce =
+        typeof req.cookies?.[MS_STATE_COOKIE_NAME] === 'string'
+          ? req.cookies[MS_STATE_COOKIE_NAME]
+          : undefined;
+      res.clearCookie(MS_STATE_COOKIE_NAME, OAUTH_MS_STATE_COOKIE_OPTIONS);
+
+      if (rawError) {
+        res.status(400).send(renderMicrosoftOAuthCallbackHtml(false, rawError));
+        return;
+      }
+      if (!code || !state) {
+        res
+          .status(400)
+          .send(
+            renderMicrosoftOAuthCallbackHtml(
+              false,
+              'Paramètres OAuth Microsoft incomplets.'
+            )
+          );
+        return;
+      }
+
+      const codeVerifier = consumeMicrosoftOAuthState(state, cookieNonce);
+      if (!codeVerifier) {
+        res
+          .status(400)
+          .send(
+            renderMicrosoftOAuthCallbackHtml(
+              false,
+              'État de sécurité OAuth expiré ou invalide. Veuillez réessayer.'
+            )
+          );
+        return;
+      }
+
+      try {
+        const session = await exchangeMicrosoftCodeForSession(code, codeVerifier);
+        res.cookie(MS_SESSION_COOKIE_NAME, session.sessionId, {
+          ...OAUTH_BASE_COOKIE_OPTIONS,
+          maxAge: 2 * 60 * 60 * 1000,
+        });
+        res.send(renderMicrosoftOAuthCallbackHtml(true, undefined, session));
+      } catch (err) {
+        res
+          .status(500)
+          .send(
+            renderMicrosoftOAuthCallbackHtml(
+              false,
+              err instanceof Error
+                ? err.message
+                : 'Connexion Microsoft échouée.'
+            )
+          );
+      }
+    }
+  );
+
+  app.post('/api/email/microsoft/disconnect', requireSoraAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedRequestOrigin(req.headers.origin)) {
+      res.status(403).json({ error: 'Origine non autorisée.' });
+      return;
+    }
+    const body = req.body as { sessionId?: unknown };
+    const sid = typeof body?.sessionId === 'string' ? body.sessionId.trim() : '';
+    const cookieSid =
+      typeof req.cookies?.[MS_SESSION_COOKIE_NAME] === 'string'
+        ? req.cookies[MS_SESSION_COOKIE_NAME]
+        : '';
+    if (sid) deleteMicrosoftSession(sid);
+    if (cookieSid && (!sid || cookieSid === sid)) {
+      deleteMicrosoftSession(cookieSid);
+      res.clearCookie(MS_SESSION_COOKIE_NAME, OAUTH_BASE_COOKIE_OPTIONS);
+    }
+    res.json({ ok: true });
+  });
+
+  // 2. Passwordless Local Mailbox Archive Import (.mbox / .eml / .zip)
+  app.post('/api/email/archive/import', requireSoraAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedRequestOrigin(req.headers.origin)) {
+      res.status(403).json({ error: 'Origine non autorisée.' });
+      return;
+    }
+    emailArchiveUploadMiddleware.single('archive')(req, res, async (uploadErr) => {
+      if (uploadErr) {
+        res.status(400).json({
+          error:
+            uploadErr instanceof Error
+              ? uploadErr.message
+              : 'Erreur lors du chargement de l’archive e-mail.',
+        });
+        return;
+      }
+      const file = req.file;
+      if (!file || !file.buffer) {
+        res.status(400).json({ error: 'Fichier .mbox, .eml ou .zip requis.' });
+        return;
+      }
+      const bodyEmail =
+        typeof (req.body as { email?: unknown })?.email === 'string'
+          ? (req.body as { email: string }).email.trim()
+          : undefined;
+      try {
+        const session = await importEmailArchiveSession({
+          buffer: file.buffer,
+          fileName: file.originalname || 'archive.mbox',
+          requestedEmail: bodyEmail,
+        });
+        res.json({ session });
+      } catch (err) {
+        res.status(400).json({
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Impossible d’analyser cette archive e-mail.',
+        });
+      }
+    });
+  });
+
+  app.post('/api/email/archive/disconnect', requireSoraAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedRequestOrigin(req.headers.origin)) {
+      res.status(403).json({ error: 'Origine non autorisée.' });
+      return;
+    }
+    const body = req.body as { sessionId?: unknown };
+    const sid = typeof body?.sessionId === 'string' ? body.sessionId.trim() : '';
+    if (sid) deleteArchiveSession(sid);
+    res.json({ ok: true });
+  });
+
+  // 3. Passwordless Read-Only API Token (JMAP / Microsoft Graph / Gmail API)
+  app.post('/api/email/token/connect', requireSoraAuth, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedRequestOrigin(req.headers.origin)) {
+      res.status(403).json({ error: 'Origine non autorisée.' });
+      return;
+    }
+    const body = req.body as {
+      tokenType?: unknown;
+      token?: unknown;
+      email?: unknown;
+      jmapBaseUrl?: unknown;
+    };
+    const tokenType =
+      body?.tokenType === 'microsoft' || body?.tokenType === 'gmail'
+        ? body.tokenType
+        : 'jmap';
+    const token = typeof body?.token === 'string' ? body.token : '';
+    const email = typeof body?.email === 'string' ? body.email.trim() : undefined;
+    const jmapBaseUrl =
+      typeof body?.jmapBaseUrl === 'string' ? body.jmapBaseUrl.trim() : undefined;
+
+    try {
+      const connected = await connectReadOnlyTokenSession({
+        tokenType,
+        token,
+        email,
+        jmapBaseUrl,
+      });
+      res.json(connected);
+    } catch (err) {
+      if (err instanceof GmailAuthError) {
+        sendEmailAuthErrorResponse(res, err, 'Jeton lecture seule refusé.');
+        return;
+      }
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Connexion par jeton lecture seule impossible.',
+      });
+    }
+  });
+
+  app.post('/api/email/jmap/disconnect', requireSoraAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedRequestOrigin(req.headers.origin)) {
+      res.status(403).json({ error: 'Origine non autorisée.' });
+      return;
+    }
+    const body = req.body as { sessionId?: unknown };
+    const sid = typeof body?.sessionId === 'string' ? body.sessionId.trim() : '';
+    if (sid) deleteJmapSession(sid);
+    res.json({ ok: true });
+  });
+
+  // 4. Passwordless Public OSINT Email Footprint (0 password, 0 auth)
+  app.post('/api/email/public-footprint', requireSoraAuth, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedRequestOrigin(req.headers.origin)) {
+      res.status(403).json({ error: 'Origine non autorisée.' });
+      return;
+    }
+    const body = req.body as { email?: unknown };
+    const email = typeof body?.email === 'string' ? body.email.trim() : '';
+    try {
+      const result = await inspectEmailPublicFootprint(email);
+      res.json({ result });
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de vérifier l’empreinte publique de cette adresse.',
       });
     }
   });
@@ -5794,6 +6213,15 @@ async function startServer() {
     let wsGmailAccessToken: string | undefined;
     let wsGmailTokensMap: Record<string, string> = {};
     let wsImapSessionsMap: Record<string, string> = {};
+    let wsMicrosoftSessionsMap: Record<string, string> = {};
+    let wsArchiveSessionsMap: Record<string, string> = {};
+    let wsJmapSessionsMap: Record<string, string> = {};
+    const wsMsSid = rawWsCookies
+      .split(';')
+      .map((part) => part.trim())
+      .find((part) => part.startsWith(`${MS_SESSION_COOKIE_NAME}=`))
+      ?.slice(MS_SESSION_COOKIE_NAME.length + 1);
+    const wsMicrosoftCookieSid = wsMsSid ? decodeURIComponent(wsMsSid) : undefined;
     let liveSession: Awaited<ReturnType<typeof liveAi.live.connect>> | null = null;
     let transportMode: 'idle' | 'live' | 'relay' = 'idle';
     let currentMemoryEnabled = false;
@@ -6353,6 +6781,18 @@ async function startServer() {
               imapSessionsMap: !relaySpeaker.isThirdParty
                 ? wsImapSessionsMap
                 : undefined,
+              microsoftSessionsMap: !relaySpeaker.isThirdParty
+                ? wsMicrosoftSessionsMap
+                : undefined,
+              microsoftCookieSid: !relaySpeaker.isThirdParty
+                ? wsMicrosoftCookieSid
+                : undefined,
+              archiveSessionsMap: !relaySpeaker.isThirdParty
+                ? wsArchiveSessionsMap
+                : undefined,
+              jmapSessionsMap: !relaySpeaker.isThirdParty
+                ? wsJmapSessionsMap
+                : undefined,
               onMemoryMutation: (ev) =>
                 safeSend({ type: 'memoryAction', event: ev }),
               onOsintFinding: (finding) =>
@@ -6385,6 +6825,8 @@ async function startServer() {
                 safeSend({ type: 'gmailInbox', result }),
               onGmailAuthNeeded: (prompt) =>
                 safeSend({ type: 'gmailAuthPrompt', prompt }),
+              onEmailPublicFootprint: (result) =>
+                safeSend({ type: 'emailPublicFootprint', result }),
             }
           );
           if (isWebTool) {
@@ -7013,6 +7455,18 @@ async function startServer() {
                       imapSessionsMap: !liveSpeaker.isThirdParty
                         ? wsImapSessionsMap
                         : undefined,
+                      microsoftSessionsMap: !liveSpeaker.isThirdParty
+                        ? wsMicrosoftSessionsMap
+                        : undefined,
+                      microsoftCookieSid: !liveSpeaker.isThirdParty
+                        ? wsMicrosoftCookieSid
+                        : undefined,
+                      archiveSessionsMap: !liveSpeaker.isThirdParty
+                        ? wsArchiveSessionsMap
+                        : undefined,
+                      jmapSessionsMap: !liveSpeaker.isThirdParty
+                        ? wsJmapSessionsMap
+                        : undefined,
                       onMemoryMutation: (ev) =>
                         safeSend({ type: 'memoryAction', event: ev }),
                       onOsintFinding: (finding) =>
@@ -7045,6 +7499,8 @@ async function startServer() {
                         safeSend({ type: 'gmailInbox', result }),
                       onGmailAuthNeeded: (prompt) =>
                         safeSend({ type: 'gmailAuthPrompt', prompt }),
+                      onEmailPublicFootprint: (result) =>
+                        safeSend({ type: 'emailPublicFootprint', result }),
                     }
                   );
                   if (isWebTool) {
@@ -7152,6 +7608,9 @@ async function startServer() {
         gmailAccessToken?: string;
         gmailTokensMap?: unknown;
         imapSessionsMap?: unknown;
+        microsoftSessionsMap?: unknown;
+        archiveSessionsMap?: unknown;
+        jmapSessionsMap?: unknown;
         data?: string;
         text?: string;
         voiceName?: string;
@@ -7206,6 +7665,21 @@ async function startServer() {
         if (parsed.imapSessionsMap && typeof parsed.imapSessionsMap === 'object') {
           wsImapSessionsMap = parseSessionHeaderJson(
             JSON.stringify(parsed.imapSessionsMap)
+          );
+        }
+        if (parsed.microsoftSessionsMap && typeof parsed.microsoftSessionsMap === 'object') {
+          wsMicrosoftSessionsMap = parseSessionHeaderJson(
+            JSON.stringify(parsed.microsoftSessionsMap)
+          );
+        }
+        if (parsed.archiveSessionsMap && typeof parsed.archiveSessionsMap === 'object') {
+          wsArchiveSessionsMap = parseSessionHeaderJson(
+            JSON.stringify(parsed.archiveSessionsMap)
+          );
+        }
+        if (parsed.jmapSessionsMap && typeof parsed.jmapSessionsMap === 'object') {
+          wsJmapSessionsMap = parseSessionHeaderJson(
+            JSON.stringify(parsed.jmapSessionsMap)
           );
         }
 
@@ -7330,6 +7804,21 @@ async function startServer() {
         if (parsed.imapSessionsMap && typeof parsed.imapSessionsMap === 'object') {
           wsImapSessionsMap = parseSessionHeaderJson(
             JSON.stringify(parsed.imapSessionsMap)
+          );
+        }
+        if (parsed.microsoftSessionsMap && typeof parsed.microsoftSessionsMap === 'object') {
+          wsMicrosoftSessionsMap = parseSessionHeaderJson(
+            JSON.stringify(parsed.microsoftSessionsMap)
+          );
+        }
+        if (parsed.archiveSessionsMap && typeof parsed.archiveSessionsMap === 'object') {
+          wsArchiveSessionsMap = parseSessionHeaderJson(
+            JSON.stringify(parsed.archiveSessionsMap)
+          );
+        }
+        if (parsed.jmapSessionsMap && typeof parsed.jmapSessionsMap === 'object') {
+          wsJmapSessionsMap = parseSessionHeaderJson(
+            JSON.stringify(parsed.jmapSessionsMap)
           );
         }
       } else if (parsed.type === 'context') {

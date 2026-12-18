@@ -10,6 +10,9 @@ let currentGmailAccessToken: string | null = null;
 let currentGmailUserEmail: string | null = null;
 const gmailTokensByEmail = new Map<string, string>();
 const imapSessionsByEmail = new Map<string, ExternalMailSessionInfo>();
+const microsoftSessionsByEmail = new Map<string, ExternalMailSessionInfo>();
+const archiveSessionsByEmail = new Map<string, ExternalMailSessionInfo>();
+const jmapSessionsByEmail = new Map<string, ExternalMailSessionInfo>();
 const unauthorizedListeners = new Set<() => void>();
 const gmailSessionListeners = new Set<() => void>();
 
@@ -93,33 +96,85 @@ export function clearGmailSession(): void {
   notifyGmailSessionListeners();
 }
 
+function getTargetExternalMap(
+  authMethod?: ExternalMailSessionInfo['authMethod']
+): Map<string, ExternalMailSessionInfo> {
+  if (authMethod === 'microsoft_oauth') return microsoftSessionsByEmail;
+  if (authMethod === 'archive') return archiveSessionsByEmail;
+  if (authMethod === 'jmap_token') return jmapSessionsByEmail;
+  return imapSessionsByEmail;
+}
+
 export function setImapSession(info: ExternalMailSessionInfo): void {
   const key = normalizeKey(info.email);
-  imapSessionsByEmail.set(key, {
+  const targetMap = getTargetExternalMap(info.authMethod);
+  targetMap.set(key, {
     ...info,
+    authMethod: info.authMethod ?? 'imap',
     email: info.email.trim().toLowerCase(),
   });
   notifyGmailSessionListeners();
 }
 
 export function getImapSession(email: string): ExternalMailSessionInfo | null {
-  return imapSessionsByEmail.get(normalizeKey(email)) ?? null;
+  const key = normalizeKey(email);
+  return (
+    archiveSessionsByEmail.get(key) ??
+    microsoftSessionsByEmail.get(key) ??
+    jmapSessionsByEmail.get(key) ??
+    imapSessionsByEmail.get(key) ??
+    null
+  );
 }
 
 export function getAllImapSessions(): ExternalMailSessionInfo[] {
-  return Array.from(imapSessionsByEmail.values());
+  return [
+    ...Array.from(microsoftSessionsByEmail.values()),
+    ...Array.from(archiveSessionsByEmail.values()),
+    ...Array.from(jmapSessionsByEmail.values()),
+    ...Array.from(imapSessionsByEmail.values()),
+  ];
 }
 
-export function getImapSessionsMap(): Record<string, string> {
+function mapToSessionIdRecord(
+  source: Map<string, ExternalMailSessionInfo>
+): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const [email, info] of imapSessionsByEmail.entries()) {
+  for (const [email, info] of source.entries()) {
     out[email] = info.sessionId;
   }
   return out;
 }
 
-export function removeImapSession(email: string): void {
-  imapSessionsByEmail.delete(normalizeKey(email));
+export function getImapSessionsMap(): Record<string, string> {
+  return mapToSessionIdRecord(imapSessionsByEmail);
+}
+
+export function getMicrosoftSessionsMap(): Record<string, string> {
+  return mapToSessionIdRecord(microsoftSessionsByEmail);
+}
+
+export function getArchiveSessionsMap(): Record<string, string> {
+  return mapToSessionIdRecord(archiveSessionsByEmail);
+}
+
+export function getJmapSessionsMap(): Record<string, string> {
+  return mapToSessionIdRecord(jmapSessionsByEmail);
+}
+
+export function removeImapSession(
+  email: string,
+  authMethod?: ExternalMailSessionInfo['authMethod']
+): void {
+  const key = normalizeKey(email);
+  if (authMethod) {
+    getTargetExternalMap(authMethod).delete(key);
+  } else {
+    imapSessionsByEmail.delete(key);
+    microsoftSessionsByEmail.delete(key);
+    archiveSessionsByEmail.delete(key);
+    jmapSessionsByEmail.delete(key);
+  }
   notifyGmailSessionListeners();
 }
 
@@ -149,6 +204,15 @@ export function getAuthHeaders(
   if (imapSessionsByEmail.size > 0) {
     headers['X-Imap-Sessions'] = JSON.stringify(getImapSessionsMap());
   }
+  if (microsoftSessionsByEmail.size > 0) {
+    headers['X-Microsoft-Sessions'] = JSON.stringify(getMicrosoftSessionsMap());
+  }
+  if (archiveSessionsByEmail.size > 0) {
+    headers['X-Archive-Sessions'] = JSON.stringify(getArchiveSessionsMap());
+  }
+  if (jmapSessionsByEmail.size > 0) {
+    headers['X-Jmap-Sessions'] = JSON.stringify(getJmapSessionsMap());
+  }
   return headers;
 }
 
@@ -166,6 +230,9 @@ export function notifyAuthUnauthorized(): void {
   currentGmailUserEmail = null;
   gmailTokensByEmail.clear();
   imapSessionsByEmail.clear();
+  microsoftSessionsByEmail.clear();
+  archiveSessionsByEmail.clear();
+  jmapSessionsByEmail.clear();
   notifyGmailSessionListeners();
   for (const listener of unauthorizedListeners) {
     try {

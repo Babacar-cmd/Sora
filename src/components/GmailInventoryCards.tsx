@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   Check,
   CheckCircle2,
@@ -6,6 +6,7 @@ import {
   ChevronUp,
   Copy,
   ExternalLink,
+  FileArchive,
   Globe,
   Inbox,
   KeyRound,
@@ -15,20 +16,31 @@ import {
   Paperclip,
   Search,
   ShieldAlert,
+  Sparkles,
+  Upload,
 } from 'lucide-react';
 import type {
+  EmailPublicFootprintResult,
   ExternalMailSessionInfo,
   GmailAuthPrompt,
   GmailInboxInventoryResult,
   GmailPlatformInventoryResult,
   GmailPlatformSignalType,
 } from '../types/sora';
-import { getAuthHeaders, setImapSession } from '../utils/authSession';
+import {
+  getAuthHeaders,
+  setGmailSession,
+  setImapSession,
+} from '../utils/authSession';
 import {
   GmailPopupAuthError,
   googleSignInForGmail,
   type GmailSignedInInfo,
 } from '../utils/gmailAuth';
+import {
+  connectMicrosoftOAuthPopup,
+  MicrosoftOAuthConnectError,
+} from '../utils/microsoftMailAuth';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
 function formatShortDate(ts?: number): string {
@@ -46,7 +58,10 @@ function formatShortDate(ts?: number): string {
 
 export type EmailConnectSuccessInfo =
   | ({ kind: 'gmail' } & GmailSignedInInfo)
-  | { kind: 'imap'; email: string; imapSession: ExternalMailSessionInfo };
+  | { kind: 'imap'; email: string; imapSession: ExternalMailSessionInfo }
+  | { kind: 'microsoft'; email: string; imapSession: ExternalMailSessionInfo }
+  | { kind: 'archive'; email: string; imapSession: ExternalMailSessionInfo }
+  | { kind: 'jmap'; email: string; imapSession: ExternalMailSessionInfo };
 
 interface GmailConnectCardProps {
   prompt: GmailAuthPrompt;
@@ -54,19 +69,48 @@ interface GmailConnectCardProps {
     info: EmailConnectSuccessInfo,
     prompt: GmailAuthPrompt
   ) => Promise<void> | void;
+  onPublicFootprint?: (result: EmailPublicFootprintResult) => void;
 }
 
-export function GmailConnectCard({ prompt, onConnected }: GmailConnectCardProps) {
-  const isImapDefault = prompt.providerKind === 'imap';
-  const [useImapForm, setUseImapForm] = useState(isImapDefault);
+export function GmailConnectCard({
+  prompt,
+  onConnected,
+  onPublicFootprint,
+}: GmailConnectCardProps) {
+  const [activePanel, setActivePanel] = useState<'none' | 'token' | 'imap'>('none');
   const [imapEmail, setImapEmail] = useState(prompt.requestedEmail || '');
   const [imapHost, setImapHost] = useState(prompt.suggestedImapHost || '');
   const [imapPort, setImapPort] = useState<number>(
     prompt.suggestedImapPort || 993
   );
   const [imapPassword, setImapPassword] = useState('');
+
+  // Passwordless read-only token state
+  const [tokenType, setTokenType] = useState<'jmap' | 'microsoft' | 'gmail'>(
+    prompt.providerKind === 'microsoft'
+      ? 'microsoft'
+      : prompt.providerKind === 'gmail'
+      ? 'gmail'
+      : 'jmap'
+  );
+  const [tokenEmail, setTokenEmail] = useState(prompt.requestedEmail || '');
+  const [tokenValue, setTokenValue] = useState('');
+  const [jmapBaseUrl, setJmapBaseUrl] = useState('');
+
+  const archiveInputRef = useRef<HTMLInputElement | null>(null);
   const [signingIn, setSigningIn] = useState(false);
+  const [uploadingArchive, setUploadingArchive] = useState(false);
+  const [connectingToken, setConnectingToken] = useState(false);
+  const [scanningPublic, setScanningPublic] = useState(false);
+  const [localFootprint, setLocalFootprint] =
+    useState<EmailPublicFootprintResult | null>(null);
+
   const [error, setError] = useState<string | null>(null);
+  const [msSetupInfo, setMsSetupInfo] = useState<{
+    message: string;
+    callbackUrl?: string;
+    missingVars?: string[];
+  } | null>(null);
   const [domainAuthHelp, setDomainAuthHelp] = useState<{
     kind: 'unauthorized_domain' | 'oauth_test_user';
     copyValue: string;
@@ -92,7 +136,8 @@ export function GmailConnectCard({ prompt, onConnected }: GmailConnectCardProps)
     }
     setError(null);
     setDomainAuthHelp(null);
-    setUseImapForm(true);
+    setMsSetupInfo(null);
+    setActivePanel('imap');
   };
 
   const handleCopyValue = async (val: string) => {
@@ -108,6 +153,7 @@ export function GmailConnectCard({ prompt, onConnected }: GmailConnectCardProps)
   const handleGoogleSignIn = async () => {
     setError(null);
     setDomainAuthHelp(null);
+    setMsSetupInfo(null);
     setSigningIn(true);
     try {
       const info = await googleSignInForGmail(prompt.requestedEmail);
@@ -129,7 +175,9 @@ export function GmailConnectCard({ prompt, onConnected }: GmailConnectCardProps)
           err.code === 'auth/cancelled-popup-request' ||
           err.code === 'auth/unknown'
         ) {
-          const targetAddr = (prompt.requestedEmail || imapEmail || '').trim().toLowerCase();
+          const targetAddr = (prompt.requestedEmail || imapEmail || '')
+            .trim()
+            .toLowerCase();
           setDomainAuthHelp({
             kind: 'oauth_test_user',
             copyValue: targetAddr || err.firebaseProjectId,
@@ -147,6 +195,203 @@ export function GmailConnectCard({ prompt, onConnected }: GmailConnectCardProps)
       }
     } finally {
       setSigningIn(false);
+    }
+  };
+
+  const handleMicrosoftOAuth = async () => {
+    setError(null);
+    setDomainAuthHelp(null);
+    setMsSetupInfo(null);
+    setSigningIn(true);
+    try {
+      const session = await connectMicrosoftOAuthPopup(prompt.requestedEmail);
+      await onConnected?.(
+        {
+          kind: 'microsoft',
+          email: session.email,
+          imapSession: session,
+        },
+        prompt
+      );
+    } catch (err) {
+      if (err instanceof MicrosoftOAuthConnectError && err.code === 'not_configured') {
+        setMsSetupInfo({
+          message: err.message,
+          callbackUrl: err.callbackUrl,
+          missingVars: err.missingVars,
+        });
+      } else {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Connexion Microsoft OAuth impossible.'
+        );
+      }
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleArchiveSelected = async (file: File | undefined) => {
+    if (!file) return;
+    setError(null);
+    setDomainAuthHelp(null);
+    setMsSetupInfo(null);
+    setUploadingArchive(true);
+    try {
+      const formData = new FormData();
+      formData.append('archive', file);
+      if (prompt.requestedEmail) {
+        formData.append('email', prompt.requestedEmail);
+      }
+      const res = await fetch('/api/email/archive/import', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: formData,
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        session?: ExternalMailSessionInfo;
+        error?: string;
+      };
+      if (!res.ok || !data.session) {
+        throw new Error(
+          data.error || 'Impossible d’analyser cette archive e-mail.'
+        );
+      }
+      setImapSession(data.session);
+      await onConnected?.(
+        {
+          kind: 'archive',
+          email: data.session.email,
+          imapSession: data.session,
+        },
+        { ...prompt, requestedEmail: data.session.email }
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Erreur lors de l’import de l’archive.'
+      );
+    } finally {
+      setUploadingArchive(false);
+      if (archiveInputRef.current) {
+        archiveInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleTokenConnect = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setDomainAuthHelp(null);
+    if (!tokenValue.trim()) {
+      setError('Collez un jeton API lecture seule.');
+      return;
+    }
+    setConnectingToken(true);
+    try {
+      const res = await fetch('/api/email/token/connect', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          tokenType,
+          token: tokenValue.trim(),
+          email: tokenEmail.trim() || prompt.requestedEmail || undefined,
+          jmapBaseUrl:
+            tokenType === 'jmap' ? jmapBaseUrl.trim() || undefined : undefined,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        tokenType?: 'jmap' | 'microsoft' | 'gmail';
+        session?: ExternalMailSessionInfo;
+        gmailEmail?: string;
+        gmailAccessToken?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || 'Jeton API lecture seule refusé.');
+      }
+
+      if (
+        data.tokenType === 'gmail' &&
+        data.gmailAccessToken &&
+        data.gmailEmail
+      ) {
+        setGmailSession(data.gmailAccessToken, data.gmailEmail);
+        setTokenValue('');
+        await onConnected?.(
+          {
+            kind: 'gmail',
+            email: data.gmailEmail,
+            displayName: null,
+            photoUrl: null,
+            accessToken: data.gmailAccessToken,
+          },
+          prompt
+        );
+        return;
+      }
+
+      if (!data.session) {
+        throw new Error('Réponse de session API incomplète.');
+      }
+      setImapSession(data.session);
+      setTokenValue('');
+      await onConnected?.(
+        {
+          kind: data.tokenType === 'microsoft' ? 'microsoft' : 'jmap',
+          email: data.session.email,
+          imapSession: data.session,
+        },
+        prompt
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Impossible de valider ce jeton lecture seule.'
+      );
+    } finally {
+      setConnectingToken(false);
+    }
+  };
+
+  const handleScanPublicFootprint = async () => {
+    const email = (prompt.requestedEmail || imapEmail || tokenEmail || '')
+      .trim()
+      .toLowerCase();
+    if (!email || !email.includes('@')) {
+      setError('Adresse e-mail requise pour vérifier l’empreinte publique.');
+      return;
+    }
+    setError(null);
+    setScanningPublic(true);
+    try {
+      const res = await fetch('/api/email/public-footprint', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ email }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        result?: EmailPublicFootprintResult;
+        error?: string;
+      };
+      if (!res.ok || !data.result) {
+        throw new Error(
+          data.error || 'Impossible de vérifier l’empreinte publique.'
+        );
+      }
+      setLocalFootprint(data.result);
+      onPublicFootprint?.(data.result);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Erreur lors de la vérification publique OSINT.'
+      );
+    } finally {
+      setScanningPublic(false);
     }
   };
 
@@ -206,7 +451,9 @@ export function GmailConnectCard({ prompt, onConnected }: GmailConnectCardProps)
   };
 
   const canShowGoogleButton =
-    prompt.supportsGoogleOAuth !== false && prompt.providerKind !== 'imap';
+    prompt.supportsGoogleOAuth !== false && prompt.providerKind === 'gmail';
+  const canShowMicrosoftButton =
+    prompt.supportsMicrosoftOAuth === true || prompt.providerKind === 'microsoft';
 
   return (
     <div className="mt-4 p-4 sm:p-5 rounded-2xl bg-[#FAF9F6] dark:bg-[#192025] border border-[#E2E0D8] dark:border-[#2A343B] space-y-3.5">
@@ -220,9 +467,7 @@ export function GmailConnectCard({ prompt, onConnected }: GmailConnectCardProps)
               ? 'Autre compte e-mail requis'
               : prompt.reason === 'token_expired'
               ? 'Reconnecter la messagerie (lecture seule)'
-              : isImapDefault
-              ? 'Connexion messagerie externe (lecture seule)'
-              : 'Autorisation e-mail requise'}
+              : 'Options d’analyse sans mot de passe & lecture seule'}
           </h4>
           <p className="mt-1 text-xs sm:text-[13px] text-[#52525B] dark:text-[#A1A8B0] leading-relaxed">
             {prompt.message}
@@ -258,34 +503,215 @@ export function GmailConnectCard({ prompt, onConnected }: GmailConnectCardProps)
         </div>
       </div>
 
-      {!useImapForm && canShowGoogleButton ? (
-        <div className="space-y-2.5 pt-1">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* Passwordless Methods Section */}
+      <div className="space-y-2.5 pt-1">
+        <div className="text-[11px] font-semibold uppercase tracking-wide text-[#0F766E] dark:text-[#2DD4BF]">
+          Méthodes sans mot de passe (lecture seule)
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {canShowGoogleButton && (
             <GoogleSignInButton
               loading={signingIn}
               label={
                 prompt.requestedEmail
-                  ? `Connecter ${prompt.requestedEmail}`
+                  ? `Google OAuth · ${prompt.requestedEmail}`
                   : 'Se connecter avec Google'
               }
               onClick={() => void handleGoogleSignIn()}
             />
-            <span className="text-[11px] text-[#71717A] dark:text-[#9CA3AF]">
-              Accès lecture seule uniquement · Aucun envoi ni modification
-            </span>
-          </div>
-          {prompt.supportsImap !== false && (
+          )}
+
+          {canShowMicrosoftButton && (
             <button
               type="button"
-              onClick={openImapFallbackForm}
-              className="text-[11px] font-medium text-[#0F766E] dark:text-[#2DD4BF] hover:underline cursor-pointer"
+              disabled={signingIn}
+              onClick={() => void handleMicrosoftOAuth()}
+              className="inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
             >
-              Ou connecter cette adresse via IMAP (mot de passe d’application)
+              {signingIn ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Mail className="w-3.5 h-3.5" />
+              )}
+              <span>
+                Outlook / 365 (OAuth sans mot de passe)
+              </span>
+            </button>
+          )}
+
+          {/* Archive import (.mbox / .eml / .zip) — universal passwordless */}
+          <input
+            ref={archiveInputRef}
+            type="file"
+            accept=".mbox,.eml,.zip"
+            className="hidden"
+            onChange={(e) => void handleArchiveSelected(e.target.files?.[0])}
+          />
+          <button
+            type="button"
+            disabled={uploadingArchive}
+            onClick={() => archiveInputRef.current?.click()}
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-white dark:bg-[#151B1F] text-[#18181B] dark:text-[#F1F0EA] border border-[#DCDCD5] dark:border-[#2C353C] hover:border-[#0F766E]/60 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            {uploadingArchive ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0F766E]" />
+            ) : (
+              <Upload className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+            )}
+            <span>Importer une archive (.mbox / .eml / .zip)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setActivePanel((p) => (p === 'token' ? 'none' : 'token'))
+            }
+            className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
+              activePanel === 'token'
+                ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                : 'bg-white dark:bg-[#151B1F] text-[#18181B] dark:text-[#F1F0EA] border-[#DCDCD5] dark:border-[#2C353C] hover:border-[#0F766E]/60'
+            }`}
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            <span>Jeton API lecture seule (JMAP / Graph)</span>
+          </button>
+
+          {prompt.requestedEmail && (
+            <button
+              type="button"
+              disabled={scanningPublic}
+              onClick={() => void handleScanPublicFootprint()}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-white dark:bg-[#151B1F] text-[#18181B] dark:text-[#F1F0EA] border border-[#DCDCD5] dark:border-[#2C353C] hover:border-[#0F766E]/60 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {scanningPublic ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0F766E]" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+              )}
+              <span>Empreinte publique sans connexion</span>
             </button>
           )}
         </div>
-      ) : (
-        <form onSubmit={(e) => void handleImapConnect(e)} className="space-y-2.5 pt-1">
+
+        <p className="text-[11px] text-[#71717A] dark:text-[#9CA3AF] leading-relaxed">
+          0 mot de passe requis pour ces options : importez un export Takeout/Thunderbird/Apple Mail/Proton (<code>.mbox</code>, <code>.eml</code>, <code>.zip</code>), connectez un compte OAuth, ou utilisez un jeton API révocable.
+        </p>
+
+        {prompt.supportsImap !== false && (
+          <button
+            type="button"
+            onClick={() =>
+              activePanel === 'imap'
+                ? setActivePanel('none')
+                : openImapFallbackForm()
+            }
+            className="text-[11px] font-medium text-[#52525B] dark:text-[#9CA3AF] hover:text-[#0F766E] dark:hover:text-[#2DD4BF] hover:underline cursor-pointer"
+          >
+            {activePanel === 'imap'
+              ? 'Masquer la connexion IMAP manuelle'
+              : 'Ou utiliser une connexion IMAP (mot de passe d’application)'}
+          </button>
+        )}
+      </div>
+
+      {/* Microsoft OAuth missing server config info */}
+      {msSetupInfo && (
+        <div
+          role="status"
+          className="p-3 rounded-xl bg-[#FFFBEB] dark:bg-[#2B2111] border border-[#FDE68A] dark:border-[#78350F] text-xs text-[#92400E] dark:text-[#FDE68A] space-y-1.5"
+        >
+          <p>{msSetupInfo.message}</p>
+          {msSetupInfo.callbackUrl && (
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <span>URL de redirection à autoriser dans Entra ID :</span>
+              <code className="px-1.5 py-0.5 rounded bg-white/80 dark:bg-black/30 font-mono">
+                {msSetupInfo.callbackUrl}
+              </code>
+            </div>
+          )}
+          <p className="text-[11px] opacity-90">
+            En attendant, vous pouvez importer une archive <code>.mbox/.eml/.zip</code> ci-dessus sans aucun mot de passe.
+          </p>
+        </div>
+      )}
+
+      {/* Read-only API Token Form (JMAP / Graph / Gmail) */}
+      {activePanel === 'token' && (
+        <form
+          onSubmit={(e) => void handleTokenConnect(e)}
+          className="p-3.5 rounded-xl bg-white dark:bg-[#151B1F] border border-[#E2E0D8] dark:border-[#2A343B] space-y-2.5"
+        >
+          <div className="text-xs font-semibold text-[#18181B] dark:text-[#F5F4EF]">
+            Jeton API lecture seule (sans mot de passe principal)
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <select
+              value={tokenType}
+              onChange={(e) =>
+                setTokenType(e.target.value as 'jmap' | 'microsoft' | 'gmail')
+              }
+              aria-label="Type de jeton API"
+              className="w-full px-3 py-2 text-xs bg-[#FAF9F6] dark:bg-[#161B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA]"
+            >
+              <option value="jmap">JMAP (Fastmail, Stalwart...)</option>
+              <option value="microsoft">Microsoft Graph Bearer (Mail.Read)</option>
+              <option value="gmail">Gmail API Bearer (gmail.readonly)</option>
+            </select>
+            <input
+              type="email"
+              value={tokenEmail}
+              onChange={(e) => setTokenEmail(e.target.value)}
+              placeholder={
+                tokenType === 'jmap'
+                  ? 'Adresse e-mail (requise pour JMAP)'
+                  : 'Adresse e-mail (vérifiée automatiquement)'
+              }
+              required={tokenType === 'jmap'}
+              className="w-full px-3 py-2 text-xs bg-[#FAF9F6] dark:bg-[#161B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA]"
+            />
+          </div>
+          {tokenType === 'jmap' && (
+            <input
+              type="url"
+              value={jmapBaseUrl}
+              onChange={(e) => setJmapBaseUrl(e.target.value)}
+              placeholder="URL JMAP optionnelle (auto pour Fastmail, ou ex. https://mail.domaine.fr)"
+              className="w-full px-3 py-2 text-xs font-mono bg-[#FAF9F6] dark:bg-[#161B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA]"
+            />
+          )}
+          <input
+            type="password"
+            required
+            value={tokenValue}
+            onChange={(e) => setTokenValue(e.target.value)}
+            placeholder="Collez votre jeton API lecture seule (révocable à tout moment)"
+            className="w-full px-3 py-2 text-xs font-mono bg-[#FAF9F6] dark:bg-[#161B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA]"
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="submit"
+              disabled={connectingToken}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-60 cursor-pointer"
+            >
+              {connectingToken && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>
+                {connectingToken ? 'Validation...' : 'Valider le jeton lecture seule'}
+              </span>
+            </button>
+            <span className="text-[11px] text-[#71717A] dark:text-[#9CA3AF]">
+              Stocké uniquement en mémoire · Aucun mot de passe
+            </span>
+          </div>
+        </form>
+      )}
+
+      {/* Optional IMAP Form (fallback) */}
+      {activePanel === 'imap' && (
+        <form
+          onSubmit={(e) => void handleImapConnect(e)}
+          className="p-3.5 rounded-xl bg-white dark:bg-[#151B1F] border border-[#E2E0D8] dark:border-[#2A343B] space-y-2.5"
+        >
           {(prompt.appPasswordHint || imapHost.includes('imap.gmail.com')) && (
             <p className="text-[11px] text-[#52525B] dark:text-[#A1A8B0] leading-relaxed">
               {imapHost.includes('imap.gmail.com') ||
@@ -314,7 +740,7 @@ export function GmailConnectCard({ prompt, onConnected }: GmailConnectCardProps)
               value={imapEmail}
               onChange={(e) => setImapEmail(e.target.value)}
               placeholder="Adresse e-mail externe"
-              className="w-full px-3 py-2 text-xs bg-white dark:bg-[#151B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25"
+              className="w-full px-3 py-2 text-xs bg-[#FAF9F6] dark:bg-[#161B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25"
             />
             <input
               type="password"
@@ -323,7 +749,7 @@ export function GmailConnectCard({ prompt, onConnected }: GmailConnectCardProps)
               value={imapPassword}
               onChange={(e) => setImapPassword(e.target.value)}
               placeholder="Mot de passe ou mot de passe d’application"
-              className="w-full px-3 py-2 text-xs bg-white dark:bg-[#151B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25"
+              className="w-full px-3 py-2 text-xs bg-[#FAF9F6] dark:bg-[#161B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25"
             />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -332,13 +758,13 @@ export function GmailConnectCard({ prompt, onConnected }: GmailConnectCardProps)
               value={imapHost}
               onChange={(e) => setImapHost(e.target.value)}
               placeholder="Serveur IMAP (ex. outlook.office365.com)"
-              className="sm:col-span-2 w-full px-3 py-2 text-xs font-mono bg-white dark:bg-[#151B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25"
+              className="sm:col-span-2 w-full px-3 py-2 text-xs font-mono bg-[#FAF9F6] dark:bg-[#161B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25"
             />
             <select
               value={imapPort}
               onChange={(e) => setImapPort(Number(e.target.value))}
               aria-label="Port IMAP sécurisé"
-              className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-[#151B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25"
+              className="w-full px-3 py-2 text-xs font-mono bg-[#FAF9F6] dark:bg-[#161B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25"
             >
               <option value={993}>Port 993 (TLS)</option>
               <option value={143}>Port 143 (STARTTLS)</option>
@@ -358,24 +784,9 @@ export function GmailConnectCard({ prompt, onConnected }: GmailConnectCardProps)
                   : 'Autoriser en lecture seule (IMAP)'}
               </span>
             </button>
-            <div className="flex items-center gap-3">
-              {canShowGoogleButton && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setError(null);
-                    setDomainAuthHelp(null);
-                    setUseImapForm(false);
-                  }}
-                  className="text-[11px] font-medium text-[#0F766E] dark:text-[#2DD4BF] hover:underline cursor-pointer"
-                >
-                  Utiliser Google Sign-In
-                </button>
-              )}
-              <span className="text-[11px] text-[#71717A] dark:text-[#9CA3AF]">
-                Session en mémoire uniquement · Lecture seule
-              </span>
-            </div>
+            <span className="text-[11px] text-[#71717A] dark:text-[#9CA3AF]">
+              Session en mémoire uniquement · Lecture seule
+            </span>
           </div>
         </form>
       )}
@@ -393,18 +804,24 @@ export function GmailConnectCard({ prompt, onConnected }: GmailConnectCardProps)
         >
           <div className="flex items-start gap-2 text-[#991B1B] dark:text-[#FCA5A5]">
             <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
-            <p className="leading-relaxed">
-              {error}
-            </p>
+            <p className="leading-relaxed">{error}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
             <button
               type="button"
-              onClick={openImapFallbackForm}
+              onClick={() => archiveInputRef.current?.click()}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] transition-colors cursor-pointer"
             >
+              <FileArchive className="w-3.5 h-3.5" />
+              <span>Importer Takeout (.mbox/.zip) sans mot de passe</span>
+            </button>
+            <button
+              type="button"
+              onClick={openImapFallbackForm}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-white dark:bg-[#151B1F] text-[#18181B] dark:text-[#F1F0EA] border border-[#E4E3DC] dark:border-[#374151] hover:border-[#0F766E]/50 cursor-pointer"
+            >
               <Mail className="w-3.5 h-3.5" />
-              <span>Connecter via IMAP maintenant</span>
+              <span>Repli IMAP</span>
             </button>
             <button
               type="button"
@@ -432,7 +849,69 @@ export function GmailConnectCard({ prompt, onConnected }: GmailConnectCardProps)
           </div>
         </div>
       )}
+
+      {!onPublicFootprint && localFootprint && (
+        <EmailPublicFootprintCard data={localFootprint} />
+      )}
     </div>
+  );
+}
+
+export function EmailPublicFootprintCard({
+  data,
+}: {
+  data: EmailPublicFootprintResult;
+}) {
+  return (
+    <section
+      aria-label="Empreinte publique sans mot de passe"
+      className="mt-4 p-4 sm:p-5 rounded-2xl bg-[#FAF9F6] dark:bg-[#192025] border border-[#E2E0D8] dark:border-[#2A343B] space-y-3"
+    >
+      <div className="flex flex-wrap items-center gap-2 text-xs text-[#0F766E] dark:text-[#2DD4BF] font-medium pb-2.5 border-b border-[#EAE9E2] dark:border-[#262F35]">
+        <Sparkles className="w-3.5 h-3.5 shrink-0" />
+        <span>Empreinte publique OSINT (0 mot de passe, 0 connexion)</span>
+        <span aria-hidden="true">·</span>
+        <span className="font-mono">{data.email}</span>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        {data.signals.map((sig, idx) => (
+          <div
+            key={`${sig.source}-${idx}`}
+            className="p-3 rounded-xl bg-white dark:bg-[#151B1F] border border-[#E6E5DF] dark:border-[#252D33] space-y-1 min-w-0"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-[#0F766E] dark:text-[#2DD4BF] truncate">
+                {sig.source}
+              </span>
+              {sig.url && (
+                <a
+                  href={sig.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[11px] text-[#0F766E] dark:text-[#2DD4BF] hover:underline inline-flex items-center gap-1 shrink-0"
+                >
+                  <span>Ouvrir</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+            </div>
+            <div className="text-xs font-medium text-[#18181B] dark:text-[#F5F4EF] break-words">
+              {sig.label}
+            </div>
+            {sig.details && (
+              <div className="text-[11px] text-[#71717A] dark:text-[#9CA3AF] break-words">
+                {sig.details}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      <p className="text-[11px] text-[#71717A] dark:text-[#9CA3AF] leading-relaxed">
+        Ces résultats proviennent uniquement de registres et profils publics ouverts. Pour l’inventaire complet des plateformes privées et des messages sans saisir de mot de passe, utilisez Google/Microsoft OAuth, un jeton API ou l’import d’archive (.mbox / .eml / .zip).
+      </p>
+    </section>
   );
 }
 

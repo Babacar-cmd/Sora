@@ -49,6 +49,7 @@ import {
 import { CodeStudioPanel } from './components/CodeStudioPanel';
 import {
   type EmailConnectSuccessInfo,
+  EmailPublicFootprintCard,
   GmailConnectCard,
   GmailInboxCard,
   GmailPlatformsCard,
@@ -86,6 +87,7 @@ import {
   type ChatMessage,
   type CodeProject,
   type CommunicationMode,
+  type EmailPublicFootprintResult,
   type GmailAuthPrompt,
   type GmailInboxInventoryResult,
   type GmailPlatformInventoryResult,
@@ -306,6 +308,8 @@ export default function App() {
     null
   );
   const pendingLiveGmailAuthPromptRef = useRef<GmailAuthPrompt | null>(null);
+  const pendingLiveEmailPublicFootprintRef =
+    useRef<EmailPublicFootprintResult | null>(null);
   const [togglingChatLinkId, setTogglingChatLinkId] = useState<string | null>(null);
   const [loadingMoreInboxMsgId, setLoadingMoreInboxMsgId] = useState<
     string | null
@@ -566,6 +570,9 @@ export default function App() {
           const pendingGmailAuthPrompt =
             pendingLiveGmailAuthPromptRef.current ?? undefined;
           pendingLiveGmailAuthPromptRef.current = null;
+          const pendingEmailPublicFootprint =
+            pendingLiveEmailPublicFootprintRef.current ?? undefined;
+          pendingLiveEmailPublicFootprintRef.current = null;
           return [
             ...prev,
             {
@@ -586,6 +593,7 @@ export default function App() {
               gmailPlatforms: pendingGmailPlatforms,
               gmailInbox: pendingGmailInbox,
               gmailAuthPrompt: pendingGmailAuthPrompt,
+              emailPublicFootprint: pendingEmailPublicFootprint,
             },
           ];
         });
@@ -945,6 +953,22 @@ export default function App() {
     pendingLiveGmailAuthPromptRef.current = prompt;
   }, []);
 
+  const handleLiveEmailPublicFootprint = useCallback(
+    (result: EmailPublicFootprintResult) => {
+      const currentId = liveSoraMsgIdRef.current;
+      if (currentId) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === currentId ? { ...m, emailPublicFootprint: result } : m
+          )
+        );
+        return;
+      }
+      pendingLiveEmailPublicFootprintRef.current = result;
+    },
+    []
+  );
+
   const recentHistory = useMemo(
     () =>
       messages
@@ -977,6 +1001,7 @@ export default function App() {
     onGmailPlatforms: handleLiveGmailPlatforms,
     onGmailInbox: handleLiveGmailInbox,
     onGmailAuthNeeded: handleLiveGmailAuthNeeded,
+    onEmailPublicFootprint: handleLiveEmailPublicFootprint,
   });
 
   const syncedLiveContextKeyRef = useRef<string | null>(null);
@@ -1290,6 +1315,10 @@ export default function App() {
       suggestedImapHost?: string;
       suggestedImapPort?: number;
       supportsGoogleOAuth?: boolean;
+      supportsMicrosoftOAuth?: boolean;
+      microsoftOAuthConfigured?: boolean;
+      supportsArchiveImport?: boolean;
+      supportsJmapToken?: boolean;
       supportsImap?: boolean;
       appPasswordHint?: string;
     };
@@ -1320,6 +1349,17 @@ export default function App() {
                       data.suggestedImapPort ?? prompt.suggestedImapPort,
                     supportsGoogleOAuth:
                       data.supportsGoogleOAuth ?? prompt.supportsGoogleOAuth,
+                    supportsMicrosoftOAuth:
+                      data.supportsMicrosoftOAuth ??
+                      prompt.supportsMicrosoftOAuth,
+                    microsoftOAuthConfigured:
+                      data.microsoftOAuthConfigured ??
+                      prompt.microsoftOAuthConfigured,
+                    supportsArchiveImport:
+                      data.supportsArchiveImport ??
+                      prompt.supportsArchiveImport,
+                    supportsJmapToken:
+                      data.supportsJmapToken ?? prompt.supportsJmapToken,
                     supportsImap: data.supportsImap ?? prompt.supportsImap,
                     appPasswordHint:
                       data.appPasswordHint ?? prompt.appPasswordHint,
@@ -1388,6 +1428,10 @@ export default function App() {
         suggestedImapHost?: string;
         suggestedImapPort?: number;
         supportsGoogleOAuth?: boolean;
+        supportsMicrosoftOAuth?: boolean;
+        microsoftOAuthConfigured?: boolean;
+        supportsArchiveImport?: boolean;
+        supportsJmapToken?: boolean;
         supportsImap?: boolean;
         appPasswordHint?: string;
       };
@@ -1413,6 +1457,10 @@ export default function App() {
                       suggestedImapHost: data.suggestedImapHost,
                       suggestedImapPort: data.suggestedImapPort,
                       supportsGoogleOAuth: data.supportsGoogleOAuth,
+                      supportsMicrosoftOAuth: data.supportsMicrosoftOAuth,
+                      microsoftOAuthConfigured: data.microsoftOAuthConfigured,
+                      supportsArchiveImport: data.supportsArchiveImport,
+                      supportsJmapToken: data.supportsJmapToken,
                       supportsImap: data.supportsImap,
                       appPasswordHint: data.appPasswordHint,
                     },
@@ -1516,6 +1564,7 @@ export default function App() {
     let turnGmailPlatforms: GmailPlatformInventoryResult | undefined;
     let turnGmailInbox: GmailInboxInventoryResult | undefined;
     let turnGmailAuthPrompt: GmailAuthPrompt | undefined;
+    let turnEmailPublicFootprint: EmailPublicFootprintResult | undefined;
 
     try {
       const response = await fetch('/api/chat', {
@@ -1577,7 +1626,8 @@ export default function App() {
             screens?: PrototypeScreen[];
             result?:
               | GmailPlatformInventoryResult
-              | GmailInboxInventoryResult;
+              | GmailInboxInventoryResult
+              | EmailPublicFootprintResult;
             prompt?: GmailAuthPrompt;
           };
           try {
@@ -1751,6 +1801,16 @@ export default function App() {
                   : m
               )
             );
+          } else if (evt.type === 'emailPublicFootprint' && evt.result) {
+            turnEmailPublicFootprint =
+              evt.result as EmailPublicFootprintResult;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? { ...m, emailPublicFootprint: turnEmailPublicFootprint }
+                  : m
+              )
+            );
           } else if (evt.type === 'error') {
             throw new Error(evt.message || 'Erreur lors de la génération.');
           }
@@ -1783,6 +1843,7 @@ export default function App() {
                 gmailPlatforms: turnGmailPlatforms,
                 gmailInbox: turnGmailInbox,
                 gmailAuthPrompt: turnGmailAuthPrompt,
+                emailPublicFootprint: turnEmailPublicFootprint,
                 isStreaming: false,
               }
             : m
@@ -1817,6 +1878,7 @@ export default function App() {
     pendingLiveGmailPlatformsRef.current = null;
     pendingLiveGmailInboxRef.current = null;
     pendingLiveGmailAuthPromptRef.current = null;
+    pendingLiveEmailPublicFootprintRef.current = null;
     setMessages([]);
     setPendingAttachments([]);
     setChatError(null);
@@ -2800,10 +2862,19 @@ export default function App() {
                                 </div>
                               )}
 
-                              {/* Gmail Read-Only Connect Prompt, Authenticated Platforms Inventory & On-Demand Inbox Inventory */}
+                              {/* Gmail Read-Only Connect Prompt, Authenticated Platforms Inventory, Public OSINT & On-Demand Inbox Inventory */}
                               {msg.gmailAuthPrompt && (
                                 <GmailConnectCard
                                   prompt={msg.gmailAuthPrompt}
+                                  onPublicFootprint={(fp) =>
+                                    setMessages((prev) =>
+                                      prev.map((m) =>
+                                        m.id === msg.id
+                                          ? { ...m, emailPublicFootprint: fp }
+                                          : m
+                                      )
+                                    )
+                                  }
                                   onConnected={(info, prompt) =>
                                     handleGmailConnectFromPrompt(
                                       msg.id,
@@ -2811,6 +2882,12 @@ export default function App() {
                                       prompt
                                     )
                                   }
+                                />
+                              )}
+
+                              {msg.emailPublicFootprint && (
+                                <EmailPublicFootprintCard
+                                  data={msg.emailPublicFootprint}
                                 />
                               )}
 

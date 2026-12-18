@@ -19,11 +19,15 @@ export class GmailAuthError extends Error {
   readonly reason: 'not_signed_in' | 'token_expired' | 'account_mismatch';
   readonly requestedEmail?: string;
   readonly connectedEmail?: string;
-  readonly providerKind?: 'gmail' | 'imap';
+  readonly providerKind?: 'gmail' | 'imap' | 'microsoft' | 'archive' | 'jmap';
   readonly providerLabel?: string;
   readonly suggestedImapHost?: string;
   readonly suggestedImapPort?: number;
   readonly supportsGoogleOAuth?: boolean;
+  readonly supportsMicrosoftOAuth?: boolean;
+  readonly microsoftOAuthConfigured?: boolean;
+  readonly supportsArchiveImport?: boolean;
+  readonly supportsJmapToken?: boolean;
   readonly supportsImap?: boolean;
   readonly appPasswordHint?: string;
 
@@ -33,11 +37,15 @@ export class GmailAuthError extends Error {
     reason: 'not_signed_in' | 'token_expired' | 'account_mismatch';
     requestedEmail?: string;
     connectedEmail?: string;
-    providerKind?: 'gmail' | 'imap';
+    providerKind?: 'gmail' | 'imap' | 'microsoft' | 'archive' | 'jmap';
     providerLabel?: string;
     suggestedImapHost?: string;
     suggestedImapPort?: number;
     supportsGoogleOAuth?: boolean;
+    supportsMicrosoftOAuth?: boolean;
+    microsoftOAuthConfigured?: boolean;
+    supportsArchiveImport?: boolean;
+    supportsJmapToken?: boolean;
     supportsImap?: boolean;
     appPasswordHint?: string;
   }) {
@@ -52,6 +60,10 @@ export class GmailAuthError extends Error {
     this.suggestedImapHost = options.suggestedImapHost;
     this.suggestedImapPort = options.suggestedImapPort;
     this.supportsGoogleOAuth = options.supportsGoogleOAuth;
+    this.supportsMicrosoftOAuth = options.supportsMicrosoftOAuth;
+    this.microsoftOAuthConfigured = options.microsoftOAuthConfigured;
+    this.supportsArchiveImport = options.supportsArchiveImport;
+    this.supportsJmapToken = options.supportsJmapToken;
     this.supportsImap = options.supportsImap;
     this.appPasswordHint = options.appPasswordHint;
   }

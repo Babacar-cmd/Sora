@@ -287,17 +287,42 @@ export interface GmailPlatformEntry {
   sampleSubject?: string;
 }
 
-export type EmailProviderKind = 'gmail' | 'imap';
+export type EmailProviderKind = 'gmail' | 'imap' | 'microsoft' | 'archive' | 'jmap';
 
 export interface ExternalMailSessionInfo {
   sessionId: string;
   email: string;
   providerLabel: string;
+  authMethod?: 'imap' | 'microsoft_oauth' | 'archive' | 'jmap_token';
   imapHost: string;
   imapPort: number;
   connectedAt: number;
   messagesTotal?: number;
   unreadTotal?: number;
+}
+
+export interface EmailPublicFootprintSignal {
+  source: string;
+  label: string;
+  url?: string;
+  details?: string;
+}
+
+export interface EmailPublicFootprintResult {
+  email: string;
+  domain: string;
+  providerLabel: string;
+  mxHosts: string[];
+  gravatar?: {
+    displayName?: string;
+    profileUrl?: string;
+    accounts: Array<{ shortname: string; url?: string; display?: string }>;
+  };
+  githubAccounts: Array<{ login: string; htmlUrl: string }>;
+  openPgpKeyFound: boolean;
+  openPgpLookupUrl?: string;
+  signals: EmailPublicFootprintSignal[];
+  generatedAt: number;
 }
 
 export interface GmailPlatformInventoryResult {
@@ -353,6 +378,10 @@ export interface GmailAuthPrompt {
   suggestedImapHost?: string;
   suggestedImapPort?: number;
   supportsGoogleOAuth?: boolean;
+  supportsMicrosoftOAuth?: boolean;
+  microsoftOAuthConfigured?: boolean;
+  supportsArchiveImport?: boolean;
+  supportsJmapToken?: boolean;
   supportsImap?: boolean;
   appPasswordHint?: string;
 }
@@ -378,6 +407,7 @@ export interface ChatMessage {
   gmailPlatforms?: GmailPlatformInventoryResult;
   gmailInbox?: GmailInboxInventoryResult;
   gmailAuthPrompt?: GmailAuthPrompt;
+  emailPublicFootprint?: EmailPublicFootprintResult;
   isStreaming?: boolean;
   isTranscript?: boolean;
 }
