@@ -57,7 +57,10 @@ const pendingMsStates = (globalStore.__soraMsPendingStates ??= new Map());
 const msMailSessions = (globalStore.__soraMsMailSessions ??= new Map());
 
 function getAppUrl(): string {
-  const raw = process.env['APP_URL'] || 'http://localhost:3000';
+  const raw =
+    process.env['APP_URL']?.trim() ||
+    process.env['RENDER_EXTERNAL_URL']?.trim() ||
+    'http://localhost:3000';
   return raw.replace(/\/+$/, '');
 }
 

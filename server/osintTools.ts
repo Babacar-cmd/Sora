@@ -7,30 +7,59 @@ const FQDN_REGEX =
 
 const BLOCKED_SUFFIXES = ['.local', '.internal', '.localhost', '.arpa', '.lan', '.home'];
 
+function extractMappedIpv4(ipv6: string): string | null {
+  const zoneIdx = ipv6.indexOf('%');
+  const clean = (zoneIdx >= 0 ? ipv6.slice(0, zoneIdx) : ipv6).toLowerCase();
+  const dottedMatch = clean.match(/^(?:::ffff:|(?:0+:){5}ffff:)(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (dottedMatch && net.isIPv4(dottedMatch[1])) {
+    return dottedMatch[1];
+  }
+  const hexMatch = clean.match(/^(?:::ffff:|(?:0+:){5}ffff:)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (hexMatch) {
+    const hi = parseInt(hexMatch[1], 16);
+    const lo = parseInt(hexMatch[2], 16);
+    return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+  }
+  return null;
+}
+
 function isPrivateOrReservedIp(ip: string): boolean {
   if (net.isIPv4(ip)) {
     const parts = ip.split('.').map(Number);
-    if (parts.length !== 4 || parts.some((p) => Number.isNaN(p))) return true;
-    const [a, b] = parts;
+    if (parts.length !== 4 || parts.some((p) => Number.isNaN(p) || p < 0 || p > 255)) {
+      return true;
+    }
+    const [a, b, c] = parts;
     if (a === 0 || a === 10 || a === 127) return true;
     if (a === 169 && b === 254) return true;
     if (a === 172 && b >= 16 && b <= 31) return true;
     if (a === 192 && b === 168) return true;
     if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+    if (a === 198 && (b === 18 || b === 19)) return true;
     if (a >= 224) return true;
     return false;
   }
   if (net.isIPv6(ip)) {
-    const norm = ip.toLowerCase();
+    const mappedV4 = extractMappedIpv4(ip);
+    if (mappedV4) {
+      return isPrivateOrReservedIp(mappedV4);
+    }
+    const zoneIdx = ip.indexOf('%');
+    const norm = (zoneIdx >= 0 ? ip.slice(0, zoneIdx) : ip).toLowerCase();
     if (
       norm === '::1' ||
       norm === '::' ||
-      norm.startsWith('fe80:') ||
+      /^(?:0+:){7}0*[01]$/.test(norm) ||
+      /^fe[89ab][0-9a-f]:/.test(norm) ||
+      norm.startsWith('fec0:') ||
       norm.startsWith('fc') ||
       norm.startsWith('fd') ||
-      norm.startsWith('::ffff:127.') ||
-      norm.startsWith('::ffff:10.') ||
-      norm.startsWith('::ffff:192.168.')
+      norm.startsWith('ff') ||
+      norm.startsWith('100::') ||
+      norm.startsWith('2001:db8:') ||
+      norm.startsWith('64:ff9b::') ||
+      norm.startsWith('2002:')
     ) {
       return true;
     }

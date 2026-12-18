@@ -384,20 +384,36 @@ async function parsePptxBuffer(buffer: Buffer): Promise<ParsedUploadResult> {
   };
 }
 
+const MAX_SPREADSHEET_BYTES = 4 * 1024 * 1024;
+const UNSAFE_PROP_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function parseSpreadsheetBuffer(
   buffer: Buffer,
   ext: 'xlsx' | 'xls' | 'csv'
 ): ParsedUploadResult {
+  if (buffer.length > MAX_SPREADSHEET_BYTES) {
+    throw new Error('Tableur trop volumineux pour l’analyse directe (max 4 Mo).');
+  }
   const workbook = XLSX.read(buffer, {
     type: 'buffer',
     cellDates: true,
-    dense: false,
+    dense: true,
+    sheetRows: 300,
+    cellFormula: false,
+    cellHTML: false,
+    cellStyles: false,
+    WTF: false,
   });
 
-  const sheetNames = workbook.SheetNames.slice(0, 15);
+  const sheetNames = workbook.SheetNames.filter(
+    (name) => typeof name === 'string' && !UNSAFE_PROP_KEYS.has(name)
+  ).slice(0, 15);
   const sheetBlocks: string[] = [];
 
   for (const sheetName of sheetNames) {
+    if (!Object.prototype.hasOwnProperty.call(workbook.Sheets, sheetName)) {
+      continue;
+    }
     const sheet = workbook.Sheets[sheetName];
     if (!sheet) continue;
     const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, {

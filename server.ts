@@ -25,6 +25,7 @@ import { buildSoraSystemPrompt } from './server/soraPrompt.ts';
 import {
   extractBearerToken,
   getAuthStatus,
+  hasConfiguredPassword,
   requireSoraAuth,
   revokeAuthToken,
   setupInitialPassword,
@@ -3587,7 +3588,8 @@ async function startServer() {
   app.post('/api/auth/setup', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const body = req.body as { password?: unknown; confirmPassword?: unknown };
-    const result = setupInitialPassword(body?.password, body?.confirmPassword);
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const result = setupInitialPassword(body?.password, body?.confirmPassword, clientIp);
     if (!result.ok) {
       res.status(result.status).json({ error: result.error });
       return;
@@ -3802,7 +3804,7 @@ async function startServer() {
 
   app.post('/api/github/logout', requireSoraAuth, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (!isAllowedRequestOrigin(req.headers.origin)) {
+    if (!isAllowedRequestOrigin(req.headers.origin, req)) {
       res.status(403).json({ error: 'Origine non autorisée.' });
       return;
     }
@@ -3822,7 +3824,7 @@ async function startServer() {
 
   app.post('/api/github/deploy', requireSoraAuth, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (!isAllowedRequestOrigin(req.headers.origin)) {
+    if (!isAllowedRequestOrigin(req.headers.origin, req)) {
       res.status(403).json({ error: 'Origine non autorisée.' });
       return;
     }
@@ -4651,7 +4653,7 @@ async function startServer() {
 
   app.post('/api/app-links', requireSoraAuth, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (!isAllowedRequestOrigin(req.headers.origin)) {
+    if (!isAllowedRequestOrigin(req.headers.origin, req)) {
       res.status(403).json({ error: 'Origine non autorisée.' });
       return;
     }
@@ -4684,7 +4686,7 @@ async function startServer() {
 
   app.patch('/api/app-links/:id', requireSoraAuth, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (!isAllowedRequestOrigin(req.headers.origin)) {
+    if (!isAllowedRequestOrigin(req.headers.origin, req)) {
       res.status(403).json({ error: 'Origine non autorisée.' });
       return;
     }
@@ -4749,7 +4751,7 @@ async function startServer() {
 
   app.delete('/api/app-links/:id', requireSoraAuth, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (!isAllowedRequestOrigin(req.headers.origin)) {
+    if (!isAllowedRequestOrigin(req.headers.origin, req)) {
       res.status(403).json({ error: 'Origine non autorisée.' });
       return;
     }
@@ -5855,7 +5857,7 @@ async function startServer() {
 
   app.post('/api/email/microsoft/disconnect', requireSoraAuth, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (!isAllowedRequestOrigin(req.headers.origin)) {
+    if (!isAllowedRequestOrigin(req.headers.origin, req)) {
       res.status(403).json({ error: 'Origine non autorisée.' });
       return;
     }
@@ -5876,7 +5878,7 @@ async function startServer() {
   // 2. Passwordless Local Mailbox Archive Import (.mbox / .eml / .zip)
   app.post('/api/email/archive/import', requireSoraAuth, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (!isAllowedRequestOrigin(req.headers.origin)) {
+    if (!isAllowedRequestOrigin(req.headers.origin, req)) {
       res.status(403).json({ error: 'Origine non autorisée.' });
       return;
     }
@@ -5919,7 +5921,7 @@ async function startServer() {
 
   app.post('/api/email/archive/disconnect', requireSoraAuth, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (!isAllowedRequestOrigin(req.headers.origin)) {
+    if (!isAllowedRequestOrigin(req.headers.origin, req)) {
       res.status(403).json({ error: 'Origine non autorisée.' });
       return;
     }
@@ -5932,7 +5934,7 @@ async function startServer() {
   // 3. Passwordless Read-Only API Token (JMAP / Microsoft Graph / Gmail API)
   app.post('/api/email/token/connect', requireSoraAuth, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (!isAllowedRequestOrigin(req.headers.origin)) {
+    if (!isAllowedRequestOrigin(req.headers.origin, req)) {
       res.status(403).json({ error: 'Origine non autorisée.' });
       return;
     }
@@ -5975,7 +5977,7 @@ async function startServer() {
 
   app.post('/api/email/jmap/disconnect', requireSoraAuth, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (!isAllowedRequestOrigin(req.headers.origin)) {
+    if (!isAllowedRequestOrigin(req.headers.origin, req)) {
       res.status(403).json({ error: 'Origine non autorisée.' });
       return;
     }
@@ -5988,7 +5990,7 @@ async function startServer() {
   // 4. Passwordless Public OSINT Email Footprint (0 password, 0 auth)
   app.post('/api/email/public-footprint', requireSoraAuth, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (!isAllowedRequestOrigin(req.headers.origin)) {
+    if (!isAllowedRequestOrigin(req.headers.origin, req)) {
       res.status(403).json({ error: 'Origine non autorisée.' });
       return;
     }
@@ -6009,7 +6011,7 @@ async function startServer() {
 
   app.post('/api/email/imap/connect', requireSoraAuth, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (!isAllowedRequestOrigin(req.headers.origin)) {
+    if (!isAllowedRequestOrigin(req.headers.origin, req)) {
       res.status(403).json({ error: 'Origine non autorisée.' });
       return;
     }
@@ -6052,7 +6054,7 @@ async function startServer() {
 
   app.post('/api/email/imap/disconnect', requireSoraAuth, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (!isAllowedRequestOrigin(req.headers.origin)) {
+    if (!isAllowedRequestOrigin(req.headers.origin, req)) {
       res.status(403).json({ error: 'Origine non autorisée.' });
       return;
     }
@@ -6069,7 +6071,7 @@ async function startServer() {
     res: express.Response
   ) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (!isAllowedRequestOrigin(req.headers.origin)) {
+    if (!isAllowedRequestOrigin(req.headers.origin, req)) {
       res.status(403).json({ error: 'Origine non autorisée.' });
       return;
     }
@@ -6098,7 +6100,7 @@ async function startServer() {
     res: express.Response
   ) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (!isAllowedRequestOrigin(req.headers.origin)) {
+    if (!isAllowedRequestOrigin(req.headers.origin, req)) {
       res.status(403).json({ error: 'Origine non autorisée.' });
       return;
     }
@@ -6192,22 +6194,23 @@ async function startServer() {
 
   server.on('upgrade', (request, socket, head) => {
     const reqUrl = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
-    if (reqUrl.pathname === '/ws/live') {
-      wss.handleUpgrade(request, socket, head, (ws) => {
-        wss.emit('connection', ws, request);
-      });
+    if (reqUrl.pathname !== '/ws/live') {
+      socket.destroy();
+      return;
     }
+    if (!isAllowedRequestOrigin(request.headers.origin, request)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(request, socket, head, (ws) => {
+      wss.emit('connection', ws, request);
+    });
   });
 
   wss.on('connection', (clientWs: WebSocket, wsReq: http.IncomingMessage) => {
     let wsAuthenticated = false;
-    const rawWsCookies = typeof wsReq?.headers?.cookie === 'string' ? wsReq.headers.cookie : '';
-    const wsGithubSid = rawWsCookies
-      .split(';')
-      .map((part) => part.trim())
-      .find((part) => part.startsWith(`${SESSION_COOKIE_NAME}=`))
-      ?.slice(SESSION_COOKIE_NAME.length + 1);
-    let wsGithubSessionId = wsGithubSid ? decodeURIComponent(wsGithubSid) : undefined;
+    let wsGithubSessionId: string | undefined;
     const getWsGithubSession = () => getGitHubSession(wsGithubSessionId);
     const getWsGithubToken = () => getWsGithubSession()?.accessToken;
     let wsGmailAccessToken: string | undefined;
@@ -6216,12 +6219,7 @@ async function startServer() {
     let wsMicrosoftSessionsMap: Record<string, string> = {};
     let wsArchiveSessionsMap: Record<string, string> = {};
     let wsJmapSessionsMap: Record<string, string> = {};
-    const wsMsSid = rawWsCookies
-      .split(';')
-      .map((part) => part.trim())
-      .find((part) => part.startsWith(`${MS_SESSION_COOKIE_NAME}=`))
-      ?.slice(MS_SESSION_COOKIE_NAME.length + 1);
-    const wsMicrosoftCookieSid = wsMsSid ? decodeURIComponent(wsMsSid) : undefined;
+    let wsMicrosoftCookieSid: string | undefined;
     let liveSession: Awaited<ReturnType<typeof liveAi.live.connect>> | null = null;
     let transportMode: 'idle' | 'live' | 'relay' = 'idle';
     let currentMemoryEnabled = false;
@@ -7600,6 +7598,29 @@ async function startServer() {
       }
     };
 
+    let authHandshakeTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+      if (!wsAuthenticated && !closed) {
+        safeSend({
+          type: 'error',
+          code: 'UNAUTHORIZED',
+          message:
+            'Authentification requise avant d’ouvrir la session vocale.',
+        });
+        try {
+          clientWs.close(4001, 'Authentication timeout');
+        } catch {
+          // ignore
+        }
+      }
+    }, 8000);
+
+    const clearAuthHandshakeTimer = () => {
+      if (authHandshakeTimer) {
+        clearTimeout(authHandshakeTimer);
+        authHandshakeTimer = null;
+      }
+    };
+
     clientWs.on('message', async (rawData) => {
       let parsed: {
         type?: string;
@@ -7628,7 +7649,7 @@ async function startServer() {
       }
 
       if (parsed.type === 'init') {
-        if (!verifyAuthToken(parsed.authToken)) {
+        if (!hasConfiguredPassword() || !verifyAuthToken(parsed.authToken)) {
           safeSend({
             type: 'error',
             code: 'UNAUTHORIZED',
@@ -7643,6 +7664,23 @@ async function startServer() {
           return;
         }
         wsAuthenticated = true;
+        clearAuthHandshakeTimer();
+
+        const rawWsCookies =
+          typeof wsReq?.headers?.cookie === 'string' ? wsReq.headers.cookie : '';
+        const wsGithubSid = rawWsCookies
+          .split(';')
+          .map((part) => part.trim())
+          .find((part) => part.startsWith(`${SESSION_COOKIE_NAME}=`))
+          ?.slice(SESSION_COOKIE_NAME.length + 1);
+        wsGithubSessionId = wsGithubSid ? decodeURIComponent(wsGithubSid) : undefined;
+        const wsMsSid = rawWsCookies
+          .split(';')
+          .map((part) => part.trim())
+          .find((part) => part.startsWith(`${MS_SESSION_COOKIE_NAME}=`))
+          ?.slice(MS_SESSION_COOKIE_NAME.length + 1);
+        wsMicrosoftCookieSid = wsMsSid ? decodeURIComponent(wsMsSid) : undefined;
+
         if (
           typeof parsed.githubSessionId === 'string' &&
           parsed.githubSessionId.trim()
@@ -7723,6 +7761,17 @@ async function startServer() {
       }
 
       if (!wsAuthenticated) {
+        safeSend({
+          type: 'error',
+          code: 'UNAUTHORIZED',
+          message:
+            'Accès verrouillé. Saisissez le mot de passe défini par Babacar.',
+        });
+        try {
+          clientWs.close(4001, 'Unauthorized');
+        } catch {
+          // ignore
+        }
         return;
       }
 
@@ -7854,6 +7903,7 @@ async function startServer() {
 
     clientWs.on('close', () => {
       closed = true;
+      clearAuthHandshakeTimer();
       clearInterval(heartbeatTimer);
       sessionEpoch += 1;
       relayCancelToken += 1;

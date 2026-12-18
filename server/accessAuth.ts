@@ -7,8 +7,11 @@ import type { NextFunction, Request, Response } from 'express';
 const SCRYPT_KEYLEN = 64;
 const SCRYPT_OPTIONS = { N: 16384, r: 8, p: 1 };
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+const MAX_ACTIVE_SESSIONS = 200;
 const MAX_FAILED_ATTEMPTS = 8;
+const MAX_RATE_LIMIT_IPS = 2000;
 const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000; // 5 minutes
+const TOKEN_HEX_RE = /^[a-f0-9]{64}$/i;
 const LOCK_FILENAME = 'sora-access-lock.json';
 
 interface StoredPasswordLock {
@@ -109,6 +112,11 @@ function pruneExpiredSessions(): void {
       activeSessions.delete(token);
     }
   }
+  while (activeSessions.size >= MAX_ACTIVE_SESSIONS) {
+    const oldestToken = activeSessions.keys().next().value;
+    if (!oldestToken) break;
+    activeSessions.delete(oldestToken);
+  }
 }
 
 function createSessionToken(): string {
@@ -123,9 +131,10 @@ function createSessionToken(): string {
 }
 
 export function verifyAuthToken(token: string | null | undefined): boolean {
+  if (!hasConfiguredPassword()) return false;
   if (!token || typeof token !== 'string') return false;
-  const trimmed = token.trim();
-  if (trimmed.length < 32) return false;
+  const trimmed = token.trim().toLowerCase();
+  if (!TOKEN_HEX_RE.test(trimmed)) return false;
   const session = activeSessions.get(trimmed);
   if (!session) return false;
   if (session.expiresAt <= Date.now()) {
@@ -137,14 +146,14 @@ export function verifyAuthToken(token: string | null | undefined): boolean {
 
 export function revokeAuthToken(token: string | null | undefined): void {
   if (!token || typeof token !== 'string') return;
-  activeSessions.delete(token.trim());
+  activeSessions.delete(token.trim().toLowerCase());
 }
 
 export function extractBearerToken(req: Request): string | null {
   const header = req.headers.authorization;
   if (typeof header !== 'string') return null;
   const match = header.match(/^Bearer\s+([a-f0-9]{64})$/i);
-  return match ? match[1] : null;
+  return match ? match[1].toLowerCase() : null;
 }
 
 export function getAuthStatus(req: Request): {
@@ -159,11 +168,23 @@ export function getAuthStatus(req: Request): {
 
 export function setupInitialPassword(
   password: unknown,
-  confirmPassword: unknown
+  confirmPassword: unknown,
+  clientIp = 'unknown'
 ):
   | { ok: true; token: string }
   | { ok: false; status: number; error: string } {
+  const ipKey = clientIp || 'unknown';
+  if (isRateLimited(ipKey)) {
+    return {
+      ok: false,
+      status: 429,
+      error:
+        'Trop de tentatives incorrectes. Patientez quelques minutes avant de réessayer.',
+    };
+  }
+
   if (hasConfiguredPassword()) {
+    recordFailedAttempt(ipKey);
     return {
       ok: false,
       status: 403,
@@ -173,6 +194,7 @@ export function setupInitialPassword(
   }
 
   if (typeof password !== 'string' || typeof confirmPassword !== 'string') {
+    recordFailedAttempt(ipKey);
     return {
       ok: false,
       status: 400,
@@ -181,6 +203,7 @@ export function setupInitialPassword(
   }
 
   if (password.trim().length < 6) {
+    recordFailedAttempt(ipKey);
     return {
       ok: false,
       status: 400,
@@ -189,6 +212,7 @@ export function setupInitialPassword(
   }
 
   if (password.length > 128) {
+    recordFailedAttempt(ipKey);
     return {
       ok: false,
       status: 400,
@@ -197,6 +221,7 @@ export function setupInitialPassword(
   }
 
   if (password !== confirmPassword) {
+    recordFailedAttempt(ipKey);
     return {
       ok: false,
       status: 400,
@@ -243,8 +268,23 @@ export function setupInitialPassword(
     };
   }
 
+  clearFailedAttempts(ipKey);
   const token = createSessionToken();
   return { ok: true, token };
+}
+
+function pruneRateLimits(): void {
+  const now = Date.now();
+  for (const [ip, entry] of failedAttemptsByIp.entries()) {
+    if (now - entry.windowStart > RATE_LIMIT_WINDOW_MS) {
+      failedAttemptsByIp.delete(ip);
+    }
+  }
+  while (failedAttemptsByIp.size >= MAX_RATE_LIMIT_IPS) {
+    const oldestIp = failedAttemptsByIp.keys().next().value;
+    if (!oldestIp) break;
+    failedAttemptsByIp.delete(oldestIp);
+  }
 }
 
 function isRateLimited(ip: string): boolean {
@@ -262,6 +302,7 @@ function recordFailedAttempt(ip: string): void {
   const now = Date.now();
   const entry = failedAttemptsByIp.get(ip);
   if (!entry || now - entry.windowStart > RATE_LIMIT_WINDOW_MS) {
+    pruneRateLimits();
     failedAttemptsByIp.set(ip, { failures: 1, windowStart: now });
   } else {
     entry.failures += 1;

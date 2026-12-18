@@ -195,8 +195,57 @@ export function getExpectedOrigin(): string {
   return new URL(getAppUrl()).origin;
 }
 
-export function isAllowedRequestOrigin(originHeader: string | undefined): boolean {
-  return Boolean(originHeader && originHeader === getExpectedOrigin());
+export function isAllowedRequestOrigin(
+  originHeader: string | undefined,
+  req?: { headers?: Record<string, string | string[] | undefined> }
+): boolean {
+  if (!originHeader || typeof originHeader !== 'string') return false;
+  let parsedOrigin: URL;
+  try {
+    parsedOrigin = new URL(originHeader.trim());
+  } catch {
+    return false;
+  }
+  if (parsedOrigin.protocol !== 'http:' && parsedOrigin.protocol !== 'https:') {
+    return false;
+  }
+  if (parsedOrigin.origin === getExpectedOrigin()) {
+    return true;
+  }
+  if (!req?.headers) {
+    return false;
+  }
+  const rawForwardedHost = req.headers['x-forwarded-host'];
+  const forwardedHost = (
+    Array.isArray(rawForwardedHost) ? rawForwardedHost[0] : rawForwardedHost
+  )
+    ?.split(',')[0]
+    ?.trim()
+    .toLowerCase();
+  const rawHost = req.headers['host'];
+  const hostHeader = (Array.isArray(rawHost) ? rawHost[0] : rawHost)
+    ?.trim()
+    .toLowerCase();
+  const originHost = parsedOrigin.host.toLowerCase();
+
+  const hostMatched =
+    (Boolean(forwardedHost) && originHost === forwardedHost) ||
+    (Boolean(hostHeader) && originHost === hostHeader);
+  if (!hostMatched) {
+    return false;
+  }
+
+  const rawProto = req.headers['x-forwarded-proto'];
+  const forwardedProto = (
+    Array.isArray(rawProto) ? rawProto[0] : rawProto
+  )
+    ?.split(',')[0]
+    ?.trim()
+    .toLowerCase();
+  if (forwardedProto && `${forwardedProto}:` !== parsedOrigin.protocol) {
+    return false;
+  }
+  return true;
 }
 
 export function getRedirectUri(callbackPath = '/auth/callback'): string {
