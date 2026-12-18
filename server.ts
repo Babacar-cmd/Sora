@@ -193,7 +193,7 @@ const __dirname = path.dirname(__filename);
 
 const PORT =
   process.env.NODE_ENV === 'production'
-    ? Number(process.env.PORT) || 3000
+    ? Number(process.env.PORT) || (process.env.RENDER ? 10000 : 3000)
     : 3000;
 
 const ai = new GoogleGenAI({
@@ -7862,9 +7862,17 @@ async function startServer() {
     });
   });
 
+  server.on('error', (err) => {
+    console.error('[Sora] Server error:', err);
+    process.exit(1);
+  });
+
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Sora server listening on http://0.0.0.0:${PORT}`);
   });
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error('[Sora] Fatal startup error:', err);
+  process.exit(1);
+});
