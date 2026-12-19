@@ -113,7 +113,11 @@ import {
   renderConsentLocationPageHtml,
   submitConsentLocation,
 } from './server/phoneLocation.ts';
+import { buildEthicalHackingLesson } from './server/ethicalHacking.ts';
 import type {
+  DeviceFileCategory,
+  DeviceInventoryPrompt,
+  EthicalHackingLesson,
   LinkCloneResult,
   LinkInventoryResult,
   LinkResourceCategory,
@@ -1204,6 +1208,29 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'request_device_inventory',
+    description:
+      'Ouvre directement dans la discussion la carte interactive d’inventaire local de l’appareil (et pré-remplit éventuellement la recherche/catégorie). À utiliser dès que Babacar demande d’inventorier tout le contenu de son appareil ou de récupérer des fichiers/données précises sur son ordinateur ou téléphone.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        purpose: {
+          type: Type.STRING,
+          description: 'Brève description de ce que Babacar souhaite inventorier ou retrouver.',
+        },
+        suggestedQuery: {
+          type: Type.STRING,
+          description: 'Mot-clé de filtre optionnel à pré-remplir (ex. facture, rapport, config).',
+        },
+        suggestedCategory: {
+          type: Type.STRING,
+          description:
+            'Catégorie optionnelle : document, image, media, code, data, archive, other.',
+        },
+      },
+    },
+  },
+  {
     name: 'generate_image_asset',
     description:
       'Génère une image haute qualité téléchargeable (PNG) à partir d’une description donnée par Babacar, enrichie par la direction artistique de designeuse hors pair de Sora, puis la partage avec lien public et bouton de téléchargement.',
@@ -1342,6 +1369,110 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
       },
     },
   },
+  {
+    name: 'create_ethical_hacking_lesson',
+    description:
+      'Génère une leçon interactive structurée de piratage éthique et cybersécurité défensive (concepts clés, comparaison code vulnérable conceptuel vs code sécurisé, atelier de laboratoire légal/isolé, quiz interactif et pistes de progression) affichée directement dans la discussion. Strictement éducatif et défensif (aucun exploit actif, malware ni attaque réelle).',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        title: {
+          type: Type.STRING,
+          description: 'Titre clair de la leçon (ex. Injections SQL : comprendre et corriger avec les requêtes paramétrées).',
+        },
+        track: {
+          type: Type.STRING,
+          description:
+            'Module du parcours : fundamentals | recon_osint | web_owasp | api_auth | network_defense | cloud_devsecops | crypto_privacy | pentest_methodology | incident_response.',
+        },
+        difficulty: {
+          type: Type.STRING,
+          description: 'Niveau : debutant | intermediaire | avance.',
+        },
+        durationMinutes: {
+          type: Type.NUMBER,
+          description: 'Durée estimée de la leçon en minutes (entre 5 et 90).',
+        },
+        summary: {
+          type: Type.STRING,
+          description: 'Résumé clair et motivant de ce que Babacar va apprendre.',
+        },
+        learningObjectives: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: '2 à 5 objectifs pédagogiques concrets.',
+        },
+        keyConcepts: {
+          type: Type.ARRAY,
+          description: '2 à 4 concepts essentiels avec explication pédagogique et conseil défensif.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              explanation: { type: Type.STRING },
+              defenseTip: { type: Type.STRING },
+            },
+            required: ['title', 'explanation', 'defenseTip'],
+          },
+        },
+        vulnerableVsSecure: {
+          type: Type.OBJECT,
+          description:
+            'Comparaison éducative optionnelle entre un motif de code vulnérable minimal (sans payload d’exploitation actif) et son équivalent corrigé pour la production.',
+          properties: {
+            label: { type: Type.STRING },
+            language: { type: Type.STRING },
+            vulnerableCode: { type: Type.STRING },
+            secureCode: { type: Type.STRING },
+            whyItMatters: { type: Type.STRING },
+          },
+          required: ['label', 'language', 'vulnerableCode', 'secureCode', 'whyItMatters'],
+        },
+        safeLabExercise: {
+          type: Type.OBJECT,
+          description: 'Atelier pratique sûr à réaliser en local isolé ou sur une plateforme légale.',
+          properties: {
+            title: { type: Type.STRING },
+            environment: { type: Type.STRING },
+            steps: { type: Type.ARRAY, items: { type: Type.STRING } },
+            expectedOutcome: { type: Type.STRING },
+            recommendedPlatforms: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  name: { type: Type.STRING },
+                  url: { type: Type.STRING },
+                },
+                required: ['name', 'url'],
+              },
+            },
+          },
+          required: ['title', 'environment', 'steps', 'expectedOutcome'],
+        },
+        quiz: {
+          type: Type.ARRAY,
+          description: '2 à 4 questions à choix multiples pour vérifier la compréhension.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              question: { type: Type.STRING },
+              options: { type: Type.ARRAY, items: { type: Type.STRING } },
+              correctIndex: { type: Type.NUMBER },
+              explanation: { type: Type.STRING },
+            },
+            required: ['question', 'options', 'correctIndex', 'explanation'],
+          },
+        },
+        nextTopicSuggestions: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: '2 à 4 thèmes logiques pour poursuivre l’apprentissage.',
+        },
+      },
+      required: ['title', 'track', 'difficulty', 'summary', 'keyConcepts', 'quiz'],
+    },
+  },
 ];
 
 const searchWebTool: FunctionDeclaration = {
@@ -1471,8 +1602,10 @@ async function executeSoraTool(
     onPhoneActivity?: (result: PhoneActivityReport) => void;
     onPhoneAuthNeeded?: (prompt: PhoneInspectionPrompt) => void;
     onPhoneLocationShare?: (share: PhoneLocationShare) => void;
+    onDeviceInventoryPrompt?: (prompt: DeviceInventoryPrompt) => void;
     onLinkInventory?: (result: LinkInventoryResult) => void;
     onLinkClone?: (result: LinkCloneResult) => void;
+    onEthicalHackingLesson?: (lesson: EthicalHackingLesson) => void;
   }
 ): Promise<Record<string, unknown>> {
   if (name === 'save_memory') {
@@ -1954,6 +2087,83 @@ async function executeSoraTool(
       shareUrl: share.shareUrl,
       coordinates: share.coordinates,
       sharedAt: share.sharedAt,
+    };
+  }
+
+  if (name === 'request_device_inventory') {
+    if (context.isThirdPartySession) {
+      return {
+        opened: false,
+        error: 'Action réservée au propriétaire de cet espace Sora.',
+      };
+    }
+    const allowedCats = new Set<DeviceFileCategory>([
+      'document',
+      'image',
+      'media',
+      'code',
+      'data',
+      'archive',
+      'other',
+    ]);
+    const rawCat =
+      typeof args.suggestedCategory === 'string'
+        ? args.suggestedCategory.trim().toLowerCase()
+        : '';
+    const suggestedCategory = allowedCats.has(rawCat as DeviceFileCategory)
+      ? (rawCat as DeviceFileCategory)
+      : undefined;
+    const suggestedQuery =
+      typeof args.suggestedQuery === 'string' && args.suggestedQuery.trim()
+        ? args.suggestedQuery.trim().slice(0, 80)
+        : undefined;
+    const purpose =
+      typeof args.purpose === 'string' && args.purpose.trim()
+        ? args.purpose.trim().slice(0, 180)
+        : undefined;
+    const prompt: DeviceInventoryPrompt = {
+      purpose,
+      suggestedQuery,
+      suggestedCategory,
+      message:
+        'Sélectionnez un dossier ou des fichiers sur votre appareil pour lancer un inventaire 100 % local, puis choisissez uniquement les données à exporter ou envoyer à Sora.',
+    };
+    context.onDeviceInventoryPrompt?.(prompt);
+    return {
+      opened: true,
+      suggestedQuery,
+      suggestedCategory,
+      instruction:
+        'Explique honnêtement à Babacar qu’une application web ne peut pas scanner tout l’appareil sans autorisation explicite. Indique-lui que la carte interactive « Inventaire local de l’appareil » est affichée dans la discussion : il peut y choisir un dossier ou des fichiers, filtrer précisément ce qu’il cherche, exporter un ZIP local ou cliquer sur « Envoyer à Sora » pour analyser uniquement les fichiers qu’il souhaite partager.',
+    };
+  }
+
+  if (name === 'create_ethical_hacking_lesson') {
+    const lesson = buildEthicalHackingLesson({
+      title: args.title,
+      track: args.track,
+      difficulty: args.difficulty,
+      durationMinutes: args.durationMinutes,
+      summary: args.summary,
+      learningObjectives: args.learningObjectives,
+      legalFramework: args.legalFramework,
+      keyConcepts: args.keyConcepts,
+      vulnerableVsSecure: args.vulnerableVsSecure,
+      safeLabExercise: args.safeLabExercise,
+      quiz: args.quiz,
+      nextTopicSuggestions: args.nextTopicSuggestions,
+    });
+    context.onEthicalHackingLesson?.(lesson);
+    return {
+      created: true,
+      lessonId: lesson.id,
+      title: lesson.title,
+      track: lesson.track,
+      difficulty: lesson.difficulty,
+      quizCount: lesson.quiz.length,
+      hasCodeComparison: Boolean(lesson.vulnerableVsSecure),
+      instruction:
+        'Accompagne chaleureusement cette fiche de cours interactive qui vient d’apparaître dans la discussion (onglets Cours, Code comparé, Labo sûr, Quiz). Résume les points essentiels avec pédagogie, rappelle brièvement le cadre éthique/autorisé et invite Babacar à faire le quiz ou à passer à l’étape suivante. Ne réécris pas tout le quiz ni le code mot pour mot dans ton texte.',
     };
   }
 
@@ -5851,10 +6061,14 @@ async function startServer() {
               sendEvent({ type: 'phoneAuthPrompt', prompt }),
             onPhoneLocationShare: (share) =>
               sendEvent({ type: 'phoneLocationShare', share }),
+            onDeviceInventoryPrompt: (prompt) =>
+              sendEvent({ type: 'deviceInventoryPrompt', prompt }),
             onLinkInventory: (result) =>
               sendEvent({ type: 'linkInventory', result }),
             onLinkClone: (result) =>
               sendEvent({ type: 'linkClone', result }),
+            onEthicalHackingLesson: (lesson) =>
+              sendEvent({ type: 'ethicalHackingLesson', lesson }),
           });
           functionResponseParts.push({
             functionResponse: {
@@ -7821,10 +8035,14 @@ async function startServer() {
                 safeSend({ type: 'phoneAuthPrompt', prompt }),
               onPhoneLocationShare: (share) =>
                 safeSend({ type: 'phoneLocationShare', share }),
+              onDeviceInventoryPrompt: (prompt) =>
+                safeSend({ type: 'deviceInventoryPrompt', prompt }),
               onLinkInventory: (result) =>
                 safeSend({ type: 'linkInventory', result }),
               onLinkClone: (result) =>
                 safeSend({ type: 'linkClone', result }),
+              onEthicalHackingLesson: (lesson) =>
+                safeSend({ type: 'ethicalHackingLesson', lesson }),
             }
           );
           if (isWebTool) {
@@ -8510,10 +8728,14 @@ async function startServer() {
                         safeSend({ type: 'phoneAuthPrompt', prompt }),
                       onPhoneLocationShare: (share) =>
                         safeSend({ type: 'phoneLocationShare', share }),
+                      onDeviceInventoryPrompt: (prompt) =>
+                        safeSend({ type: 'deviceInventoryPrompt', prompt }),
                       onLinkInventory: (result) =>
                         safeSend({ type: 'linkInventory', result }),
                       onLinkClone: (result) =>
                         safeSend({ type: 'linkClone', result }),
+                      onEthicalHackingLesson: (lesson) =>
+                        safeSend({ type: 'ethicalHackingLesson', lesson }),
                     }
                   );
                   if (isWebTool) {

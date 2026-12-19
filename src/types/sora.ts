@@ -587,6 +587,134 @@ export interface LinkCloneResult {
   completedAt: number;
 }
 
+export type DeviceFileCategory =
+  | 'document'
+  | 'image'
+  | 'media'
+  | 'code'
+  | 'data'
+  | 'archive'
+  | 'other';
+
+export interface DeviceEnvironmentSummary {
+  platformLabel: string;
+  browserLabel: string;
+  language: string;
+  timezone: string;
+  screenResolution: string;
+  devicePixelRatio: number;
+  cpuCores?: number;
+  memoryGb?: number;
+  online: boolean;
+  storageUsageBytes?: number;
+  storageQuotaBytes?: number;
+  batteryLevelPct?: number;
+  batteryCharging?: boolean;
+  supportsDirectoryPicker: boolean;
+  collectedAt: number;
+}
+
+export interface DeviceInventoryEntry {
+  id: string;
+  name: string;
+  relativePath: string;
+  folderPath: string;
+  extension: string;
+  category: DeviceFileCategory;
+  mimeType: string;
+  sizeBytes: number;
+  lastModified: number;
+}
+
+export interface DeviceInventorySnapshot {
+  id: string;
+  rootLabel: string;
+  sourceMethod: 'directory_picker' | 'webkitdirectory' | 'file_picker';
+  totalFiles: number;
+  totalFolders: number;
+  totalBytes: number;
+  truncatedCount: number;
+  categoryCounts: Record<DeviceFileCategory, number>;
+  categoryBytes: Record<DeviceFileCategory, number>;
+  entries: DeviceInventoryEntry[];
+  largestEntries: DeviceInventoryEntry[];
+  recentEntries: DeviceInventoryEntry[];
+  createdAt: number;
+}
+
+export interface DeviceInventoryPrompt {
+  purpose?: string;
+  suggestedQuery?: string;
+  suggestedCategory?: DeviceFileCategory;
+  message: string;
+}
+
+export type EthicalHackingTrack =
+  | 'fundamentals'
+  | 'recon_osint'
+  | 'web_owasp'
+  | 'api_auth'
+  | 'network_defense'
+  | 'cloud_devsecops'
+  | 'crypto_privacy'
+  | 'pentest_methodology'
+  | 'incident_response';
+
+export type EthicalHackingDifficulty =
+  | 'debutant'
+  | 'intermediaire'
+  | 'avance';
+
+export interface EthicalHackingConcept {
+  title: string;
+  explanation: string;
+  defenseTip: string;
+}
+
+export interface EthicalHackingCodeComparison {
+  label: string;
+  language: string;
+  vulnerableCode: string;
+  secureCode: string;
+  whyItMatters: string;
+}
+
+export interface EthicalHackingLabExercise {
+  title: string;
+  environment: string;
+  steps: string[];
+  expectedOutcome: string;
+  recommendedPlatforms: Array<{ name: string; url: string }>;
+}
+
+export interface EthicalHackingQuizQuestion {
+  id: string;
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+}
+
+export interface EthicalHackingLesson {
+  id: string;
+  slug: string;
+  title: string;
+  track: EthicalHackingTrack;
+  trackLabel: string;
+  difficulty: EthicalHackingDifficulty;
+  difficultyLabel: string;
+  durationMinutes: number;
+  summary: string;
+  learningObjectives: string[];
+  legalFramework: string;
+  keyConcepts: EthicalHackingConcept[];
+  vulnerableVsSecure?: EthicalHackingCodeComparison;
+  safeLabExercise: EthicalHackingLabExercise;
+  quiz: EthicalHackingQuizQuestion[];
+  nextTopicSuggestions: string[];
+  createdAt: number;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'sora';
@@ -613,8 +741,10 @@ export interface ChatMessage {
   phoneActivity?: PhoneActivityReport;
   phoneAuthPrompt?: PhoneInspectionPrompt;
   phoneLocationShare?: PhoneLocationShare;
+  deviceInventoryPrompt?: DeviceInventoryPrompt;
   linkInventory?: LinkInventoryResult;
   linkClone?: LinkCloneResult;
+  ethicalHackingLesson?: EthicalHackingLesson;
   isStreaming?: boolean;
   isTranscript?: boolean;
 }

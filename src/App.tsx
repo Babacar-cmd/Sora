@@ -64,6 +64,8 @@ import {
   LinkCloneResultCard,
   LinkInventoryCard,
 } from './components/LinkCloneCards';
+import { DeviceInventoryChatCard } from './components/DeviceInventoryPanel';
+import { EthicalHackingLessonCard } from './components/EthicalHackingCards';
 import { MemoryPanel } from './components/MemoryPanel';
 import { OsintPanel } from './components/OsintPanel';
 import { PanelBriefingCard } from './components/PanelBriefingCard';
@@ -97,7 +99,10 @@ import {
   type ChatMessage,
   type CodeProject,
   type CommunicationMode,
+  type DeviceInventoryPrompt,
+  type DeviceInventorySnapshot,
   type EmailPublicFootprintResult,
+  type EthicalHackingLesson,
   type GmailAuthPrompt,
   type GmailInboxInventoryResult,
   type GmailPlatformInventoryResult,
@@ -267,6 +272,8 @@ export default function App() {
   const [soraVoiceEnabled, setSoraVoiceEnabled] = useState(true);
   const [voices, setVoices] = useState<VoiceOption[]>(CURATED_FEMALE_VOICES);
   const [osintFindings, setOsintFindings] = useState<OsintFinding[]>([]);
+  const [deviceInventory, setDeviceInventory] =
+    useState<DeviceInventorySnapshot | null>(null);
   const [shares, setShares] = useState<SharedResource[]>([]);
   const [codeProjects, setCodeProjects] = useState<CodeProject[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
@@ -338,6 +345,9 @@ export default function App() {
   );
   const pendingLiveLinkInventoryRef = useRef<LinkInventoryResult | null>(null);
   const pendingLiveLinkCloneRef = useRef<LinkCloneResult | null>(null);
+  const pendingLiveDeviceInventoryPromptRef =
+    useRef<DeviceInventoryPrompt | null>(null);
+  const pendingLiveEthicalLessonRef = useRef<EthicalHackingLesson | null>(null);
   const [cloningLinkMsgId, setCloningLinkMsgId] = useState<string | null>(null);
   const [linkCloneErrorByMsgId, setLinkCloneErrorByMsgId] = useState<
     Record<string, string>
@@ -623,6 +633,12 @@ export default function App() {
           const pendingLinkClone =
             pendingLiveLinkCloneRef.current ?? undefined;
           pendingLiveLinkCloneRef.current = null;
+          const pendingDeviceInventoryPrompt =
+            pendingLiveDeviceInventoryPromptRef.current ?? undefined;
+          pendingLiveDeviceInventoryPromptRef.current = null;
+          const pendingEthicalLesson =
+            pendingLiveEthicalLessonRef.current ?? undefined;
+          pendingLiveEthicalLessonRef.current = null;
           return [
             ...prev,
             {
@@ -650,6 +666,8 @@ export default function App() {
               phoneLocationShare: pendingPhoneLocationShare,
               linkInventory: pendingLinkInventory,
               linkClone: pendingLinkClone,
+              deviceInventoryPrompt: pendingDeviceInventoryPrompt,
+              ethicalHackingLesson: pendingEthicalLesson,
             },
           ];
         });
@@ -1118,6 +1136,38 @@ export default function App() {
     pendingLiveLinkCloneRef.current = result;
   }, []);
 
+  const handleLiveDeviceInventoryPrompt = useCallback(
+    (prompt: DeviceInventoryPrompt) => {
+      const currentId = liveSoraMsgIdRef.current;
+      if (currentId) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === currentId ? { ...m, deviceInventoryPrompt: prompt } : m
+          )
+        );
+        return;
+      }
+      pendingLiveDeviceInventoryPromptRef.current = prompt;
+    },
+    []
+  );
+
+  const handleLiveEthicalHackingLesson = useCallback(
+    (lesson: EthicalHackingLesson) => {
+      const currentId = liveSoraMsgIdRef.current;
+      if (currentId) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === currentId ? { ...m, ethicalHackingLesson: lesson } : m
+          )
+        );
+        return;
+      }
+      pendingLiveEthicalLessonRef.current = lesson;
+    },
+    []
+  );
+
   const recentHistory = useMemo(
     () =>
       messages
@@ -1157,6 +1207,8 @@ export default function App() {
     onPhoneLocationShare: handleLivePhoneLocationShare,
     onLinkInventory: handleLiveLinkInventory,
     onLinkClone: handleLiveLinkClone,
+    onDeviceInventoryPrompt: handleLiveDeviceInventoryPrompt,
+    onEthicalHackingLesson: handleLiveEthicalHackingLesson,
   });
 
   const syncedLiveContextKeyRef = useRef<string | null>(null);
@@ -1298,6 +1350,24 @@ export default function App() {
     const uploaded = await uploadFilesToShares(files);
     if (uploaded.length > 0) {
       setPendingAttachments((prev) => [...prev, ...uploaded].slice(0, 4));
+    }
+  };
+
+  const handleSendDeviceFilesToSora = async (
+    files: File[],
+    promptHint?: string
+  ) => {
+    if (files.length === 0) return;
+    const uploaded = await uploadFilesToShares(files.slice(0, 4));
+    if (uploaded.length > 0) {
+      setPendingAttachments((prev) => [...prev, ...uploaded].slice(0, 4));
+      if (promptHint && !inputText.trim()) {
+        setInputText(promptHint);
+      }
+      setActiveView('conversation');
+      if (mode === 'voice') {
+        setMode('mixed');
+      }
     }
   };
 
@@ -1835,6 +1905,8 @@ export default function App() {
     let turnPhoneLocationShare: PhoneLocationShare | undefined;
     let turnLinkInventory: LinkInventoryResult | undefined;
     let turnLinkClone: LinkCloneResult | undefined;
+    let turnDeviceInventoryPrompt: DeviceInventoryPrompt | undefined;
+    let turnEthicalLesson: EthicalHackingLesson | undefined;
 
     try {
       const response = await fetch('/api/chat', {
@@ -1902,8 +1974,12 @@ export default function App() {
               | PhoneActivityReport
               | LinkInventoryResult
               | LinkCloneResult;
-            prompt?: GmailAuthPrompt | PhoneInspectionPrompt;
+            prompt?:
+              | GmailAuthPrompt
+              | PhoneInspectionPrompt
+              | DeviceInventoryPrompt;
             share?: PhoneLocationShare;
+            lesson?: EthicalHackingLesson;
           };
           try {
             evt = JSON.parse(jsonStr);
@@ -2146,6 +2222,24 @@ export default function App() {
                   : m
               )
             );
+          } else if (evt.type === 'deviceInventoryPrompt' && evt.prompt) {
+            turnDeviceInventoryPrompt = evt.prompt as DeviceInventoryPrompt;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? { ...m, deviceInventoryPrompt: turnDeviceInventoryPrompt }
+                  : m
+              )
+            );
+          } else if (evt.type === 'ethicalHackingLesson' && evt.lesson) {
+            turnEthicalLesson = evt.lesson as EthicalHackingLesson;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? { ...m, ethicalHackingLesson: turnEthicalLesson }
+                  : m
+              )
+            );
           } else if (evt.type === 'error') {
             throw new Error(evt.message || 'Erreur lors de la génération.');
           }
@@ -2185,6 +2279,8 @@ export default function App() {
                 phoneLocationShare: turnPhoneLocationShare,
                 linkInventory: turnLinkInventory,
                 linkClone: turnLinkClone,
+                deviceInventoryPrompt: turnDeviceInventoryPrompt,
+                ethicalHackingLesson: turnEthicalLesson,
                 isStreaming: false,
               }
             : m
@@ -2226,6 +2322,8 @@ export default function App() {
     pendingLivePhoneLocationShareRef.current = null;
     pendingLiveLinkInventoryRef.current = null;
     pendingLiveLinkCloneRef.current = null;
+    pendingLiveDeviceInventoryPromptRef.current = null;
+    pendingLiveEthicalLessonRef.current = null;
     setLinkCloneErrorByMsgId({});
     setMessages([]);
     setPendingAttachments([]);
@@ -2513,6 +2611,16 @@ export default function App() {
             onShareCreated={upsertShare}
             onCodeProjectCreated={upsertCodeProject}
             onOpenInStudio={openProjectInStudio}
+            deviceInventory={deviceInventory}
+            onDeviceInventoryChange={setDeviceInventory}
+            onSendDeviceFilesToSora={handleSendDeviceFilesToSora}
+            onStartAcademyLesson={(promptText) => {
+              setActiveView('conversation');
+              if (mode === 'voice') {
+                setMode('mixed');
+              }
+              void handleSendText(promptText);
+            }}
           />
         </main>
       )}
@@ -3329,6 +3437,27 @@ export default function App() {
                                 <LinkCloneResultCard
                                   data={msg.linkClone}
                                   onOpenInStudio={openProjectInStudio}
+                                />
+                              )}
+
+                              {msg.deviceInventoryPrompt && (
+                                <DeviceInventoryChatCard
+                                  prompt={msg.deviceInventoryPrompt}
+                                  snapshot={deviceInventory}
+                                  onSnapshotChange={setDeviceInventory}
+                                  onSendFilesToSora={handleSendDeviceFilesToSora}
+                                />
+                              )}
+
+                              {msg.ethicalHackingLesson && (
+                                <EthicalHackingLessonCard
+                                  lesson={msg.ethicalHackingLesson}
+                                  onAskNextTopic={(topicPrompt) => {
+                                    if (mode === 'voice') {
+                                      setMode('mixed');
+                                    }
+                                    void handleSendText(topicPrompt);
+                                  }}
                                 />
                               )}
 

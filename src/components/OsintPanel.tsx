@@ -4,6 +4,8 @@ import {
   Copy,
   ExternalLink,
   FileArchive,
+  GraduationCap,
+  HardDrive,
   Inbox,
   KeyRound,
   Layers,
@@ -24,6 +26,7 @@ import {
 } from 'lucide-react';
 import type {
   CodeProject,
+  DeviceInventorySnapshot,
   EmailPublicFootprintResult,
   ExternalMailSessionInfo,
   GmailAuthPrompt,
@@ -78,6 +81,8 @@ import {
   LinkCloneResultCard,
   LinkInventoryCard,
 } from './LinkCloneCards';
+import { DeviceInventoryPanel } from './DeviceInventoryPanel';
+import { EthicalHackingAcademyPanel } from './EthicalHackingCards';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface OsintPanelProps {
@@ -87,6 +92,13 @@ interface OsintPanelProps {
   onShareCreated?: (share: SharedResource) => void;
   onCodeProjectCreated?: (project: CodeProject) => void;
   onOpenInStudio?: (project: CodeProject) => void;
+  deviceInventory?: DeviceInventorySnapshot | null;
+  onDeviceInventoryChange?: (next: DeviceInventorySnapshot | null) => void;
+  onSendDeviceFilesToSora?: (
+    files: File[],
+    promptHint?: string
+  ) => Promise<void> | void;
+  onStartAcademyLesson?: (prompt: string) => void;
 }
 
 export function OsintPanel({
@@ -96,9 +108,20 @@ export function OsintPanel({
   onShareCreated,
   onCodeProjectCreated,
   onOpenInStudio,
+  deviceInventory,
+  onDeviceInventoryChange,
+  onSendDeviceFilesToSora,
+  onStartAcademyLesson,
 }: OsintPanelProps) {
   const [mode, setMode] = useState<
-    'domain' | 'audit' | 'email' | 'gmail' | 'phone' | 'link'
+    | 'domain'
+    | 'audit'
+    | 'email'
+    | 'gmail'
+    | 'phone'
+    | 'link'
+    | 'device'
+    | 'academy'
   >('domain');
   const [target, setTarget] = useState('');
   const [authorized, setAuthorized] = useState(false);
@@ -213,6 +236,14 @@ export function OsintPanel({
     useState<LinkInventoryResult | null>(null);
   const [linkCloning, setLinkCloning] = useState(false);
   const [linkCloneError, setLinkCloneError] = useState<string | null>(null);
+  const [localDeviceInventory, setLocalDeviceInventory] =
+    useState<DeviceInventorySnapshot | null>(null);
+  const activeDeviceInventory =
+    onDeviceInventoryChange !== undefined
+      ? (deviceInventory ?? null)
+      : localDeviceInventory;
+  const handleDeviceInventoryChange =
+    onDeviceInventoryChange ?? setLocalDeviceInventory;
   const [linkCloneResult, setLinkCloneResult] =
     useState<LinkCloneResult | null>(null);
   const [showPrivateLinkAuth, setShowPrivateLinkAuth] = useState(false);
@@ -680,7 +711,14 @@ export function OsintPanel({
 
   const handleInspect = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (mode === 'gmail' || mode === 'phone' || mode === 'link') return;
+    if (
+      mode === 'gmail' ||
+      mode === 'phone' ||
+      mode === 'link' ||
+      mode === 'device' ||
+      mode === 'academy'
+    )
+      return;
     setError(null);
     const clean = target.trim();
     if (!clean) return;
@@ -1432,6 +1470,36 @@ export function OsintPanel({
           >
             <Link2 className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
             <span>Inventaire &amp; Clone</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('device');
+              setError(null);
+            }}
+            className={`min-h-[42px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              mode === 'device'
+                ? 'bg-white dark:bg-[#232B31] text-[#18181B] dark:text-white shadow-xs'
+                : 'text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-white'
+            }`}
+          >
+            <HardDrive className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+            <span>Appareil &amp; Fichiers</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('academy');
+              setError(null);
+            }}
+            className={`min-h-[42px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              mode === 'academy'
+                ? 'bg-white dark:bg-[#232B31] text-[#18181B] dark:text-white shadow-xs'
+                : 'text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-white'
+            }`}
+          >
+            <GraduationCap className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+            <span>Académie Éthique</span>
           </button>
         </div>
       </div>
@@ -2834,6 +2902,18 @@ export function OsintPanel({
               Collez un lien public ci-dessus pour obtenir d’abord son inventaire complet, ou demandez directement à Sora dans la discussion.
             </div>
           )}
+        </div>
+      ) : mode === 'device' ? (
+        <div className="mt-6">
+          <DeviceInventoryPanel
+            snapshot={activeDeviceInventory}
+            onSnapshotChange={handleDeviceInventoryChange}
+            onSendFilesToSora={onSendDeviceFilesToSora}
+          />
+        </div>
+      ) : mode === 'academy' ? (
+        <div className="mt-6">
+          <EthicalHackingAcademyPanel onStartLesson={onStartAcademyLesson} />
         </div>
       ) : (
         <>

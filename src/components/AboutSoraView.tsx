@@ -88,12 +88,21 @@ export function AboutSoraView() {
           </p>
         </div>
 
-        <div className="md:col-span-2 xl:col-span-1">
+        <div>
           <h2 className="text-base font-semibold text-[#18181B] dark:text-[#F1F0EA]">
             09. Maîtrise du droit sénégalais &amp; cadre OHADA
           </h2>
           <p className="mt-2 text-sm text-[#52525B] dark:text-[#A1A8B0] leading-relaxed">
             Connaissance structurée des grands codes et textes du Sénégal (Constitution, COCC, Code de la famille, Code du travail, Code pénal, foncier, CGI, marchés publics, protection des données CDP) ainsi que des Actes uniformes OHADA et directives UEMOA/CEDEAO.
+          </p>
+        </div>
+
+        <div className="md:col-span-2 xl:col-span-1">
+          <h2 className="text-base font-semibold text-[#18181B] dark:text-[#F1F0EA]">
+            10. Académie de piratage éthique
+          </h2>
+          <p className="mt-2 text-sm text-[#52525B] dark:text-[#A1A8B0] leading-relaxed">
+            Cours progressifs du niveau débutant à avancé avec comparaisons code vulnérable vs sécurisé, exercices guidés sur laboratoires légaux et quiz interactifs dans le respect de la Loi n° 2008-11.
           </p>
         </div>
       </section>

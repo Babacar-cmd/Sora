@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   CodeProject,
   CommunicationMode,
+  DeviceInventoryPrompt,
   EmailPublicFootprintResult,
+  EthicalHackingLesson,
   GmailAuthPrompt,
   GmailInboxInventoryResult,
   GmailPlatformInventoryResult,
@@ -77,6 +79,8 @@ interface UseSoraLiveAudioOptions {
   onPhoneLocationShare?: (share: PhoneLocationShare) => void;
   onLinkInventory?: (result: LinkInventoryResult) => void;
   onLinkClone?: (result: LinkCloneResult) => void;
+  onDeviceInventoryPrompt?: (prompt: DeviceInventoryPrompt) => void;
+  onEthicalHackingLesson?: (lesson: EthicalHackingLesson) => void;
 }
 
 const HEADSET_LABEL_RE =
@@ -1049,8 +1053,12 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
             | PhoneLocationShare
             | LinkInventoryResult
             | LinkCloneResult;
-          prompt?: GmailAuthPrompt | PhoneInspectionPrompt;
+          prompt?:
+            | GmailAuthPrompt
+            | PhoneInspectionPrompt
+            | DeviceInventoryPrompt;
           share?: PhoneLocationShare;
+          lesson?: EthicalHackingLesson;
           voiceName?: string;
         };
         try {
@@ -1234,6 +1242,14 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           );
         } else if (msg.type === 'linkClone' && msg.result) {
           callbacksRef.current.onLinkClone?.(msg.result as LinkCloneResult);
+        } else if (msg.type === 'deviceInventoryPrompt' && msg.prompt) {
+          callbacksRef.current.onDeviceInventoryPrompt?.(
+            msg.prompt as DeviceInventoryPrompt
+          );
+        } else if (msg.type === 'ethicalHackingLesson' && msg.lesson) {
+          callbacksRef.current.onEthicalHackingLesson?.(
+            msg.lesson as EthicalHackingLesson
+          );
         } else if (msg.type === 'closed') {
           if (hangupPendingRef.current || msg.graceful) {
             hangupPendingRef.current = true;
