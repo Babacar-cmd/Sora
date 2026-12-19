@@ -24,7 +24,7 @@ import {
   ACADEMY_DIFFICULTY_LABELS,
   ETHICAL_HACKING_CURRICULUM,
   LEGAL_TRAINING_PLATFORMS,
-} from '../data/ethicalHackingCurriculum';
+} from '../utils/ethicalHackingCurriculum';
 import {
   loadAcademyProgress,
   markLessonCompleted,
