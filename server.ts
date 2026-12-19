@@ -165,6 +165,15 @@ import {
   inspectEmailPublicFootprint,
 } from './server/passwordlessMailMethods.ts';
 import {
+  PhoneAuthError,
+  connectTwilioVoipSession,
+  deletePhoneSession,
+  importPhoneBackupSession,
+  inspectInternationalPhoneNumber,
+  parsePhoneSessionsHeader,
+  queryPhoneActivitySession,
+} from './server/phoneTools.ts';
+import {
   CURATED_FEMALE_VOICES,
   type ChatAttachment,
   type ChatMessage,
@@ -180,6 +189,9 @@ import {
   type MemoryMutationEvent,
   type OsintFinding,
   type PanelBriefing,
+  type PhoneActivityReport,
+  type PhoneInspectionPrompt,
+  type PhoneNumberAnalysisResult,
   type PresentationFormat,
   type PresentationSlide,
   type PrototypeScreen,
@@ -452,6 +464,53 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
           type: Type.BOOLEAN,
           description:
             'Doit valoir true UNIQUEMENT si Babacar a explicitement demandé de récupérer ou inventorier les messages de la boîte de réception.',
+        },
+      },
+      required: ['explicitUserRequest'],
+    },
+  },
+  {
+    name: 'inspect_phone_number',
+    description:
+      'Analyse n’importe quel numéro de téléphone international quel que soit son indicatif (+221, +33, +1, +44, etc.) : validation ITU/E.164, pays ou zone géographique, type de ligne (mobile, fixe, VoIP, numéro vert), fuseau horaire indicatif et recherche d’éventuelles mentions publiques sur le web.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        phoneNumber: {
+          type: Type.STRING,
+          description:
+            'Numéro de téléphone avec son indicatif international (ex. +221 77 000 00 00, +33 6 00 00 00 00, +1 415 555 0100).',
+        },
+        defaultCountry: {
+          type: Type.STRING,
+          description:
+            'Code pays ISO-2 optionnel si l’indicatif a été omis (ex. SN, FR, US).',
+        },
+      },
+      required: ['phoneNumber'],
+    },
+  },
+  {
+    name: 'inventory_phone_activity',
+    description:
+      'Analyse les SMS, appels manqués et appels récents UNIQUEMENT à partir d’une sauvegarde personnelle importée par Babacar (.xml SMS Backup & Restore, .csv, .json, .txt) ou d’une session Twilio VoIP connectée à sa propre ligne. Si aucune sauvegarde ni session VoIP n’est encore chargée, affiche une carte interactive d’import/connexion dans la discussion tout en fournissant l’analyse publique du numéro.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        phoneNumber: {
+          type: Type.STRING,
+          description:
+            'Numéro de téléphone (tout indicatif) à filtrer ou à analyser publiquement en parallèle (optionnel).',
+        },
+        category: {
+          type: Type.STRING,
+          description:
+            'Filtre optionnel : "all" (défaut), "missed" (appels manqués uniquement), "calls" (tous les appels récents), ou "sms" (SMS uniquement).',
+        },
+        explicitUserRequest: {
+          type: Type.BOOLEAN,
+          description:
+            'Doit valoir true si Babacar a explicitement demandé à consulter des SMS, appels manqués ou appels récents.',
         },
       },
       required: ['explicitUserRequest'],
@@ -1282,6 +1341,7 @@ async function executeSoraTool(
     microsoftCookieSid?: string;
     archiveSessionsMap?: Record<string, string>;
     jmapSessionsMap?: Record<string, string>;
+    phoneSessionIds?: string[];
     onMemoryMutation: (ev: MemoryMutationEvent) => void;
     onOsintFinding: (finding: OsintFinding) => void;
     onSourcesFound?: (sources: GroundingSource[]) => void;
@@ -1296,6 +1356,9 @@ async function executeSoraTool(
     onGmailInboxFound?: (result: GmailInboxInventoryResult) => void;
     onGmailAuthNeeded?: (prompt: GmailAuthPrompt) => void;
     onEmailPublicFootprint?: (result: EmailPublicFootprintResult) => void;
+    onPhoneAnalysis?: (result: PhoneNumberAnalysisResult) => void;
+    onPhoneActivity?: (result: PhoneActivityReport) => void;
+    onPhoneAuthNeeded?: (prompt: PhoneInspectionPrompt) => void;
   }
 ): Promise<Record<string, unknown>> {
   if (name === 'save_memory') {
@@ -1614,6 +1677,118 @@ async function executeSoraTool(
           err instanceof Error
             ? err.message
             : 'Impossible de récupérer l’inventaire de la boîte de réception.',
+      };
+    }
+  }
+
+  if (name === 'inspect_phone_number') {
+    const rawNum =
+      typeof args.phoneNumber === 'string' ? args.phoneNumber.trim() : '';
+    const defaultCountry =
+      typeof args.defaultCountry === 'string'
+        ? args.defaultCountry.trim()
+        : undefined;
+    try {
+      const { analysis, finding } = await inspectInternationalPhoneNumber(
+        rawNum,
+        defaultCountry
+      );
+      context.onOsintFinding(finding);
+      context.onPhoneAnalysis?.(analysis);
+      return {
+        ok: true,
+        ...analysis,
+        instruction:
+          'L’analyse internationale du numéro s’affiche directement dans la discussion (pays, indicatif, format E.164, type de ligne, fuseau horaire, mentions publiques). Rappelle honnêtement que l’accès aux SMS privés, appels manqués ou appels récents n’est possible que sur les propres sauvegardes importées de Babacar ou sa propre ligne VoIP Twilio.',
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible d’analyser ce numéro de téléphone.',
+      };
+    }
+  }
+
+  if (name === 'inventory_phone_activity') {
+    if (context.isThirdPartySession) {
+      return {
+        ok: false,
+        forbidden: true,
+        error:
+          'Accès refusé : seul Babacar est autorisé à consulter ses sauvegardes SMS et journaux d’appels personnels.',
+      };
+    }
+    const rawNum =
+      typeof args.phoneNumber === 'string' && args.phoneNumber.trim()
+        ? args.phoneNumber.trim()
+        : undefined;
+    const categoryRaw =
+      typeof args.category === 'string' ? args.category.trim().toLowerCase() : 'all';
+    const category: 'all' | 'missed' | 'calls' | 'sms' =
+      categoryRaw === 'missed' || categoryRaw === 'calls' || categoryRaw === 'sms'
+        ? categoryRaw
+        : 'all';
+    const explicitArg = args.explicitUserRequest === true;
+
+    let publicAnalysis: PhoneNumberAnalysisResult | undefined;
+    if (rawNum) {
+      try {
+        const res = await inspectInternationalPhoneNumber(rawNum);
+        publicAnalysis = res.analysis;
+        context.onOsintFinding(res.finding);
+      } catch {
+        // ignore if partial filter digits
+      }
+    }
+
+    try {
+      const report = queryPhoneActivitySession(context.phoneSessionIds ?? [], {
+        filterNumber: rawNum,
+        category,
+        explicitConfirmed: explicitArg,
+      });
+      if (publicAnalysis) {
+        context.onPhoneAnalysis?.(publicAnalysis);
+      }
+      context.onPhoneActivity?.(report);
+      return {
+        ok: true,
+        sourceKind: report.sourceKind,
+        sourceLabel: report.sourceLabel,
+        totalSmsCount: report.totalSmsCount,
+        totalCallCount: report.totalCallCount,
+        missedCallsCount: report.missedCallsCount,
+        incomingCallsCount: report.incomingCallsCount,
+        outgoingCallsCount: report.outgoingCallsCount,
+        topContacts: report.topContacts.slice(0, 8),
+        recentSmsPreview: report.recentSms.slice(0, 15),
+        recentCallsPreview: report.recentCalls.slice(0, 15),
+        instruction:
+          'L’inventaire autorisé des SMS, appels manqués et appels récents issu de la sauvegarde personnelle ou ligne Twilio VoIP de Babacar s’affiche directement dans la discussion. Résume fidèlement les éléments constatés sans rien inventer.',
+      };
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Aucune source autorisée (sauvegarde personnelle ou ligne Twilio) n’est chargée.';
+      const prompt: PhoneInspectionPrompt = {
+        reason: 'no_authorized_log_source',
+        phoneNumber: rawNum,
+        message,
+        publicAnalysis,
+      };
+      context.onPhoneAuthNeeded?.(prompt);
+      return {
+        ok: false,
+        needsAuthorizedSource: true,
+        phoneNumber: rawNum,
+        publicAnalysis,
+        message,
+        instruction:
+          'Explique avec clarté et honnêteté à Babacar que Sora ne peut pas accéder aux SMS privés, appels manqués ou appels récents d’un numéro tiers à distance sans accès autorisé. Indique-lui que la fiche publique internationale du numéro et les options d’import de sauvegarde (.xml/.csv/.json) ou de connexion à sa propre ligne VoIP Twilio viennent d’apparaître directement dans la discussion.',
       };
     }
   }
@@ -3229,6 +3404,28 @@ const emailArchiveUploadMiddleware = multer({
       cb(
         new Error(
           'Format d’archive non pris en charge. Utilisez un export .mbox, .eml ou .zip.'
+        )
+      );
+      return;
+    }
+    cb(null, true);
+  },
+});
+
+const phoneBackupUploadMiddleware = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 25 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const lower = (file.originalname || '').toLowerCase();
+    if (
+      !lower.endsWith('.xml') &&
+      !lower.endsWith('.csv') &&
+      !lower.endsWith('.json') &&
+      !lower.endsWith('.txt')
+    ) {
+      cb(
+        new Error(
+          'Format non pris en charge. Importez une sauvegarde .xml (SMS Backup & Restore), .csv, .json ou .txt.'
         )
       );
       return;
@@ -5216,6 +5413,9 @@ async function startServer() {
           const chatJmapSessionsMap = parseSessionHeaderJson(
             req.headers['x-jmap-sessions']
           );
+          const chatPhoneSessionIds = parsePhoneSessionsHeader(
+            req.headers['x-phone-sessions']
+          );
           const allowOwnerTokens = !speakerCheck.isThirdParty;
           const toolResult = await executeSoraTool(call.name, call.args, {
             memoryEnabled,
@@ -5233,6 +5433,7 @@ async function startServer() {
             microsoftCookieSid: allowOwnerTokens ? chatMsCookieSid : undefined,
             archiveSessionsMap: allowOwnerTokens ? chatArchiveSessionsMap : undefined,
             jmapSessionsMap: allowOwnerTokens ? chatJmapSessionsMap : undefined,
+            phoneSessionIds: allowOwnerTokens ? chatPhoneSessionIds : undefined,
             onMemoryMutation: (ev) => sendEvent({ type: 'memory', event: ev }),
             onOsintFinding: (finding) => sendEvent({ type: 'osint', finding }),
             onSourcesFound: (foundSources) => {
@@ -5276,6 +5477,12 @@ async function startServer() {
               sendEvent({ type: 'gmailAuthPrompt', prompt }),
             onEmailPublicFootprint: (result) =>
               sendEvent({ type: 'emailPublicFootprint', result }),
+            onPhoneAnalysis: (result) =>
+              sendEvent({ type: 'phoneAnalysis', result }),
+            onPhoneActivity: (result) =>
+              sendEvent({ type: 'phoneActivity', result }),
+            onPhoneAuthNeeded: (prompt) =>
+              sendEvent({ type: 'phoneAuthPrompt', prompt }),
           });
           functionResponseParts.push({
             functionResponse: {
@@ -6155,6 +6362,185 @@ async function startServer() {
   app.post('/api/gmail/inbox', requireSoraAuth, handleInboxRoute);
   app.post('/api/email/inbox', requireSoraAuth, handleInboxRoute);
 
+  // --- International Phone Analysis & Authorized Own-Line Backup / Twilio VoIP Inspection ---
+  app.post('/api/phone/analyze', requireSoraAuth, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedRequestOrigin(req.headers.origin, req)) {
+      res.status(403).json({ error: 'Origine non autorisée.' });
+      return;
+    }
+    const body = req.body as { phoneNumber?: unknown; defaultCountry?: unknown };
+    const phoneNumber =
+      typeof body?.phoneNumber === 'string' ? body.phoneNumber.trim() : '';
+    const defaultCountry =
+      typeof body?.defaultCountry === 'string'
+        ? body.defaultCountry.trim()
+        : undefined;
+    try {
+      const { analysis, finding } = await inspectInternationalPhoneNumber(
+        phoneNumber,
+        defaultCountry
+      );
+      res.json({ analysis, finding });
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Numéro de téléphone invalide ou non reconnu.',
+      });
+    }
+  });
+
+  app.post(
+    '/api/phone/backup/import',
+    requireSoraAuth,
+    (req, res, next) => {
+      if (!isAllowedRequestOrigin(req.headers.origin, req)) {
+        res.status(403).json({ error: 'Origine non autorisée.' });
+        return;
+      }
+      next();
+    },
+    phoneBackupUploadMiddleware.single('backup'),
+    (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      if (!req.file) {
+        res.status(400).json({
+          error:
+            'Fichier de sauvegarde requis (.xml SMS Backup & Restore, .csv, .json ou .txt).',
+        });
+        return;
+      }
+      const ownerPhone =
+        typeof req.body?.phoneNumber === 'string'
+          ? req.body.phoneNumber.trim()
+          : undefined;
+      try {
+        const session = importPhoneBackupSession({
+          fileBuffer: req.file.buffer,
+          fileName: req.file.originalname || 'sauvegarde',
+          ownerPhoneNumber: ownerPhone,
+        });
+        res.json({ session });
+      } catch (err) {
+        res.status(400).json({
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Impossible d’importer cette sauvegarde.',
+        });
+      }
+    }
+  );
+
+  app.post('/api/phone/twilio/connect', requireSoraAuth, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedRequestOrigin(req.headers.origin, req)) {
+      res.status(403).json({ error: 'Origine non autorisée.' });
+      return;
+    }
+    const body = req.body as {
+      accountSid?: unknown;
+      authToken?: unknown;
+      phoneNumber?: unknown;
+    };
+    const accountSid =
+      typeof body?.accountSid === 'string' ? body.accountSid.trim() : '';
+    const authToken =
+      typeof body?.authToken === 'string' ? body.authToken.trim() : '';
+    const phoneNumber =
+      typeof body?.phoneNumber === 'string' ? body.phoneNumber.trim() : undefined;
+    try {
+      const session = await connectTwilioVoipSession({
+        accountSid,
+        authToken,
+        phoneNumber,
+      });
+      res.json({ session });
+    } catch (err) {
+      if (err instanceof PhoneAuthError) {
+        res.status(err.status).json({ error: err.message, reason: err.reason });
+        return;
+      }
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Connexion au compte VoIP Twilio impossible.',
+      });
+    }
+  });
+
+  app.post('/api/phone/activity', requireSoraAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedRequestOrigin(req.headers.origin, req)) {
+      res.status(403).json({ error: 'Origine non autorisée.' });
+      return;
+    }
+    const body = req.body as {
+      sessionId?: unknown;
+      filterNumber?: unknown;
+      category?: unknown;
+      explicitConfirmed?: unknown;
+    };
+    if (body?.explicitConfirmed !== true) {
+      res.status(400).json({
+        error:
+          'Confirmation explicite requise pour consulter vos journaux SMS et appels.',
+      });
+      return;
+    }
+    const sessionIds = parsePhoneSessionsHeader(req.headers['x-phone-sessions']);
+    const sessionId =
+      typeof body?.sessionId === 'string' && body.sessionId.trim()
+        ? body.sessionId.trim()
+        : undefined;
+    const filterNumber =
+      typeof body?.filterNumber === 'string' && body.filterNumber.trim()
+        ? body.filterNumber.trim()
+        : undefined;
+    const categoryRaw =
+      typeof body?.category === 'string' ? body.category.trim().toLowerCase() : 'all';
+    const category: 'all' | 'missed' | 'calls' | 'sms' =
+      categoryRaw === 'missed' || categoryRaw === 'calls' || categoryRaw === 'sms'
+        ? categoryRaw
+        : 'all';
+
+    try {
+      const report = queryPhoneActivitySession(sessionIds, {
+        sessionId,
+        filterNumber,
+        category,
+        explicitConfirmed: true,
+      });
+      res.json({ report });
+    } catch (err) {
+      if (err instanceof PhoneAuthError) {
+        res.status(err.status).json({ error: err.message, reason: err.reason });
+        return;
+      }
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de lire les journaux téléphoniques.',
+      });
+    }
+  });
+
+  app.post('/api/phone/session/disconnect', requireSoraAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedRequestOrigin(req.headers.origin, req)) {
+      res.status(403).json({ error: 'Origine non autorisée.' });
+      return;
+    }
+    const body = req.body as { sessionId?: unknown };
+    const sid = typeof body?.sessionId === 'string' ? body.sessionId.trim() : '';
+    if (sid) deletePhoneSession(sid);
+    res.json({ ok: true });
+  });
+
   if (process.env.NODE_ENV === 'production') {
     const distPath = path.resolve(__dirname, 'dist');
     const assetsPath = path.join(distPath, 'assets');
@@ -6219,6 +6605,7 @@ async function startServer() {
     let wsMicrosoftSessionsMap: Record<string, string> = {};
     let wsArchiveSessionsMap: Record<string, string> = {};
     let wsJmapSessionsMap: Record<string, string> = {};
+    let wsPhoneSessionIds: string[] = [];
     let wsMicrosoftCookieSid: string | undefined;
     let liveSession: Awaited<ReturnType<typeof liveAi.live.connect>> | null = null;
     let transportMode: 'idle' | 'live' | 'relay' = 'idle';
@@ -6791,6 +7178,9 @@ async function startServer() {
               jmapSessionsMap: !relaySpeaker.isThirdParty
                 ? wsJmapSessionsMap
                 : undefined,
+              phoneSessionIds: !relaySpeaker.isThirdParty
+                ? wsPhoneSessionIds
+                : undefined,
               onMemoryMutation: (ev) =>
                 safeSend({ type: 'memoryAction', event: ev }),
               onOsintFinding: (finding) =>
@@ -6825,6 +7215,12 @@ async function startServer() {
                 safeSend({ type: 'gmailAuthPrompt', prompt }),
               onEmailPublicFootprint: (result) =>
                 safeSend({ type: 'emailPublicFootprint', result }),
+              onPhoneAnalysis: (result) =>
+                safeSend({ type: 'phoneAnalysis', result }),
+              onPhoneActivity: (result) =>
+                safeSend({ type: 'phoneActivity', result }),
+              onPhoneAuthNeeded: (prompt) =>
+                safeSend({ type: 'phoneAuthPrompt', prompt }),
             }
           );
           if (isWebTool) {
@@ -7465,6 +7861,9 @@ async function startServer() {
                       jmapSessionsMap: !liveSpeaker.isThirdParty
                         ? wsJmapSessionsMap
                         : undefined,
+                      phoneSessionIds: !liveSpeaker.isThirdParty
+                        ? wsPhoneSessionIds
+                        : undefined,
                       onMemoryMutation: (ev) =>
                         safeSend({ type: 'memoryAction', event: ev }),
                       onOsintFinding: (finding) =>
@@ -7499,6 +7898,12 @@ async function startServer() {
                         safeSend({ type: 'gmailAuthPrompt', prompt }),
                       onEmailPublicFootprint: (result) =>
                         safeSend({ type: 'emailPublicFootprint', result }),
+                      onPhoneAnalysis: (result) =>
+                        safeSend({ type: 'phoneAnalysis', result }),
+                      onPhoneActivity: (result) =>
+                        safeSend({ type: 'phoneActivity', result }),
+                      onPhoneAuthNeeded: (prompt) =>
+                        safeSend({ type: 'phoneAuthPrompt', prompt }),
                     }
                   );
                   if (isWebTool) {
@@ -7632,6 +8037,7 @@ async function startServer() {
         microsoftSessionsMap?: unknown;
         archiveSessionsMap?: unknown;
         jmapSessionsMap?: unknown;
+        phoneSessionIds?: unknown;
         data?: string;
         text?: string;
         voiceName?: string;
@@ -7718,6 +8124,11 @@ async function startServer() {
         if (parsed.jmapSessionsMap && typeof parsed.jmapSessionsMap === 'object') {
           wsJmapSessionsMap = parseSessionHeaderJson(
             JSON.stringify(parsed.jmapSessionsMap)
+          );
+        }
+        if (Array.isArray(parsed.phoneSessionIds)) {
+          wsPhoneSessionIds = parsePhoneSessionsHeader(
+            JSON.stringify(parsed.phoneSessionIds)
           );
         }
 
@@ -7868,6 +8279,11 @@ async function startServer() {
         if (parsed.jmapSessionsMap && typeof parsed.jmapSessionsMap === 'object') {
           wsJmapSessionsMap = parseSessionHeaderJson(
             JSON.stringify(parsed.jmapSessionsMap)
+          );
+        }
+        if (Array.isArray(parsed.phoneSessionIds)) {
+          wsPhoneSessionIds = parsePhoneSessionsHeader(
+            JSON.stringify(parsed.phoneSessionIds)
           );
         }
       } else if (parsed.type === 'context') {

@@ -11,6 +11,7 @@ import {
   LogOut,
   Mail,
   MessageSquare,
+  Phone,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -25,9 +26,13 @@ import type {
   GmailInboxInventoryResult,
   GmailPlatformInventoryResult,
   OsintFinding,
+  PhoneActivityReport,
+  PhoneBackupSessionInfo,
+  PhoneNumberAnalysisResult,
 } from '../types/sora';
 import {
   getAllImapSessions,
+  getAllPhoneSessions,
   getAuthHeaders,
   getConnectedGmailEmails,
   getGmailAccessToken,
@@ -35,8 +40,10 @@ import {
   notifyAuthUnauthorized,
   onGmailSessionChange,
   removeImapSession,
+  removePhoneSession,
   setGmailSession,
   setImapSession,
+  setPhoneSession,
 } from '../utils/authSession';
 import {
   GmailPopupAuthError,
@@ -53,6 +60,7 @@ import {
   GmailInboxCard,
   GmailPlatformsCard,
 } from './GmailInventoryCards';
+import { PhoneActivityCard, PhoneAnalysisCard } from './PhoneInventoryCards';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface OsintPanelProps {
@@ -66,9 +74,9 @@ export function OsintPanel({
   onAddFindings,
   onAskSoraAboutFinding,
 }: OsintPanelProps) {
-  const [mode, setMode] = useState<'domain' | 'audit' | 'email' | 'gmail'>(
-    'domain'
-  );
+  const [mode, setMode] = useState<
+    'domain' | 'audit' | 'email' | 'gmail' | 'phone'
+  >('domain');
   const [target, setTarget] = useState('');
   const [authorized, setAuthorized] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -144,16 +152,55 @@ export function OsintPanel({
   const [inboxInventory, setInboxInventory] =
     useState<GmailInboxInventoryResult | null>(null);
 
+  // International phone analysis & authorized own-line SMS/calls state
+  const phoneBackupInputRef = useRef<HTMLInputElement | null>(null);
+  const [phoneInput, setPhoneInput] = useState('');
+  const [phoneAnalyzing, setPhoneAnalyzing] = useState(false);
+  const [phoneAnalysis, setPhoneAnalysis] =
+    useState<PhoneNumberAnalysisResult | null>(null);
+  const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [phoneSessions, setPhoneSessions] = useState<PhoneBackupSessionInfo[]>(
+    () => getAllPhoneSessions()
+  );
+  const [selectedPhoneSessionId, setSelectedPhoneSessionId] = useState<string>(
+    () => getAllPhoneSessions()[0]?.sessionId || ''
+  );
+  const [phoneOwnerNumber, setPhoneOwnerNumber] = useState('');
+  const [phoneBackupUploading, setPhoneBackupUploading] = useState(false);
+  const [phoneShowTwilio, setPhoneShowTwilio] = useState(false);
+  const [phoneTwilioSid, setPhoneTwilioSid] = useState('');
+  const [phoneTwilioToken, setPhoneTwilioToken] = useState('');
+  const [phoneTwilioConnecting, setPhoneTwilioConnecting] = useState(false);
+  const [phoneExplicitConfirm, setPhoneExplicitConfirm] = useState(false);
+  const [phoneCategory, setPhoneCategory] = useState<
+    'all' | 'missed' | 'calls' | 'sms'
+  >('all');
+  const [phoneFilterNumber, setPhoneFilterNumber] = useState('');
+  const [phoneLoadingActivity, setPhoneLoadingActivity] = useState(false);
+  const [phoneActivity, setPhoneActivity] =
+    useState<PhoneActivityReport | null>(null);
+
   useEffect(() => {
     return onGmailSessionChange(() => {
       const nextEmail = getGmailUserEmail();
       const nextHasToken = Boolean(getGmailAccessToken());
       const nextGmailList = getConnectedGmailEmails();
       const nextImaps = getAllImapSessions();
+      const nextPhones = getAllPhoneSessions();
       setGmailConnectedEmail(nextEmail);
       setConnectedGmailEmails(nextGmailList);
       setImapSessions(nextImaps);
+      setPhoneSessions(nextPhones);
       setGmailHasToken(nextHasToken);
+      if (nextPhones.length > 0) {
+        setSelectedPhoneSessionId((prev) =>
+          nextPhones.some((s) => s.sessionId === prev)
+            ? prev
+            : nextPhones[0].sessionId
+        );
+      } else {
+        setSelectedPhoneSessionId('');
+      }
       if (nextEmail) {
         setGmailTargetEmail((prev) => prev || nextEmail);
         setMailAuthPrompt(null);
@@ -169,9 +216,227 @@ export function OsintPanel({
 
   const needsAuthConfirmation = mode === 'email' || mode === 'audit';
 
+  const handleAnalyzePhone = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPhoneError(null);
+    const clean = phoneInput.trim();
+    if (!clean) {
+      setPhoneError(
+        'Saisissez un numéro de téléphone avec son indicatif international (ex. +221 77 000 00 00).'
+      );
+      return;
+    }
+    setPhoneAnalyzing(true);
+    try {
+      const res = await fetch('/api/phone/analyze', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ phoneNumber: clean }),
+      });
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        analysis?: PhoneNumberAnalysisResult;
+        finding?: OsintFinding;
+        error?: string;
+      };
+      if (!res.ok || !data.analysis) {
+        setPhoneError(data.error || 'Numéro invalide ou non reconnu.');
+        return;
+      }
+      setPhoneAnalysis(data.analysis);
+      if (data.finding) {
+        onAddFindings([data.finding]);
+      }
+    } catch {
+      setPhoneError('Erreur réseau lors de l’analyse du numéro.');
+    } finally {
+      setPhoneAnalyzing(false);
+    }
+  };
+
+  const handlePhoneBackupSelected = async (file: File | undefined) => {
+    if (!file) return;
+    setPhoneError(null);
+    setPhoneBackupUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append('backup', file);
+      if (phoneOwnerNumber.trim()) {
+        formData.append('phoneNumber', phoneOwnerNumber.trim());
+      }
+      const res = await fetch('/api/phone/backup/import', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: formData,
+      });
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        session?: PhoneBackupSessionInfo;
+        error?: string;
+      };
+      if (!res.ok || !data.session) {
+        throw new Error(
+          data.error || 'Impossible d’importer cette sauvegarde téléphonique.'
+        );
+      }
+      setPhoneSession(data.session);
+      setSelectedPhoneSessionId(data.session.sessionId);
+    } catch (err) {
+      setPhoneError(
+        err instanceof Error
+          ? err.message
+          : 'Erreur lors de l’import du fichier de sauvegarde.'
+      );
+    } finally {
+      setPhoneBackupUploading(false);
+      if (phoneBackupInputRef.current) {
+        phoneBackupInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleConnectTwilio = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPhoneError(null);
+    const sid = phoneTwilioSid.trim();
+    const tok = phoneTwilioToken.trim();
+    if (!/^AC[a-fA-F0-9]{32}$/.test(sid)) {
+      setPhoneError(
+        'Identifiant Twilio invalide (format attendu : AC suivi de 32 caractères hexadécimaux).'
+      );
+      return;
+    }
+    if (!tok) {
+      setPhoneError('Saisissez votre Auth Token Twilio.');
+      return;
+    }
+    setPhoneTwilioConnecting(true);
+    try {
+      const res = await fetch('/api/phone/twilio/connect', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          accountSid: sid,
+          authToken: tok,
+          phoneNumber: phoneOwnerNumber.trim() || undefined,
+        }),
+      });
+      if (res.status === 401) {
+        const errData = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          reason?: string;
+        };
+        if (!errData.reason) {
+          notifyAuthUnauthorized();
+          return;
+        }
+        throw new Error(errData.error || 'Identifiants Twilio refusés.');
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        session?: PhoneBackupSessionInfo;
+        error?: string;
+      };
+      if (!res.ok || !data.session) {
+        throw new Error(
+          data.error || 'Connexion au compte VoIP Twilio impossible.'
+        );
+      }
+      setPhoneSession(data.session);
+      setSelectedPhoneSessionId(data.session.sessionId);
+      setPhoneTwilioSid('');
+      setPhoneTwilioToken('');
+      setPhoneShowTwilio(false);
+    } catch (err) {
+      setPhoneError(
+        err instanceof Error
+          ? err.message
+          : 'Erreur lors de la connexion au compte VoIP Twilio.'
+      );
+    } finally {
+      setPhoneTwilioConnecting(false);
+    }
+  };
+
+  const handleDisconnectPhoneSession = async (sessionId: string) => {
+    removePhoneSession(sessionId);
+    await fetch('/api/phone/session/disconnect', {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ sessionId }),
+    }).catch(() => {});
+    if (phoneActivity?.sessionId === sessionId) {
+      setPhoneActivity(null);
+    }
+  };
+
+  const handleFetchPhoneActivity = async () => {
+    if (!phoneExplicitConfirm) {
+      setPhoneError(
+        'Cochez la confirmation explicite pour consulter vos journaux SMS et appels.'
+      );
+      return;
+    }
+    const activeSid = selectedPhoneSessionId || phoneSessions[0]?.sessionId;
+    if (!activeSid) {
+      setPhoneError(
+        'Importez d’abord une sauvegarde personnelle (.xml, .csv, .json, .txt) ou connectez votre compte VoIP Twilio.'
+      );
+      return;
+    }
+    setPhoneError(null);
+    setPhoneLoadingActivity(true);
+    try {
+      const res = await fetch('/api/phone/activity', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          sessionId: activeSid,
+          filterNumber: phoneFilterNumber.trim() || undefined,
+          category: phoneCategory,
+          explicitConfirmed: true,
+        }),
+      });
+      if (res.status === 401) {
+        const errData = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          reason?: string;
+        };
+        if (!errData.reason) {
+          notifyAuthUnauthorized();
+          return;
+        }
+        throw new Error(errData.error || 'Source autorisée introuvable ou expirée.');
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        report?: PhoneActivityReport;
+        error?: string;
+      };
+      if (!res.ok || !data.report) {
+        throw new Error(
+          data.error || 'Impossible de charger vos journaux téléphoniques.'
+        );
+      }
+      setPhoneActivity(data.report);
+    } catch (err) {
+      setPhoneError(
+        err instanceof Error
+          ? err.message
+          : 'Erreur lors de la lecture des journaux téléphoniques.'
+      );
+    } finally {
+      setPhoneLoadingActivity(false);
+    }
+  };
+
   const handleInspect = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (mode === 'gmail') return;
+    if (mode === 'gmail' || mode === 'phone') return;
     setError(null);
     const clean = target.trim();
     if (!clean) return;
@@ -825,7 +1090,7 @@ export function OsintPanel({
           Audit de sécurité &amp; vérifications responsables
         </h2>
         <p className="mt-1 text-sm text-[#52525B] dark:text-[#A1A8B0] max-w-2xl">
-          Inspectez un domaine (DNS, SPF, DMARC, RDAP), réalisez un audit passif autorisé, vérifiez une adresse e-mail ou inventoriez les plateformes authentifiées et la boîte de réception d’un compte Gmail ou externe autorisé.
+          Inspectez un domaine (DNS, SPF, DMARC, RDAP), réalisez un audit passif autorisé, vérifiez une adresse e-mail, inventoriez une messagerie autorisée ou analysez un numéro international et vos propres journaux SMS/appels.
         </p>
       </div>
 
@@ -890,6 +1155,22 @@ export function OsintPanel({
           >
             <Mail className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
             <span>Messagerie &amp; E-mails</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('phone');
+              setError(null);
+              setPhoneError(null);
+            }}
+            className={`min-h-[42px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              mode === 'phone'
+                ? 'bg-white dark:bg-[#232B31] text-[#18181B] dark:text-white shadow-xs'
+                : 'text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-white'
+            }`}
+          >
+            <Phone className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+            <span>Téléphone &amp; Journaux</span>
           </button>
         </div>
       </div>
@@ -1705,6 +1986,309 @@ export function OsintPanel({
               )}
             </div>
           )}
+        </div>
+      ) : mode === 'phone' ? (
+        <div className="mt-6 space-y-6">
+          <input
+            ref={phoneBackupInputRef}
+            type="file"
+            accept=".xml,.csv,.json,.txt"
+            className="hidden"
+            onChange={(e) => void handlePhoneBackupSelected(e.target.files?.[0])}
+          />
+
+          {/* Section 1: International Number Analyzer (All Calling Codes) */}
+          <div className="p-5 sm:p-6 bg-white dark:bg-[#151A1E] border border-[#E6E5DF] dark:border-[#252D33] rounded-2xl space-y-4">
+            <div className="space-y-1">
+              <h3 className="text-base font-semibold text-[#18181B] dark:text-[#F5F4EF]">
+                Analyse technique &amp; mentions publiques d’un numéro international
+              </h3>
+              <p className="text-sm text-[#52525B] dark:text-[#A1A8B0] max-w-2xl">
+                Fonctionne avec tous les indicatifs internationaux (+221, +33, +1, +44, +212, etc.) : validation ITU/E.164, pays, type de ligne, fuseau horaire indicatif et mentions web indexées.
+              </p>
+            </div>
+
+            <form
+              onSubmit={(e) => void handleAnalyzePhone(e)}
+              className="flex flex-col sm:flex-row gap-2.5"
+            >
+              <input
+                type="tel"
+                value={phoneInput}
+                onChange={(e) => setPhoneInput(e.target.value)}
+                placeholder="Ex. +221 77 000 00 00, +33 6 00 00 00 00, +1 415 555 0100"
+                className="min-h-[44px] sm:min-h-0 flex-1 px-3.5 py-2 text-sm font-mono bg-[#FAF9F6] dark:bg-[#161B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] placeholder:text-[#71717A] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30"
+              />
+              <button
+                type="submit"
+                disabled={phoneAnalyzing}
+                className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-5 py-2 text-sm font-medium rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {phoneAnalyzing ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Search className="w-4 h-4" />
+                )}
+                <span>
+                  {phoneAnalyzing ? 'Analyse...' : 'Analyser le numéro'}
+                </span>
+              </button>
+            </form>
+
+            {phoneAnalyzing && (
+              <div
+                aria-busy="true"
+                className="p-4 rounded-xl bg-[#FAF9F6] dark:bg-[#192025] border border-[#E2E0D8] dark:border-[#2A343B] space-y-2.5 animate-pulse"
+              >
+                <div className="h-4 w-52 rounded bg-[#E7E6DF] dark:bg-[#252E35]" />
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="h-12 rounded-lg bg-[#EFEFE9] dark:bg-[#1D2429]" />
+                  <div className="h-12 rounded-lg bg-[#EFEFE9] dark:bg-[#1D2429]" />
+                  <div className="h-12 rounded-lg bg-[#EFEFE9] dark:bg-[#1D2429]" />
+                </div>
+              </div>
+            )}
+
+            {phoneAnalysis && (
+              <PhoneAnalysisCard
+                data={phoneAnalysis}
+                onFilterLogs={(e164) => setPhoneFilterNumber(e164)}
+              />
+            )}
+          </div>
+
+          {/* Section 2: Authorized Own-Line SMS, Missed Calls & Recent Calls */}
+          <div className="p-5 sm:p-6 bg-white dark:bg-[#151A1E] border border-[#E6E5DF] dark:border-[#252D33] rounded-2xl space-y-5">
+            <div className="space-y-1">
+              <h3 className="text-base font-semibold text-[#18181B] dark:text-[#F5F4EF]">
+                Vos propres SMS, appels manqués &amp; appels récents (source autorisée)
+              </h3>
+              <p className="text-sm text-[#52525B] dark:text-[#A1A8B0] max-w-2xl">
+                Importez votre propre sauvegarde mobile (SMS Backup &amp; Restore <code>.xml</code>, <code>.csv</code>, <code>.json</code>, <code>.txt</code>) ou connectez votre compte VoIP Twilio en lecture seule. Aucun accès aux journaux d’un tiers.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                disabled={phoneBackupUploading}
+                onClick={() => phoneBackupInputRef.current?.click()}
+                className="min-h-[42px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-medium rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {phoneBackupUploading ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Upload className="w-4 h-4" />
+                )}
+                <span>
+                  {phoneBackupUploading
+                    ? 'Import en cours...'
+                    : 'Importer une sauvegarde (.xml / .csv / .json / .txt)'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPhoneShowTwilio((v) => !v);
+                  setPhoneError(null);
+                }}
+                className="min-h-[42px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-medium rounded-lg bg-[#FAF9F6] dark:bg-[#1C2328] text-[#18181B] dark:text-[#F1F0EA] border border-[#DCDCD5] dark:border-[#2C353C] hover:border-[#0F766E]/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <KeyRound className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
+                <span>
+                  {phoneShowTwilio
+                    ? 'Masquer Twilio VoIP'
+                    : 'Connecter mon compte VoIP Twilio'}
+                </span>
+              </button>
+            </div>
+
+            {phoneShowTwilio && (
+              <form
+                onSubmit={(e) => void handleConnectTwilio(e)}
+                className="p-4 rounded-xl bg-[#FAF9F6] dark:bg-[#192025] border border-[#E2E0D8] dark:border-[#2A343B] space-y-3"
+              >
+                <div className="text-xs font-semibold text-[#18181B] dark:text-[#F5F4EF]">
+                  Connexion lecture seule à votre compte VoIP Twilio (mémoire serveur · 2 h max)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    required
+                    value={phoneTwilioSid}
+                    onChange={(e) => setPhoneTwilioSid(e.target.value)}
+                    placeholder="Account SID (ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx)"
+                    className="w-full px-3.5 py-2 text-xs font-mono bg-white dark:bg-[#151B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA]"
+                  />
+                  <input
+                    type="password"
+                    required
+                    value={phoneTwilioToken}
+                    onChange={(e) => setPhoneTwilioToken(e.target.value)}
+                    placeholder="Auth Token Twilio"
+                    className="w-full px-3.5 py-2 text-xs font-mono bg-white dark:bg-[#151B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA]"
+                  />
+                </div>
+                <input
+                  type="tel"
+                  value={phoneOwnerNumber}
+                  onChange={(e) => setPhoneOwnerNumber(e.target.value)}
+                  placeholder="Votre numéro E.164 optionnel (ex. +221 77 000 00 00)"
+                  className="w-full px-3.5 py-2 text-xs font-mono bg-white dark:bg-[#151B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA]"
+                />
+                <button
+                  type="submit"
+                  disabled={phoneTwilioConnecting}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {phoneTwilioConnecting && (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  )}
+                  <span>
+                    {phoneTwilioConnecting
+                      ? 'Connexion...'
+                      : 'Autoriser ce compte Twilio'}
+                  </span>
+                </button>
+              </form>
+            )}
+
+            {/* Active Phone Sources */}
+            {phoneSessions.length > 0 && (
+              <div className="space-y-2.5 pt-2 border-t border-[#EFEFE9] dark:border-[#222A30]">
+                <div className="text-xs font-medium text-[#18181B] dark:text-[#F5F4EF]">
+                  Sources téléphoniques chargées en mémoire
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {phoneSessions.map((sess) => {
+                    const isSelected =
+                      (selectedPhoneSessionId || phoneSessions[0]?.sessionId) ===
+                      sess.sessionId;
+                    return (
+                      <div
+                        key={sess.sessionId}
+                        className={`p-3 rounded-xl border flex items-center justify-between gap-2 transition-colors ${
+                          isSelected
+                            ? 'bg-[#EEF7F6]/60 dark:bg-[#132624]/60 border-[#0F766E]/60 dark:border-[#2DD4BF]/50'
+                            : 'bg-[#FAF9F6] dark:bg-[#192025] border-[#E2E0D8] dark:border-[#2A343B]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPhoneSessionId(sess.sessionId)}
+                          className="min-w-0 flex-1 text-left cursor-pointer"
+                        >
+                          <div className="text-xs font-semibold text-[#18181B] dark:text-[#F5F4EF] truncate">
+                            {sess.label}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-[#52525B] dark:text-[#9CA3AF] tabular-nums">
+                            {sess.smsCount} SMS · {sess.callCount} appels ·{' '}
+                            {sess.missedCallCount} manqués
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleDisconnectPhoneSession(sess.sessionId)
+                          }
+                          title="Supprimer de la mémoire"
+                          aria-label={`Fermer la source ${sess.label}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium rounded-lg bg-white dark:bg-[#151B1F] text-[#52525B] dark:text-[#CBD5E1] border border-[#DCDCD5] dark:border-[#2C353C] hover:text-[#B91C1C] dark:hover:text-[#FCA5A5] shrink-0 cursor-pointer"
+                        >
+                          <LogOut className="w-3 h-3" />
+                          <span>Fermer</span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Query Controls */}
+                <div className="pt-2 space-y-3">
+                  <label className="flex items-start gap-2.5 text-xs sm:text-sm text-[#3F3F46] dark:text-[#CBD5E1] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={phoneExplicitConfirm}
+                      onChange={(e) => setPhoneExplicitConfirm(e.target.checked)}
+                      className="mt-1 rounded border-[#D4D4CE] dark:border-[#3A444C] text-[#0F766E] focus:ring-[#0F766E]"
+                    />
+                    <span>
+                      Je confirme être titulaire de cette sauvegarde ou ligne et j’autorise Sora à en lire les SMS, appels manqués et appels récents en lecture seule.
+                    </span>
+                  </label>
+
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <select
+                      value={phoneCategory}
+                      onChange={(e) =>
+                        setPhoneCategory(
+                          e.target.value as 'all' | 'missed' | 'calls' | 'sms'
+                        )
+                      }
+                      aria-label="Catégorie d’activité téléphonique"
+                      className="px-3.5 py-2 text-xs sm:text-sm bg-[#FAF9F6] dark:bg-[#161B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA]"
+                    >
+                      <option value="all">Tout (SMS + Appels)</option>
+                      <option value="missed">Appels manqués uniquement</option>
+                      <option value="calls">Appels récents</option>
+                      <option value="sms">SMS uniquement</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={phoneFilterNumber}
+                      onChange={(e) => setPhoneFilterNumber(e.target.value)}
+                      placeholder="Filtrer sur un numéro ou indicatif (optionnel, ex. +221...)"
+                      className="flex-1 px-3.5 py-2 text-xs sm:text-sm bg-[#FAF9F6] dark:bg-[#161B1F] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30"
+                    />
+                    <button
+                      type="button"
+                      disabled={phoneLoadingActivity || !phoneExplicitConfirm}
+                      onClick={() => void handleFetchPhoneActivity()}
+                      className="min-h-[42px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-medium rounded-lg bg-[#18181B] dark:bg-[#232B31] text-white hover:bg-[#27272A] dark:hover:bg-[#2D373F] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {phoneLoadingActivity ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Phone className="w-4 h-4" />
+                      )}
+                      <span>
+                        {phoneLoadingActivity
+                          ? 'Chargement...'
+                          : 'Consulter mes journaux'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {phoneError && (
+              <p
+                className="text-xs text-[#B91C1C] dark:text-[#FCA5A5]"
+                role="alert"
+              >
+                {phoneError}
+              </p>
+            )}
+          </div>
+
+          {phoneLoadingActivity && (
+            <div
+              aria-busy="true"
+              className="p-5 rounded-2xl bg-white dark:bg-[#151A1E] border border-[#E6E5DF] dark:border-[#252D33] space-y-3 animate-pulse"
+            >
+              <div className="h-4 w-56 rounded bg-[#E7E6DF] dark:bg-[#252E35]" />
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="h-14 rounded-xl bg-[#F0EFE9] dark:bg-[#1D2429]" />
+                <div className="h-14 rounded-xl bg-[#F0EFE9] dark:bg-[#1D2429]" />
+                <div className="h-14 rounded-xl bg-[#F0EFE9] dark:bg-[#1D2429]" />
+                <div className="h-14 rounded-xl bg-[#F0EFE9] dark:bg-[#1D2429]" />
+              </div>
+            </div>
+          )}
+
+          {phoneActivity && <PhoneActivityCard report={phoneActivity} />}
         </div>
       ) : (
         <>

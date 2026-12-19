@@ -54,6 +54,11 @@ import {
   GmailInboxCard,
   GmailPlatformsCard,
 } from './components/GmailInventoryCards';
+import {
+  PhoneActivityCard,
+  PhoneAnalysisCard,
+  PhoneConnectCard,
+} from './components/PhoneInventoryCards';
 import { MemoryPanel } from './components/MemoryPanel';
 import { OsintPanel } from './components/OsintPanel';
 import { PanelBriefingCard } from './components/PanelBriefingCard';
@@ -95,6 +100,10 @@ import {
   type MemoryMutationEvent,
   type OsintFinding,
   type PanelBriefing,
+  type PhoneActivityReport,
+  type PhoneBackupSessionInfo,
+  type PhoneInspectionPrompt,
+  type PhoneNumberAnalysisResult,
   type PrototypeScreen,
   type SharedResource,
   type SocialMediaResult,
@@ -310,6 +319,12 @@ export default function App() {
   const pendingLiveGmailAuthPromptRef = useRef<GmailAuthPrompt | null>(null);
   const pendingLiveEmailPublicFootprintRef =
     useRef<EmailPublicFootprintResult | null>(null);
+  const pendingLivePhoneAnalysisRef =
+    useRef<PhoneNumberAnalysisResult | null>(null);
+  const pendingLivePhoneActivityRef = useRef<PhoneActivityReport | null>(null);
+  const pendingLivePhoneAuthPromptRef = useRef<PhoneInspectionPrompt | null>(
+    null
+  );
   const [togglingChatLinkId, setTogglingChatLinkId] = useState<string | null>(null);
   const [loadingMoreInboxMsgId, setLoadingMoreInboxMsgId] = useState<
     string | null
@@ -573,6 +588,15 @@ export default function App() {
           const pendingEmailPublicFootprint =
             pendingLiveEmailPublicFootprintRef.current ?? undefined;
           pendingLiveEmailPublicFootprintRef.current = null;
+          const pendingPhoneAnalysis =
+            pendingLivePhoneAnalysisRef.current ?? undefined;
+          pendingLivePhoneAnalysisRef.current = null;
+          const pendingPhoneActivity =
+            pendingLivePhoneActivityRef.current ?? undefined;
+          pendingLivePhoneActivityRef.current = null;
+          const pendingPhoneAuthPrompt =
+            pendingLivePhoneAuthPromptRef.current ?? undefined;
+          pendingLivePhoneAuthPromptRef.current = null;
           return [
             ...prev,
             {
@@ -594,6 +618,9 @@ export default function App() {
               gmailInbox: pendingGmailInbox,
               gmailAuthPrompt: pendingGmailAuthPrompt,
               emailPublicFootprint: pendingEmailPublicFootprint,
+              phoneAnalysis: pendingPhoneAnalysis,
+              phoneActivity: pendingPhoneActivity,
+              phoneAuthPrompt: pendingPhoneAuthPrompt,
             },
           ];
         });
@@ -969,6 +996,54 @@ export default function App() {
     []
   );
 
+  const handleLivePhoneAnalysis = useCallback(
+    (result: PhoneNumberAnalysisResult) => {
+      const currentId = liveSoraMsgIdRef.current;
+      if (currentId) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === currentId ? { ...m, phoneAnalysis: result } : m
+          )
+        );
+        return;
+      }
+      pendingLivePhoneAnalysisRef.current = result;
+    },
+    []
+  );
+
+  const handleLivePhoneActivity = useCallback((result: PhoneActivityReport) => {
+    const currentId = liveSoraMsgIdRef.current;
+    if (currentId) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === currentId
+            ? { ...m, phoneActivity: result, phoneAuthPrompt: undefined }
+            : m
+        )
+      );
+      return;
+    }
+    pendingLivePhoneActivityRef.current = result;
+    pendingLivePhoneAuthPromptRef.current = null;
+  }, []);
+
+  const handleLivePhoneAuthNeeded = useCallback(
+    (prompt: PhoneInspectionPrompt) => {
+      const currentId = liveSoraMsgIdRef.current;
+      if (currentId) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === currentId ? { ...m, phoneAuthPrompt: prompt } : m
+          )
+        );
+        return;
+      }
+      pendingLivePhoneAuthPromptRef.current = prompt;
+    },
+    []
+  );
+
   const recentHistory = useMemo(
     () =>
       messages
@@ -1002,6 +1077,9 @@ export default function App() {
     onGmailInbox: handleLiveGmailInbox,
     onGmailAuthNeeded: handleLiveGmailAuthNeeded,
     onEmailPublicFootprint: handleLiveEmailPublicFootprint,
+    onPhoneAnalysis: handleLivePhoneAnalysis,
+    onPhoneActivity: handleLivePhoneActivity,
+    onPhoneAuthNeeded: handleLivePhoneAuthNeeded,
   });
 
   const syncedLiveContextKeyRef = useRef<string | null>(null);
@@ -1503,6 +1581,55 @@ export default function App() {
     }
   };
 
+  const handlePhoneConnectFromPrompt = async (
+    msgId: string,
+    session: PhoneBackupSessionInfo,
+    prompt: PhoneInspectionPrompt
+  ) => {
+    const res = await fetch('/api/phone/activity', {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        sessionId: session.sessionId,
+        filterNumber: prompt.phoneNumber || undefined,
+        category: 'all',
+        explicitConfirmed: true,
+      }),
+    });
+    if (res.status === 401) {
+      const errData = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        reason?: string;
+      };
+      if (!errData.reason) {
+        notifyAuthUnauthorized();
+        return;
+      }
+      throw new Error(errData.error || 'Autorisation requise.');
+    }
+    const data = (await res.json().catch(() => ({}))) as {
+      report?: PhoneActivityReport;
+      error?: string;
+    };
+    if (!res.ok || !data.report) {
+      throw new Error(
+        data.error || 'Impossible de charger les journaux téléphoniques.'
+      );
+    }
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === msgId
+          ? {
+              ...m,
+              phoneAuthPrompt: undefined,
+              phoneActivity: data.report,
+              phoneAnalysis: m.phoneAnalysis ?? prompt.publicAnalysis,
+            }
+          : m
+      )
+    );
+  };
+
   const handleSendText = async (overrideText?: string) => {
     const text = (overrideText ?? inputText).trim();
     const attachmentsToSend = overrideText ? [] : pendingAttachments;
@@ -1565,6 +1692,9 @@ export default function App() {
     let turnGmailInbox: GmailInboxInventoryResult | undefined;
     let turnGmailAuthPrompt: GmailAuthPrompt | undefined;
     let turnEmailPublicFootprint: EmailPublicFootprintResult | undefined;
+    let turnPhoneAnalysis: PhoneNumberAnalysisResult | undefined;
+    let turnPhoneActivity: PhoneActivityReport | undefined;
+    let turnPhoneAuthPrompt: PhoneInspectionPrompt | undefined;
 
     try {
       const response = await fetch('/api/chat', {
@@ -1627,8 +1757,10 @@ export default function App() {
             result?:
               | GmailPlatformInventoryResult
               | GmailInboxInventoryResult
-              | EmailPublicFootprintResult;
-            prompt?: GmailAuthPrompt;
+              | EmailPublicFootprintResult
+              | PhoneNumberAnalysisResult
+              | PhoneActivityReport;
+            prompt?: GmailAuthPrompt | PhoneInspectionPrompt;
           };
           try {
             evt = JSON.parse(jsonStr);
@@ -1793,7 +1925,7 @@ export default function App() {
               )
             );
           } else if (evt.type === 'gmailAuthPrompt' && evt.prompt) {
-            turnGmailAuthPrompt = evt.prompt;
+            turnGmailAuthPrompt = evt.prompt as GmailAuthPrompt;
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === soraPlaceholderId
@@ -1808,6 +1940,38 @@ export default function App() {
               prev.map((m) =>
                 m.id === soraPlaceholderId
                   ? { ...m, emailPublicFootprint: turnEmailPublicFootprint }
+                  : m
+              )
+            );
+          } else if (evt.type === 'phoneAnalysis' && evt.result) {
+            turnPhoneAnalysis = evt.result as PhoneNumberAnalysisResult;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? { ...m, phoneAnalysis: turnPhoneAnalysis }
+                  : m
+              )
+            );
+          } else if (evt.type === 'phoneActivity' && evt.result) {
+            turnPhoneActivity = evt.result as PhoneActivityReport;
+            turnPhoneAuthPrompt = undefined;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? {
+                      ...m,
+                      phoneActivity: turnPhoneActivity,
+                      phoneAuthPrompt: undefined,
+                    }
+                  : m
+              )
+            );
+          } else if (evt.type === 'phoneAuthPrompt' && evt.prompt) {
+            turnPhoneAuthPrompt = evt.prompt as PhoneInspectionPrompt;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? { ...m, phoneAuthPrompt: turnPhoneAuthPrompt }
                   : m
               )
             );
@@ -1844,6 +2008,9 @@ export default function App() {
                 gmailInbox: turnGmailInbox,
                 gmailAuthPrompt: turnGmailAuthPrompt,
                 emailPublicFootprint: turnEmailPublicFootprint,
+                phoneAnalysis: turnPhoneAnalysis,
+                phoneActivity: turnPhoneActivity,
+                phoneAuthPrompt: turnPhoneAuthPrompt,
                 isStreaming: false,
               }
             : m
@@ -1879,6 +2046,9 @@ export default function App() {
     pendingLiveGmailInboxRef.current = null;
     pendingLiveGmailAuthPromptRef.current = null;
     pendingLiveEmailPublicFootprintRef.current = null;
+    pendingLivePhoneAnalysisRef.current = null;
+    pendingLivePhoneActivityRef.current = null;
+    pendingLivePhoneAuthPromptRef.current = null;
     setMessages([]);
     setPendingAttachments([]);
     setChatError(null);
@@ -2914,6 +3084,28 @@ export default function App() {
                                     )
                                   }
                                 />
+                              )}
+
+                              {/* International Phone Analysis & Authorized Own-Line SMS / Calls Inspection */}
+                              {msg.phoneAuthPrompt && (
+                                <PhoneConnectCard
+                                  prompt={msg.phoneAuthPrompt}
+                                  onConnected={(session, prompt) =>
+                                    handlePhoneConnectFromPrompt(
+                                      msg.id,
+                                      session,
+                                      prompt
+                                    )
+                                  }
+                                />
+                              )}
+
+                              {msg.phoneAnalysis && !msg.phoneAuthPrompt && (
+                                <PhoneAnalysisCard data={msg.phoneAnalysis} />
+                              )}
+
+                              {msg.phoneActivity && (
+                                <PhoneActivityCard report={msg.phoneActivity} />
                               )}
 
                               {/* Verified Social Media Videos & Public Posts (TikTok, Instagram, Facebook, Snapchat) */}

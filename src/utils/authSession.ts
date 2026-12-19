@@ -1,4 +1,7 @@
-import type { ExternalMailSessionInfo } from '../types/sora';
+import type {
+  ExternalMailSessionInfo,
+  PhoneBackupSessionInfo,
+} from '../types/sora';
 
 /**
  * In-memory Bearer session store for Sora's private discussion space.
@@ -13,6 +16,7 @@ const imapSessionsByEmail = new Map<string, ExternalMailSessionInfo>();
 const microsoftSessionsByEmail = new Map<string, ExternalMailSessionInfo>();
 const archiveSessionsByEmail = new Map<string, ExternalMailSessionInfo>();
 const jmapSessionsByEmail = new Map<string, ExternalMailSessionInfo>();
+const phoneSessionsById = new Map<string, PhoneBackupSessionInfo>();
 const unauthorizedListeners = new Set<() => void>();
 const gmailSessionListeners = new Set<() => void>();
 
@@ -178,6 +182,24 @@ export function removeImapSession(
   notifyGmailSessionListeners();
 }
 
+export function setPhoneSession(info: PhoneBackupSessionInfo): void {
+  phoneSessionsById.set(info.sessionId, info);
+  notifyGmailSessionListeners();
+}
+
+export function getAllPhoneSessions(): PhoneBackupSessionInfo[] {
+  return Array.from(phoneSessionsById.values());
+}
+
+export function getPhoneSessionIds(): string[] {
+  return Array.from(phoneSessionsById.keys());
+}
+
+export function removePhoneSession(sessionId: string): void {
+  phoneSessionsById.delete(sessionId);
+  notifyGmailSessionListeners();
+}
+
 export function onGmailSessionChange(listener: () => void): () => void {
   gmailSessionListeners.add(listener);
   return () => {
@@ -213,6 +235,9 @@ export function getAuthHeaders(
   if (jmapSessionsByEmail.size > 0) {
     headers['X-Jmap-Sessions'] = JSON.stringify(getJmapSessionsMap());
   }
+  if (phoneSessionsById.size > 0) {
+    headers['X-Phone-Sessions'] = JSON.stringify(getPhoneSessionIds());
+  }
   return headers;
 }
 
@@ -233,6 +258,7 @@ export function notifyAuthUnauthorized(): void {
   microsoftSessionsByEmail.clear();
   archiveSessionsByEmail.clear();
   jmapSessionsByEmail.clear();
+  phoneSessionsById.clear();
   notifyGmailSessionListeners();
   for (const listener of unauthorizedListeners) {
     try {

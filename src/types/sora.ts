@@ -46,7 +46,7 @@ export interface SocialMediaResult {
 export interface OsintFinding {
   id: string;
   target: string;
-  kind: 'domain' | 'email' | 'rdap' | 'web' | 'audit';
+  kind: 'domain' | 'email' | 'rdap' | 'web' | 'audit' | 'phone';
   summary: string;
   details: Record<string, string | string[] | boolean>;
   timestamp: number;
@@ -386,6 +386,97 @@ export interface GmailAuthPrompt {
   appPasswordHint?: string;
 }
 
+export interface PhonePublicMention {
+  title: string;
+  url: string;
+  source: string;
+  publishedAt?: string;
+  snippet?: string;
+}
+
+export interface PhoneNumberAnalysisResult {
+  rawInput: string;
+  e164: string;
+  internationalFormat: string;
+  nationalFormat: string;
+  rfc3966Uri: string;
+  countryCode?: string;
+  countryName?: string;
+  callingCode: string;
+  numberType: string;
+  isValid: boolean;
+  isPossible: boolean;
+  timezoneHint: string;
+  publicMentions: PhonePublicMention[];
+  generatedAt: number;
+  note: string;
+}
+
+export interface PhoneBackupSessionInfo {
+  sessionId: string;
+  sourceKind: 'backup_file' | 'twilio_voip';
+  label: string;
+  phoneNumber?: string;
+  smsCount: number;
+  callCount: number;
+  missedCallCount: number;
+  connectedAt: number;
+}
+
+export interface PhoneSmsEntry {
+  id: string;
+  direction: 'incoming' | 'outgoing' | 'unknown';
+  address: string;
+  contactName?: string;
+  body: string;
+  timestamp: number;
+  dateIso: string;
+  read?: boolean;
+}
+
+export interface PhoneCallEntry {
+  id: string;
+  callType: 'missed' | 'incoming' | 'outgoing' | 'rejected' | 'voicemail' | 'unknown';
+  number: string;
+  contactName?: string;
+  durationSeconds: number;
+  timestamp: number;
+  dateIso: string;
+}
+
+export interface PhoneContactActivitySummary {
+  number: string;
+  contactName?: string;
+  smsCount: number;
+  callCount: number;
+  missedCount: number;
+  lastActivityAt: number;
+}
+
+export interface PhoneActivityReport {
+  sessionId: string;
+  sourceKind: 'backup_file' | 'twilio_voip';
+  sourceLabel: string;
+  targetFilter?: string;
+  totalSmsCount: number;
+  totalCallCount: number;
+  missedCallsCount: number;
+  incomingCallsCount: number;
+  outgoingCallsCount: number;
+  rejectedOrVoicemailCount: number;
+  topContacts: PhoneContactActivitySummary[];
+  recentSms: PhoneSmsEntry[];
+  recentCalls: PhoneCallEntry[];
+  generatedAt: number;
+}
+
+export interface PhoneInspectionPrompt {
+  reason: 'no_authorized_log_source';
+  phoneNumber?: string;
+  message: string;
+  publicAnalysis?: PhoneNumberAnalysisResult;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'sora';
@@ -408,6 +499,9 @@ export interface ChatMessage {
   gmailInbox?: GmailInboxInventoryResult;
   gmailAuthPrompt?: GmailAuthPrompt;
   emailPublicFootprint?: EmailPublicFootprintResult;
+  phoneAnalysis?: PhoneNumberAnalysisResult;
+  phoneActivity?: PhoneActivityReport;
+  phoneAuthPrompt?: PhoneInspectionPrompt;
   isStreaming?: boolean;
   isTranscript?: boolean;
 }

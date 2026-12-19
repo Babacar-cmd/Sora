@@ -11,6 +11,9 @@ import type {
   MemoryMutationEvent,
   OsintFinding,
   PanelBriefing,
+  PhoneActivityReport,
+  PhoneInspectionPrompt,
+  PhoneNumberAnalysisResult,
   PrototypeScreen,
   SharedResource,
   SocialMediaResult,
@@ -26,6 +29,7 @@ import {
   getImapSessionsMap,
   getJmapSessionsMap,
   getMicrosoftSessionsMap,
+  getPhoneSessionIds,
   notifyAuthUnauthorized,
   onGmailSessionChange,
 } from '../utils/authSession';
@@ -64,6 +68,9 @@ interface UseSoraLiveAudioOptions {
   onGmailInbox?: (result: GmailInboxInventoryResult) => void;
   onGmailAuthNeeded?: (prompt: GmailAuthPrompt) => void;
   onEmailPublicFootprint?: (result: EmailPublicFootprintResult) => void;
+  onPhoneAnalysis?: (result: PhoneNumberAnalysisResult) => void;
+  onPhoneActivity?: (result: PhoneActivityReport) => void;
+  onPhoneAuthNeeded?: (prompt: PhoneInspectionPrompt) => void;
 }
 
 const HEADSET_LABEL_RE =
@@ -997,6 +1004,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
             microsoftSessionsMap: getMicrosoftSessionsMap(),
             archiveSessionsMap: getArchiveSessionsMap(),
             jmapSessionsMap: getJmapSessionsMap(),
+            phoneSessionIds: getPhoneSessionIds(),
             voiceName: currentOpts.voiceName,
             mode: currentOpts.mode,
             memoryEnabled: currentOpts.memoryEnabled,
@@ -1029,8 +1037,10 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           result?:
             | GmailPlatformInventoryResult
             | GmailInboxInventoryResult
-            | EmailPublicFootprintResult;
-          prompt?: GmailAuthPrompt;
+            | EmailPublicFootprintResult
+            | PhoneNumberAnalysisResult
+            | PhoneActivityReport;
+          prompt?: GmailAuthPrompt | PhoneInspectionPrompt;
           voiceName?: string;
         };
         try {
@@ -1187,10 +1197,22 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
             msg.result as GmailInboxInventoryResult
           );
         } else if (msg.type === 'gmailAuthPrompt' && msg.prompt) {
-          callbacksRef.current.onGmailAuthNeeded?.(msg.prompt);
+          callbacksRef.current.onGmailAuthNeeded?.(msg.prompt as GmailAuthPrompt);
         } else if (msg.type === 'emailPublicFootprint' && msg.result) {
           callbacksRef.current.onEmailPublicFootprint?.(
             msg.result as EmailPublicFootprintResult
+          );
+        } else if (msg.type === 'phoneAnalysis' && msg.result) {
+          callbacksRef.current.onPhoneAnalysis?.(
+            msg.result as PhoneNumberAnalysisResult
+          );
+        } else if (msg.type === 'phoneActivity' && msg.result) {
+          callbacksRef.current.onPhoneActivity?.(
+            msg.result as PhoneActivityReport
+          );
+        } else if (msg.type === 'phoneAuthPrompt' && msg.prompt) {
+          callbacksRef.current.onPhoneAuthNeeded?.(
+            msg.prompt as PhoneInspectionPrompt
           );
         } else if (msg.type === 'closed') {
           if (hangupPendingRef.current || msg.graceful) {
@@ -1336,6 +1358,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
             microsoftSessionsMap: getMicrosoftSessionsMap(),
             archiveSessionsMap: getArchiveSessionsMap(),
             jmapSessionsMap: getJmapSessionsMap(),
+            phoneSessionIds: getPhoneSessionIds(),
           })
         );
       }
