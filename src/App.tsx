@@ -58,6 +58,7 @@ import {
   PhoneActivityCard,
   PhoneAnalysisCard,
   PhoneConnectCard,
+  PhoneLocationShareCard,
 } from './components/PhoneInventoryCards';
 import {
   LinkCloneResultCard,
@@ -109,6 +110,7 @@ import {
   type PhoneActivityReport,
   type PhoneBackupSessionInfo,
   type PhoneInspectionPrompt,
+  type PhoneLocationShare,
   type PhoneNumberAnalysisResult,
   type PrototypeScreen,
   type SharedResource,
@@ -329,6 +331,9 @@ export default function App() {
     useRef<PhoneNumberAnalysisResult | null>(null);
   const pendingLivePhoneActivityRef = useRef<PhoneActivityReport | null>(null);
   const pendingLivePhoneAuthPromptRef = useRef<PhoneInspectionPrompt | null>(
+    null
+  );
+  const pendingLivePhoneLocationShareRef = useRef<PhoneLocationShare | null>(
     null
   );
   const pendingLiveLinkInventoryRef = useRef<LinkInventoryResult | null>(null);
@@ -609,6 +614,9 @@ export default function App() {
           const pendingPhoneAuthPrompt =
             pendingLivePhoneAuthPromptRef.current ?? undefined;
           pendingLivePhoneAuthPromptRef.current = null;
+          const pendingPhoneLocationShare =
+            pendingLivePhoneLocationShareRef.current ?? undefined;
+          pendingLivePhoneLocationShareRef.current = null;
           const pendingLinkInventory =
             pendingLiveLinkInventoryRef.current ?? undefined;
           pendingLiveLinkInventoryRef.current = null;
@@ -639,6 +647,7 @@ export default function App() {
               phoneAnalysis: pendingPhoneAnalysis,
               phoneActivity: pendingPhoneActivity,
               phoneAuthPrompt: pendingPhoneAuthPrompt,
+              phoneLocationShare: pendingPhoneLocationShare,
               linkInventory: pendingLinkInventory,
               linkClone: pendingLinkClone,
             },
@@ -1064,6 +1073,22 @@ export default function App() {
     []
   );
 
+  const handleLivePhoneLocationShare = useCallback(
+    (share: PhoneLocationShare) => {
+      const currentId = liveSoraMsgIdRef.current;
+      if (currentId) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === currentId ? { ...m, phoneLocationShare: share } : m
+          )
+        );
+        return;
+      }
+      pendingLivePhoneLocationShareRef.current = share;
+    },
+    []
+  );
+
   const handleLiveLinkInventory = useCallback((result: LinkInventoryResult) => {
     const currentId = liveSoraMsgIdRef.current;
     if (currentId) {
@@ -1129,6 +1154,7 @@ export default function App() {
     onPhoneAnalysis: handleLivePhoneAnalysis,
     onPhoneActivity: handleLivePhoneActivity,
     onPhoneAuthNeeded: handleLivePhoneAuthNeeded,
+    onPhoneLocationShare: handleLivePhoneLocationShare,
     onLinkInventory: handleLiveLinkInventory,
     onLinkClone: handleLiveLinkClone,
   });
@@ -1806,6 +1832,7 @@ export default function App() {
     let turnPhoneAnalysis: PhoneNumberAnalysisResult | undefined;
     let turnPhoneActivity: PhoneActivityReport | undefined;
     let turnPhoneAuthPrompt: PhoneInspectionPrompt | undefined;
+    let turnPhoneLocationShare: PhoneLocationShare | undefined;
     let turnLinkInventory: LinkInventoryResult | undefined;
     let turnLinkClone: LinkCloneResult | undefined;
 
@@ -1876,6 +1903,7 @@ export default function App() {
               | LinkInventoryResult
               | LinkCloneResult;
             prompt?: GmailAuthPrompt | PhoneInspectionPrompt;
+            share?: PhoneLocationShare;
           };
           try {
             evt = JSON.parse(jsonStr);
@@ -2090,6 +2118,15 @@ export default function App() {
                   : m
               )
             );
+          } else if (evt.type === 'phoneLocationShare' && evt.share) {
+            turnPhoneLocationShare = evt.share;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? { ...m, phoneLocationShare: turnPhoneLocationShare }
+                  : m
+              )
+            );
           } else if (evt.type === 'linkInventory' && evt.result) {
             turnLinkInventory = evt.result as LinkInventoryResult;
             turnLinkClone = undefined;
@@ -2145,6 +2182,7 @@ export default function App() {
                 phoneAnalysis: turnPhoneAnalysis,
                 phoneActivity: turnPhoneActivity,
                 phoneAuthPrompt: turnPhoneAuthPrompt,
+                phoneLocationShare: turnPhoneLocationShare,
                 linkInventory: turnLinkInventory,
                 linkClone: turnLinkClone,
                 isStreaming: false,
@@ -2185,6 +2223,7 @@ export default function App() {
     pendingLivePhoneAnalysisRef.current = null;
     pendingLivePhoneActivityRef.current = null;
     pendingLivePhoneAuthPromptRef.current = null;
+    pendingLivePhoneLocationShareRef.current = null;
     pendingLiveLinkInventoryRef.current = null;
     pendingLiveLinkCloneRef.current = null;
     setLinkCloneErrorByMsgId({});
@@ -3248,6 +3287,30 @@ export default function App() {
 
                               {msg.phoneActivity && (
                                 <PhoneActivityCard report={msg.phoneActivity} />
+                              )}
+
+                              {msg.phoneLocationShare && (
+                                <PhoneLocationShareCard
+                                  share={msg.phoneLocationShare}
+                                  onUpdated={(updated) =>
+                                    setMessages((prev) =>
+                                      prev.map((m) =>
+                                        m.id === msg.id
+                                          ? { ...m, phoneLocationShare: updated }
+                                          : m
+                                      )
+                                    )
+                                  }
+                                  onDeleted={() =>
+                                    setMessages((prev) =>
+                                      prev.map((m) =>
+                                        m.id === msg.id
+                                          ? { ...m, phoneLocationShare: undefined }
+                                          : m
+                                      )
+                                    )
+                                  }
+                                />
                               )}
 
                               {msg.linkInventory && (

@@ -15,6 +15,7 @@ import type {
   PanelBriefing,
   PhoneActivityReport,
   PhoneInspectionPrompt,
+  PhoneLocationShare,
   PhoneNumberAnalysisResult,
   PrototypeScreen,
   SharedResource,
@@ -73,6 +74,7 @@ interface UseSoraLiveAudioOptions {
   onPhoneAnalysis?: (result: PhoneNumberAnalysisResult) => void;
   onPhoneActivity?: (result: PhoneActivityReport) => void;
   onPhoneAuthNeeded?: (prompt: PhoneInspectionPrompt) => void;
+  onPhoneLocationShare?: (share: PhoneLocationShare) => void;
   onLinkInventory?: (result: LinkInventoryResult) => void;
   onLinkClone?: (result: LinkCloneResult) => void;
 }
@@ -1044,9 +1046,11 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
             | EmailPublicFootprintResult
             | PhoneNumberAnalysisResult
             | PhoneActivityReport
+            | PhoneLocationShare
             | LinkInventoryResult
             | LinkCloneResult;
           prompt?: GmailAuthPrompt | PhoneInspectionPrompt;
+          share?: PhoneLocationShare;
           voiceName?: string;
         };
         try {
@@ -1219,6 +1223,10 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
         } else if (msg.type === 'phoneAuthPrompt' && msg.prompt) {
           callbacksRef.current.onPhoneAuthNeeded?.(
             msg.prompt as PhoneInspectionPrompt
+          );
+        } else if (msg.type === 'phoneLocationShare' && msg.share) {
+          callbacksRef.current.onPhoneLocationShare?.(
+            msg.share as PhoneLocationShare
           );
         } else if (msg.type === 'linkInventory' && msg.result) {
           callbacksRef.current.onLinkInventory?.(

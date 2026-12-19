@@ -252,6 +252,24 @@ export function LinkInventoryCard({
             </span>
             <span aria-hidden="true">·</span>
             <span className="tabular-nums">HTTP {data.statusCode}</span>
+            {data.isPrivateAuthenticated && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-[#0F766E] dark:text-[#2DD4BF]">
+                  Accès privé autorisé (
+                  {data.authMode === 'bearer_token'
+                    ? 'Bearer'
+                    : data.authMode === 'basic_auth'
+                    ? 'Basic Auth'
+                    : data.authMode === 'cookie_header'
+                    ? 'Cookie'
+                    : data.authMode === 'custom_header'
+                    ? 'En-tête'
+                    : 'GitHub OAuth'}
+                  )
+                </span>
+              </>
+            )}
             {typeof data.contentLengthBytes === 'number' && (
               <>
                 <span aria-hidden="true">·</span>

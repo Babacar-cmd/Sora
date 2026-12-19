@@ -9,8 +9,10 @@ import {
   Layers,
   Link2,
   Loader2,
+  Lock,
   LogOut,
   Mail,
+  MapPin,
   MessageSquare,
   Phone,
   RefreshCw,
@@ -32,7 +34,9 @@ import type {
   OsintFinding,
   PhoneActivityReport,
   PhoneBackupSessionInfo,
+  PhoneLocationShare,
   PhoneNumberAnalysisResult,
+  PrivateLinkAuthMode,
   SharedResource,
 } from '../types/sora';
 import {
@@ -65,7 +69,11 @@ import {
   GmailInboxCard,
   GmailPlatformsCard,
 } from './GmailInventoryCards';
-import { PhoneActivityCard, PhoneAnalysisCard } from './PhoneInventoryCards';
+import {
+  PhoneActivityCard,
+  PhoneAnalysisCard,
+  PhoneLocationShareCard,
+} from './PhoneInventoryCards';
 import {
   LinkCloneResultCard,
   LinkInventoryCard,
@@ -207,6 +215,25 @@ export function OsintPanel({
   const [linkCloneError, setLinkCloneError] = useState<string | null>(null);
   const [linkCloneResult, setLinkCloneResult] =
     useState<LinkCloneResult | null>(null);
+  const [showPrivateLinkAuth, setShowPrivateLinkAuth] = useState(false);
+  const [privateAuthMode, setPrivateAuthMode] =
+    useState<PrivateLinkAuthMode>('none');
+  const [privateAuthToken, setPrivateAuthToken] = useState('');
+  const [privateAuthUser, setPrivateAuthUser] = useState('');
+  const [privateAuthPass, setPrivateAuthPass] = useState('');
+  const [privateAuthCookie, setPrivateAuthCookie] = useState('');
+  const [privateAuthHeaderName, setPrivateAuthHeaderName] = useState('');
+  const [privateAuthHeaderValue, setPrivateAuthHeaderValue] = useState('');
+
+  // Consent-based phone location sharing state
+  const [locPhoneInput, setLocPhoneInput] = useState('');
+  const [locLabelInput, setLocLabelInput] = useState('');
+  const [locTtlMinutes, setLocTtlMinutes] = useState(60);
+  const [locCreating, setLocCreating] = useState(false);
+  const [locError, setLocError] = useState<string | null>(null);
+  const [locationShares, setLocationShares] = useState<PhoneLocationShare[]>(
+    []
+  );
 
   useEffect(() => {
     return onGmailSessionChange(() => {
@@ -462,6 +489,64 @@ export function OsintPanel({
     }
   };
 
+  useEffect(() => {
+    if (mode !== 'phone') return;
+    let active = true;
+    fetch('/api/phone/location-shares', {
+      headers: getAuthHeaders(),
+      credentials: 'include',
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { shares?: PhoneLocationShare[] } | null) => {
+        if (active && d?.shares) setLocationShares(d.shares);
+      })
+      .catch(() => {
+        // ignore silent load error
+      });
+    return () => {
+      active = false;
+    };
+  }, [mode]);
+
+  const handleCreateLocationShare = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocError(null);
+    setLocCreating(true);
+    try {
+      const res = await fetch('/api/phone/location-shares', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        credentials: 'include',
+        body: JSON.stringify({
+          phoneNumber:
+            locPhoneInput.trim() || phoneAnalysis?.e164 || phoneInput.trim() || undefined,
+          label: locLabelInput.trim() || undefined,
+          ttlMinutes: locTtlMinutes,
+        }),
+      });
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        share?: PhoneLocationShare;
+        error?: string;
+      };
+      if (!res.ok || !data.share) {
+        setLocError(
+          data.error || 'Impossible de créer le lien de partage de position.'
+        );
+        return;
+      }
+      setLocationShares((prev) => [data.share!, ...prev]);
+      setLocLabelInput('');
+    } catch {
+      setLocError('Erreur réseau lors de la création du lien.');
+    } finally {
+      setLocCreating(false);
+    }
+  };
+
   const handleInventoryLink = async (e: React.FormEvent) => {
     e.preventDefault();
     setLinkInventoryError(null);
@@ -470,19 +555,50 @@ export function OsintPanel({
     const clean = linkUrlInput.trim();
     if (!clean) {
       setLinkInventoryError(
-        'Saisissez une URL publique http:// ou https:// à inventorier.'
+        'Saisissez une URL http:// ou https:// à inventorier.'
       );
       return;
     }
+    const authPayload =
+      privateAuthMode !== 'none'
+        ? {
+            mode: privateAuthMode,
+            token:
+              privateAuthMode === 'bearer_token'
+                ? privateAuthToken.trim()
+                : undefined,
+            username:
+              privateAuthMode === 'basic_auth'
+                ? privateAuthUser.trim()
+                : undefined,
+            password:
+              privateAuthMode === 'basic_auth' ? privateAuthPass : undefined,
+            cookie:
+              privateAuthMode === 'cookie_header'
+                ? privateAuthCookie.trim()
+                : undefined,
+            headerName:
+              privateAuthMode === 'custom_header'
+                ? privateAuthHeaderName.trim()
+                : undefined,
+            headerValue:
+              privateAuthMode === 'custom_header'
+                ? privateAuthHeaderValue.trim()
+                : undefined,
+          }
+        : undefined;
     setLinkInventoryLoading(true);
     try {
       const res = await fetch('/api/link/inventory', {
         method: 'POST',
         headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         credentials: 'include',
-        body: JSON.stringify({ url: clean }),
+        body: JSON.stringify({
+          url: clean,
+          ...(authPayload ? { auth: authPayload } : {}),
+        }),
       });
-      if (res.status === 401) {
+      if (res.status === 401 && !authPayload) {
         notifyAuthUnauthorized();
         return;
       }
@@ -492,11 +608,16 @@ export function OsintPanel({
       };
       if (!res.ok || !data.inventory) {
         setLinkInventoryError(
-          data.error || 'Impossible d’inventorier ce lien public.'
+          data.error || 'Impossible d’inventorier ce lien.'
         );
         return;
       }
       setLinkInventoryResult(data.inventory);
+      // Clear secret credential inputs from browser memory immediately after inventory succeeds
+      setPrivateAuthToken('');
+      setPrivateAuthPass('');
+      setPrivateAuthCookie('');
+      setPrivateAuthHeaderValue('');
     } catch (err) {
       setLinkInventoryError(
         err instanceof Error
@@ -2429,48 +2550,243 @@ export function OsintPanel({
           )}
 
           {phoneActivity && <PhoneActivityCard report={phoneActivity} />}
+
+          {/* Section 3: Consent-Based Live Location Sharing */}
+          <div className="p-5 sm:p-6 bg-white dark:bg-[#151A1E] border border-[#E6E5DF] dark:border-[#252D33] rounded-2xl space-y-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-[#0F766E] dark:text-[#2DD4BF]">
+                <MapPin className="w-3.5 h-3.5 shrink-0" />
+                <span>Partage de position avec consentement explicite</span>
+              </div>
+              <h3 className="text-base font-semibold text-[#18181B] dark:text-[#F5F4EF]">
+                Demander la position GPS exacte avec l’accord du propriétaire
+              </h3>
+              <p className="text-sm text-[#52525B] dark:text-[#A1A1AA] leading-relaxed">
+                Aucune application ne peut géolocaliser un numéro arbitraire à distance sans accord. Créez plutôt un lien temporaire sécurisé : rien n’est transmis tant que la personne ne l’ouvre pas et n’accepte pas explicitement le partage GPS sur son appareil.
+              </p>
+            </div>
+
+            <form
+              onSubmit={handleCreateLocationShare}
+              className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
+            >
+              <input
+                type="text"
+                value={locPhoneInput}
+                onChange={(e) => setLocPhoneInput(e.target.value)}
+                placeholder="Numéro indicatif (optionnel)"
+                className="px-3.5 py-2 text-sm bg-[#FAF9F6] dark:bg-[#0E1113] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F5F4EF] placeholder:text-[#9CA3AF] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF]"
+              />
+              <input
+                type="text"
+                value={locLabelInput}
+                onChange={(e) => setLocLabelInput(e.target.value)}
+                placeholder="Libellé (ex. Mon téléphone)"
+                className="px-3.5 py-2 text-sm bg-[#FAF9F6] dark:bg-[#0E1113] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F5F4EF] placeholder:text-[#9CA3AF] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF]"
+              />
+              <div className="flex gap-2">
+                <select
+                  value={locTtlMinutes}
+                  onChange={(e) => setLocTtlMinutes(Number(e.target.value))}
+                  aria-label="Durée de validité du lien"
+                  className="px-2.5 py-2 text-xs bg-[#FAF9F6] dark:bg-[#0E1113] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F5F4EF] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF]"
+                >
+                  <option value={15}>15 min</option>
+                  <option value={60}>1 h</option>
+                  <option value={240}>4 h</option>
+                  <option value={1440}>24 h</option>
+                </select>
+                <button
+                  type="submit"
+                  disabled={locCreating}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#2DD4BF] dark:text-[#0E1113] dark:hover:bg-[#14B8A6] rounded-lg whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                >
+                  {locCreating ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <MapPin className="w-3.5 h-3.5" />
+                  )}
+                  <span>Créer le lien</span>
+                </button>
+              </div>
+            </form>
+
+            {locError && (
+              <p role="alert" className="text-xs text-[#B91C1C] dark:text-[#FCA5A5]">
+                {locError}
+              </p>
+            )}
+
+            {locationShares.length > 0 && (
+              <div className="space-y-2 pt-2">
+                {locationShares.map((s) => (
+                  <PhoneLocationShareCard
+                    key={s.id}
+                    share={s}
+                    onUpdated={(updated) =>
+                      setLocationShares((prev) =>
+                        prev.map((item) => (item.id === updated.id ? updated : item))
+                      )
+                    }
+                    onDeleted={(deletedId) =>
+                      setLocationShares((prev) =>
+                        prev.filter((item) => item.id !== deletedId)
+                      )
+                    }
+                  />
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       ) : mode === 'link' ? (
         <div className="mt-6 space-y-6">
           <div className="p-5 sm:p-6 bg-white dark:bg-[#151A1E] border border-[#E6E5DF] dark:border-[#252D33] rounded-2xl space-y-4">
             <div className="space-y-1">
               <h3 className="text-base font-semibold text-[#18181B] dark:text-[#F5F4EF]">
-                Inventaire préalable puis clonage contrôlé d’un lien public
+                Inventaire préalable puis clonage contrôlé d’un lien (public ou privé autorisé)
               </h3>
               <p className="text-sm text-[#52525B] dark:text-[#A1A1AA] leading-relaxed">
                 Étape 1 : Sora inspecte le contenu du lien (page web, dépôt GitHub, archive ZIP ou fichier direct) sans rien cloner. Étape 2 : vous choisissez les éléments à récupérer dans une archive ZIP téléchargeable.
               </p>
             </div>
 
-            <form
-              onSubmit={handleInventoryLink}
-              className="flex flex-col sm:flex-row gap-2.5"
-            >
-              <input
-                type="url"
-                value={linkUrlInput}
-                onChange={(e) => setLinkUrlInput(e.target.value)}
-                placeholder="https://exemple.com/page, https://github.com/owner/repo, PDF ou ZIP…"
-                className="flex-1 min-w-0 px-3.5 py-2.5 text-sm bg-[#FAF9F6] dark:bg-[#0E1113] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F5F4EF] placeholder:text-[#9CA3AF] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF]"
-                required
-              />
-              <button
-                type="submit"
-                disabled={linkInventoryLoading}
-                className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#2DD4BF] dark:text-[#0E1113] dark:hover:bg-[#14B8A6] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
-              >
-                {linkInventoryLoading ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Inventaire en cours…</span>
-                  </>
-                ) : (
-                  <>
-                    <Search className="w-4 h-4" />
-                    <span>Inventorier le lien</span>
-                  </>
+            <form onSubmit={handleInventoryLink} className="space-y-3">
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <input
+                  type="url"
+                  value={linkUrlInput}
+                  onChange={(e) => setLinkUrlInput(e.target.value)}
+                  placeholder="https://exemple.com/page, https://github.com/owner/repo, PDF ou ZIP…"
+                  className="flex-1 min-w-0 px-3.5 py-2.5 text-sm bg-[#FAF9F6] dark:bg-[#0E1113] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F5F4EF] placeholder:text-[#9CA3AF] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF]"
+                  required
+                />
+                <button
+                  type="submit"
+                  disabled={linkInventoryLoading}
+                  className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#2DD4BF] dark:text-[#0E1113] dark:hover:bg-[#14B8A6] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                >
+                  {linkInventoryLoading ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Inventaire en cours…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Search className="w-4 h-4" />
+                      <span>Inventorier le lien</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* Collapsible Authorized Private-Link Credentials */}
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowPrivateLinkAuth((v) => !v)}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0F766E] dark:text-[#2DD4BF] hover:underline cursor-pointer"
+                >
+                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {showPrivateLinkAuth
+                      ? 'Masquer les options de lien privé autorisé'
+                      : 'Lien privé avec accès autorisé (token, Basic Auth, cookie, GitHub…)'}
+                  </span>
+                </button>
+
+                {showPrivateLinkAuth && (
+                  <div className="mt-3 p-4 rounded-xl bg-[#FAF9F6] dark:bg-[#0E1113] border border-[#E6E5DF] dark:border-[#252D33] space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <label className="text-xs font-medium text-[#18181B] dark:text-[#F5F4EF]">
+                        Méthode d’authentification autorisée
+                      </label>
+                      <select
+                        value={privateAuthMode}
+                        onChange={(e) =>
+                          setPrivateAuthMode(e.target.value as PrivateLinkAuthMode)
+                        }
+                        className="px-3 py-1.5 text-xs bg-white dark:bg-[#151A1E] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F5F4EF]"
+                      >
+                        <option value="none">Aucune (lien public ou signé)</option>
+                        <option value="github_oauth">Compte GitHub connecté (OAuth)</option>
+                        <option value="bearer_token">Jeton Bearer / API Token / PAT GitHub</option>
+                        <option value="basic_auth">Identifiant &amp; mot de passe (Basic Auth)</option>
+                        <option value="cookie_header">Cookie de session autorisé</option>
+                        <option value="custom_header">En-tête personnalisé (ex. X-API-Key)</option>
+                      </select>
+                    </div>
+
+                    {privateAuthMode === 'bearer_token' && (
+                      <input
+                        type="password"
+                        autoComplete="off"
+                        value={privateAuthToken}
+                        onChange={(e) => setPrivateAuthToken(e.target.value)}
+                        placeholder="Jeton Bearer ou Personal Access Token"
+                        className="w-full px-3 py-2 text-xs bg-white dark:bg-[#151A1E] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F5F4EF] placeholder:text-[#9CA3AF]"
+                      />
+                    )}
+
+                    {privateAuthMode === 'basic_auth' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          autoComplete="off"
+                          value={privateAuthUser}
+                          onChange={(e) => setPrivateAuthUser(e.target.value)}
+                          placeholder="Nom d’utilisateur"
+                          className="px-3 py-2 text-xs bg-white dark:bg-[#151A1E] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F5F4EF] placeholder:text-[#9CA3AF]"
+                        />
+                        <input
+                          type="password"
+                          autoComplete="off"
+                          value={privateAuthPass}
+                          onChange={(e) => setPrivateAuthPass(e.target.value)}
+                          placeholder="Mot de passe"
+                          className="px-3 py-2 text-xs bg-white dark:bg-[#151A1E] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F5F4EF] placeholder:text-[#9CA3AF]"
+                        />
+                      </div>
+                    )}
+
+                    {privateAuthMode === 'cookie_header' && (
+                      <input
+                        type="password"
+                        autoComplete="off"
+                        value={privateAuthCookie}
+                        onChange={(e) => setPrivateAuthCookie(e.target.value)}
+                        placeholder="session=abc123; autres=valeurs"
+                        className="w-full px-3 py-2 text-xs bg-white dark:bg-[#151A1E] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F5F4EF] placeholder:text-[#9CA3AF]"
+                      />
+                    )}
+
+                    {privateAuthMode === 'custom_header' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          autoComplete="off"
+                          value={privateAuthHeaderName}
+                          onChange={(e) => setPrivateAuthHeaderName(e.target.value)}
+                          placeholder="Nom (ex. X-API-Key)"
+                          className="px-3 py-2 text-xs bg-white dark:bg-[#151A1E] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F5F4EF] placeholder:text-[#9CA3AF]"
+                        />
+                        <input
+                          type="password"
+                          autoComplete="off"
+                          value={privateAuthHeaderValue}
+                          onChange={(e) => setPrivateAuthHeaderValue(e.target.value)}
+                          placeholder="Valeur secrète"
+                          className="px-3 py-2 text-xs bg-white dark:bg-[#151A1E] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F5F4EF] placeholder:text-[#9CA3AF]"
+                        />
+                      </div>
+                    )}
+
+                    <p className="text-[11px] text-[#71717A] dark:text-[#9CA3AF] leading-relaxed">
+                      Vos identifiants ne sont utilisés que pour ce lien exact (jamais transmis à un autre domaine ni enregistrés dans les journaux), effacés de ce formulaire après l’inventaire et oubliés côté serveur au bout d’une heure.
+                    </p>
+                  </div>
                 )}
-              </button>
+              </div>
             </form>
 
             {linkInventoryError && (

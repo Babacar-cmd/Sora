@@ -1,19 +1,24 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
+  Copy,
   ExternalLink,
   FileText,
   Globe,
   KeyRound,
   Loader2,
+  MapPin,
   MessageSquare,
   Phone,
   PhoneIncoming,
   PhoneMissed,
   PhoneOutgoing,
+  RefreshCw,
   Search,
   ShieldAlert,
+  Trash2,
   Upload,
   Voicemail,
 } from 'lucide-react';
@@ -22,6 +27,7 @@ import type {
   PhoneBackupSessionInfo,
   PhoneCallEntry,
   PhoneInspectionPrompt,
+  PhoneLocationShare,
   PhoneNumberAnalysisResult,
   PhoneSmsEntry,
 } from '../types/sora';
@@ -854,3 +860,262 @@ export function PhoneActivityCard({ report }: { report: PhoneActivityReport }) {
     </section>
   );
 }
+
+export interface PhoneLocationShareCardProps {
+  share: PhoneLocationShare;
+  onUpdated?: (share: PhoneLocationShare) => void;
+  onDeleted?: (id: string) => void;
+}
+
+export function PhoneLocationShareCard({
+  share,
+  onUpdated,
+  onDeleted,
+}: PhoneLocationShareCardProps) {
+  const [copied, setCopied] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const absoluteShareUrl = useMemo(() => {
+    if (typeof window === 'undefined') return share.shareUrl;
+    return `${window.location.origin}${share.shareUrl}`;
+  }, [share.shareUrl]);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(absoluteShareUrl);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setActionError('Impossible de copier automatiquement le lien.');
+    }
+  };
+
+  const handleRefresh = async () => {
+    setActionError(null);
+    setRefreshing(true);
+    try {
+      const res = await fetch(
+        `/api/phone/location-shares/${encodeURIComponent(share.id)}`,
+        {
+          headers: getAuthHeaders(),
+          credentials: 'include',
+        }
+      );
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        share?: PhoneLocationShare;
+        error?: string;
+      };
+      if (!res.ok || !data.share) {
+        setActionError(data.error || 'Lien introuvable ou expiré.');
+        return;
+      }
+      onUpdated?.(data.share);
+    } catch {
+      setActionError('Erreur lors de l’actualisation.');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    setActionError(null);
+    setDeleting(true);
+    try {
+      const res = await fetch(
+        `/api/phone/location-shares/${encodeURIComponent(share.id)}`,
+        {
+          method: 'DELETE',
+          headers: getAuthHeaders(),
+          credentials: 'include',
+        }
+      );
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        setActionError(data.error || 'Suppression impossible.');
+        return;
+      }
+      onDeleted?.(share.id);
+    } catch {
+      setActionError('Erreur lors de la révocation du lien.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const statusLabel =
+    share.status === 'shared'
+      ? 'Position partagée avec accord'
+      : share.status === 'expired'
+      ? 'Expiré'
+      : 'En attente de consentement';
+
+  const statusColor =
+    share.status === 'shared'
+      ? 'text-[#0F766E] dark:text-[#2DD4BF]'
+      : share.status === 'expired'
+      ? 'text-[#B91C1C] dark:text-[#FCA5A5]'
+      : 'text-[#B45309] dark:text-[#FCD34D]';
+
+  const coords = share.coordinates;
+  const osmUrl = coords
+    ? `https://www.openstreetmap.org/?mlat=${coords.lat}&mlon=${coords.lng}#map=16/${coords.lat}/${coords.lng}`
+    : null;
+  const gmapsUrl = coords
+    ? `https://www.google.com/maps?q=${coords.lat},${coords.lng}`
+    : null;
+
+  return (
+    <section
+      aria-label={`Partage de position ${share.label}`}
+      className="mt-4 p-4 sm:p-5 rounded-xl bg-white dark:bg-[#151A1E] border border-[#E6E5DF] dark:border-[#252D33] space-y-3 text-left"
+    >
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 pb-3 border-b border-[#EFEFE9] dark:border-[#222A30]">
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-medium">
+            <MapPin className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF] shrink-0" />
+            <span className={`uppercase tracking-wide ${statusColor}`}>
+              {statusLabel}
+            </span>
+            {share.targetPhone && (
+              <>
+                <span aria-hidden="true" className="text-[#A1A1AA]">·</span>
+                <span className="font-mono text-[#52525B] dark:text-[#CBD5E1] tabular-nums">
+                  {share.targetPhone}
+                </span>
+              </>
+            )}
+          </div>
+          <h4 className="text-sm font-semibold text-[#18181B] dark:text-[#F5F4EF] break-words">
+            {share.label}
+          </h4>
+          <p className="text-xs text-[#71717A] dark:text-[#9CA3AF] tabular-nums">
+            Expire le {formatDateTimeFr(share.expiresAt)}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => void handleRefresh()}
+            disabled={refreshing}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#18181B] dark:text-[#E5E7EB] bg-[#F6F6F3] dark:bg-[#1C2328] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg hover:bg-[#EFEFE9] dark:hover:bg-[#242D33] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            <span>Actualiser</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleDelete()}
+            disabled={deleting}
+            title="Révoquer ce lien"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#B91C1C] dark:text-[#FCA5A5] bg-transparent border border-[#FECACA] dark:border-[#7F1D1D] rounded-lg hover:bg-[#FEF2F2] dark:hover:bg-[#450A0A]/40 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Révoquer</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Consent link */}
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+        <code className="flex-1 min-w-0 px-3 py-2 text-xs font-mono bg-[#FAF9F6] dark:bg-[#0E1113] border border-[#E6E5DF] dark:border-[#252D33] rounded-lg text-[#18181B] dark:text-[#E5E7EB] truncate">
+          {absoluteShareUrl}
+        </code>
+        <button
+          type="button"
+          onClick={() => void handleCopy()}
+          className="min-h-[38px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#2DD4BF] dark:text-[#0E1113] dark:hover:bg-[#14B8A6] rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          {copied ? (
+            <>
+              <Check className="w-3.5 h-3.5" />
+              <span>Copié</span>
+            </>
+          ) : (
+            <>
+              <Copy className="w-3.5 h-3.5" />
+              <span>Copier le lien</span>
+            </>
+          )}
+        </button>
+      </div>
+
+      {/* Shared Coordinates */}
+      {coords ? (
+        <div className="p-3.5 rounded-lg bg-[#F0FDFA]/70 dark:bg-[#0F766E]/10 border border-[#99F6E4] dark:border-[#0F766E]/40 space-y-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div>
+              <p className="text-[11px] text-[#52525B] dark:text-[#9CA3AF]">Latitude</p>
+              <p className="font-mono font-semibold text-[#18181B] dark:text-[#F5F4EF] tabular-nums">
+                {coords.lat.toFixed(6)}
+              </p>
+            </div>
+            <div>
+              <p className="text-[11px] text-[#52525B] dark:text-[#9CA3AF]">Longitude</p>
+              <p className="font-mono font-semibold text-[#18181B] dark:text-[#F5F4EF] tabular-nums">
+                {coords.lng.toFixed(6)}
+              </p>
+            </div>
+            <div>
+              <p className="text-[11px] text-[#52525B] dark:text-[#9CA3AF]">Précision</p>
+              <p className="font-mono font-semibold text-[#18181B] dark:text-[#F5F4EF] tabular-nums">
+                ±{coords.accuracyMeters} m
+              </p>
+            </div>
+            <div>
+              <p className="text-[11px] text-[#52525B] dark:text-[#9CA3AF]">Reçue le</p>
+              <p className="font-medium text-[#18181B] dark:text-[#F5F4EF] tabular-nums">
+                {formatDateTimeFr(coords.capturedAt)}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 pt-1 text-xs">
+            {osmUrl && (
+              <a
+                href={osmUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-medium text-[#0F766E] dark:text-[#2DD4BF] hover:underline"
+              >
+                <span>Voir sur OpenStreetMap</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            )}
+            {gmapsUrl && (
+              <a
+                href={gmapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-medium text-[#0F766E] dark:text-[#2DD4BF] hover:underline"
+              >
+                <span>Voir sur Google Maps</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            )}
+          </div>
+        </div>
+      ) : (
+        <p className="text-xs text-[#52525B] dark:text-[#A1A1AA] leading-relaxed">
+          Envoyez ce lien à la personne concernée (ou ouvrez-le sur votre propre téléphone). Aucune coordonnée n’est envoyée tant qu’elle n’appuie pas volontairement sur « Autoriser et partager ma position actuelle ».
+        </p>
+      )}
+
+      {actionError && (
+        <p role="alert" className="text-xs text-[#B91C1C] dark:text-[#FCA5A5]">
+          {actionError}
+        </p>
+      )}
+    </section>
+  );
+}
+

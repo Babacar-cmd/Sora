@@ -494,6 +494,37 @@ export type LinkSourceKind =
   | 'zip_archive'
   | 'github_repo';
 
+export type PrivateLinkAuthMode =
+  | 'none'
+  | 'github_oauth'
+  | 'bearer_token'
+  | 'basic_auth'
+  | 'cookie_header'
+  | 'custom_header';
+
+export interface PhoneLocationCoordinates {
+  lat: number;
+  lng: number;
+  accuracyMeters: number;
+  altitudeMeters?: number | null;
+  headingDeg?: number | null;
+  speedMps?: number | null;
+  capturedAt: number;
+}
+
+export interface PhoneLocationShare {
+  id: string;
+  slug: string;
+  shareUrl: string;
+  targetPhone?: string;
+  label: string;
+  status: 'pending' | 'shared' | 'expired';
+  coordinates?: PhoneLocationCoordinates;
+  createdAt: number;
+  expiresAt: number;
+  sharedAt?: number;
+}
+
 export interface LinkInventoryItem {
   id: string;
   label: string;
@@ -534,6 +565,8 @@ export interface LinkInventoryResult {
   items: LinkInventoryItem[];
   internalLinksSample: Array<{ label: string; url: string }>;
   externalLinksSample: Array<{ label: string; url: string }>;
+  isPrivateAuthenticated?: boolean;
+  authMode?: PrivateLinkAuthMode;
   requiresConfirmationNotice: string;
   createdAt: number;
   expiresAt: number;
@@ -579,6 +612,7 @@ export interface ChatMessage {
   phoneAnalysis?: PhoneNumberAnalysisResult;
   phoneActivity?: PhoneActivityReport;
   phoneAuthPrompt?: PhoneInspectionPrompt;
+  phoneLocationShare?: PhoneLocationShare;
   linkInventory?: LinkInventoryResult;
   linkClone?: LinkCloneResult;
   isStreaming?: boolean;

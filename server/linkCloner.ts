@@ -10,9 +10,128 @@ import type {
   LinkInventoryResult,
   LinkResourceCategory,
   LinkSourceKind,
+  PrivateLinkAuthMode,
 } from '../src/types/sora.ts';
 import { cloneProjectFromPath } from './projectCloner.ts';
 import { createUploadShare } from './shareStore.ts';
+
+export interface PrivateLinkAuthInput {
+  mode?: PrivateLinkAuthMode;
+  token?: string;
+  username?: string;
+  password?: string;
+  cookie?: string;
+  headerName?: string;
+  headerValue?: string;
+}
+
+const FORBIDDEN_CUSTOM_HEADERS = new Set([
+  'host',
+  'content-length',
+  'transfer-encoding',
+  'connection',
+  'keep-alive',
+  'upgrade',
+  'te',
+  'expect',
+  'proxy-authorization',
+  'origin',
+  'referer',
+]);
+
+function hasControlChars(val: string): boolean {
+  return /[\r\n\0]/.test(val);
+}
+
+function buildAuthorizedHeaders(
+  auth?: PrivateLinkAuthInput,
+  githubToken?: string
+): {
+  mode: PrivateLinkAuthMode;
+  headers: Record<string, string>;
+  effectiveGithubToken?: string;
+} {
+  const rawMode = auth?.mode ?? 'none';
+  if (rawMode === 'bearer_token') {
+    const token = (auth?.token ?? '').trim();
+    if (!token || hasControlChars(token) || token.length > 4096) {
+      throw new LinkInventoryError(
+        'invalid_url',
+        'Jeton d’accès Bearer invalide ou manquant pour ce lien privé.'
+      );
+    }
+    return {
+      mode: 'bearer_token',
+      headers: { Authorization: `Bearer ${token}` },
+      effectiveGithubToken: token,
+    };
+  }
+  if (rawMode === 'basic_auth') {
+    const username = (auth?.username ?? '').trim();
+    const password = auth?.password ?? '';
+    if (
+      (!username && !password) ||
+      hasControlChars(username) ||
+      hasControlChars(password) ||
+      username.length > 512 ||
+      password.length > 2048
+    ) {
+      throw new LinkInventoryError(
+        'invalid_url',
+        'Identifiants Basic Auth invalides ou incomplets.'
+      );
+    }
+    const encoded = Buffer.from(`${username}:${password}`, 'utf8').toString(
+      'base64'
+    );
+    return {
+      mode: 'basic_auth',
+      headers: { Authorization: `Basic ${encoded}` },
+    };
+  }
+  if (rawMode === 'cookie_header') {
+    const cookie = (auth?.cookie ?? '').trim();
+    if (!cookie || hasControlChars(cookie) || cookie.length > 8192) {
+      throw new LinkInventoryError(
+        'invalid_url',
+        'En-tête Cookie invalide ou manquant.'
+      );
+    }
+    return {
+      mode: 'cookie_header',
+      headers: { Cookie: cookie },
+    };
+  }
+  if (rawMode === 'custom_header') {
+    const headerName = (auth?.headerName ?? '').trim();
+    const headerValue = (auth?.headerValue ?? '').trim();
+    if (
+      !headerName ||
+      !/^[A-Za-z0-9-]+$/.test(headerName) ||
+      FORBIDDEN_CUSTOM_HEADERS.has(headerName.toLowerCase()) ||
+      !headerValue ||
+      hasControlChars(headerValue) ||
+      headerValue.length > 4096
+    ) {
+      throw new LinkInventoryError(
+        'invalid_url',
+        'En-tête personnalisé d’authentification invalide ou non autorisé.'
+      );
+    }
+    return {
+      mode: 'custom_header',
+      headers: { [headerName]: headerValue },
+    };
+  }
+  if (githubToken && (rawMode === 'github_oauth' || rawMode === 'none')) {
+    return {
+      mode: rawMode === 'github_oauth' ? 'github_oauth' : 'none',
+      headers: {},
+      effectiveGithubToken: githubToken,
+    };
+  }
+  return { mode: 'none', headers: {} };
+}
 
 const INVENTORY_TTL_MS = 60 * 60 * 1000; // 1 hour
 const MAX_INVENTORIES = 100;
@@ -99,6 +218,9 @@ interface StoredInventoryRecord {
   cachedInternalLinks?: Array<{ label: string; url: string }>;
   cachedExternalLinks?: Array<{ label: string; url: string }>;
   githubSourcePath?: string;
+  authHeaders?: Record<string, string>;
+  authOrigin?: string;
+  authGithubToken?: string;
   createdAt: number;
   expiresAt: number;
 }
@@ -357,6 +479,7 @@ async function safeFetchPublicUrl(
     accept?: string;
     timeoutMs?: number;
     headers?: Record<string, string>;
+    authOrigin?: string;
   }
 ): Promise<{
   finalUrl: string;
@@ -368,19 +491,26 @@ async function safeFetchPublicUrl(
 }> {
   let currentUrl = rawUrl;
   const timeoutMs = options.timeoutMs ?? FETCH_TIMEOUT_MS;
+  const initialSafeUrl = await assertSafePublicUrl(rawUrl);
+  const allowedCredentialOrigin = options.authOrigin ?? initialSafeUrl.origin;
 
   for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
-    const safeUrl = await assertSafePublicUrl(currentUrl);
+    const safeUrl =
+      hop === 0 ? initialSafeUrl : await assertSafePublicUrl(currentUrl);
+    // Strip sensitive credential headers if redirecting across origins
+    const sameOriginForAuth = safeUrl.origin === allowedCredentialOrigin;
+    const mergedHeaders: Record<string, string> = {
+      'User-Agent': 'SoraLinkInspector/1.0 (+https://example.invalid)',
+      Accept: options.accept ?? '*/*',
+      ...(sameOriginForAuth && options.headers ? options.headers : {}),
+    };
+
     let res: Response;
     try {
       res = await fetch(safeUrl.href, {
         method: 'GET',
         redirect: 'manual',
-        headers: {
-          'User-Agent': 'SoraLinkInspector/1.0 (+https://example.invalid)',
-          Accept: options.accept ?? '*/*',
-          ...(options.headers ?? {}),
-        },
+        headers: mergedHeaders,
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (err) {
@@ -422,6 +552,13 @@ async function safeFetchPublicUrl(
       rawLen && /^\d+$/.test(rawLen) ? Number.parseInt(rawLen, 10) : undefined;
 
     if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        throw new LinkInventoryError(
+          'fetch_failed',
+          `Ce lien est protégé (HTTP ${res.status}). Pour l’inventorier et le cloner avec autorisation, ouvrez « Lien privé avec accès autorisé » dans l’onglet Inventaire & Clone et fournissez un jeton Bearer, un identifiant Basic Auth, un cookie de session, un en-tête personnalisé ou connectez GitHub OAuth.`,
+          res.status
+        );
+      }
       throw new LinkInventoryError(
         'fetch_failed',
         `Le serveur distant a répondu avec le statut HTTP ${res.status}.`,
@@ -1091,12 +1228,15 @@ async function buildGitHubInventory(
 
 export async function inventoryLinkContent(
   rawUrl: string,
-  options?: { githubToken?: string }
+  options?: { githubToken?: string; auth?: PrivateLinkAuthInput }
 ): Promise<LinkInventoryResult> {
   cleanupExpiredInventories();
   enforceInventoryCap();
 
   const normalizedUrl = (await assertSafePublicUrl(rawUrl)).href;
+  const authSpec = buildAuthorizedHeaders(options?.auth, options?.githubToken);
+  const initialOrigin = new URL(normalizedUrl).origin;
+  const hasPrivateHeaders = Object.keys(authSpec.headers).length > 0;
 
   // 1. GitHub repository / folder / file URL
   const gh = parseGitHubLink(normalizedUrl);
@@ -1105,8 +1245,14 @@ export async function inventoryLinkContent(
       const ghRec = await buildGitHubInventory(
         normalizedUrl,
         gh,
-        options?.githubToken
+        authSpec.effectiveGithubToken
       );
+      if (authSpec.effectiveGithubToken) {
+        ghRec.authGithubToken = authSpec.effectiveGithubToken;
+        ghRec.result.isPrivateAuthenticated = true;
+        ghRec.result.authMode =
+          authSpec.mode !== 'none' ? authSpec.mode : 'github_oauth';
+      }
       inventories.set(ghRec.result.inventoryId, ghRec);
       return ghRec.result;
     } catch {
@@ -1114,15 +1260,22 @@ export async function inventoryLinkContent(
     }
   }
 
-  // 2. Fetch remote resource safely with redirect validation
+  // 2. Fetch remote resource safely with redirect validation + same-origin auth binding
   const fetched = await safeFetchPublicUrl(normalizedUrl, {
     maxBytes: MAX_DIRECT_FILE_BYTES,
     accept:
       'text/html,application/xhtml+xml,application/xml;q=0.9,text/*;q=0.8,*/*;q=0.7',
+    headers: hasPrivateHeaders ? authSpec.headers : undefined,
+    authOrigin: initialOrigin,
   });
 
   const finalObj = new URL(fetched.finalUrl);
   const contentType = fetched.contentType;
+  const isPrivateAuthenticated = hasPrivateHeaders;
+  const storedAuthOrigin =
+    hasPrivateHeaders && finalObj.origin === initialOrigin
+      ? initialOrigin
+      : undefined;
 
   // 3. HTML webpage
   if (contentType === 'text/html' || contentType === 'application/xhtml+xml') {
@@ -1135,6 +1288,14 @@ export async function inventoryLinkContent(
       contentLengthBytes: fetched.contentLengthBytes ?? fetched.buffer.length,
       html,
     });
+    if (isPrivateAuthenticated) {
+      rec.result.isPrivateAuthenticated = true;
+      rec.result.authMode = authSpec.mode;
+      if (storedAuthOrigin) {
+        rec.authHeaders = authSpec.headers;
+        rec.authOrigin = storedAuthOrigin;
+      }
+    }
     inventories.set(rec.result.inventoryId, rec);
     return rec.result;
   }
@@ -1210,6 +1371,8 @@ export async function inventoryLinkContent(
       items,
       internalLinksSample: [],
       externalLinksSample: [],
+      isPrivateAuthenticated: isPrivateAuthenticated || undefined,
+      authMode: isPrivateAuthenticated ? authSpec.mode : undefined,
       requiresConfirmationNotice:
         'Inventaire de l’archive ZIP terminé. Aucun clonage n’a encore été effectué : confirmez pour cloner et enregistrer cette archive.',
       createdAt: now,
@@ -1220,6 +1383,8 @@ export async function inventoryLinkContent(
       result,
       cachedDirectBuffer: fetched.buffer,
       cachedDirectFilename: safeName,
+      authHeaders: storedAuthOrigin ? authSpec.headers : undefined,
+      authOrigin: storedAuthOrigin,
       createdAt: now,
       expiresAt: now + INVENTORY_TTL_MS,
     });
@@ -1296,6 +1461,8 @@ export async function inventoryLinkContent(
     ],
     internalLinksSample: [],
     externalLinksSample: [],
+    isPrivateAuthenticated: isPrivateAuthenticated || undefined,
+    authMode: isPrivateAuthenticated ? authSpec.mode : undefined,
     requiresConfirmationNotice:
       'Inventaire du fichier terminé. Aucun clonage n’a encore été exécuté : confirmez pour cloner et archiver ce contenu.',
     createdAt: now,
@@ -1306,6 +1473,8 @@ export async function inventoryLinkContent(
     result,
     cachedDirectBuffer: fetched.buffer,
     cachedDirectFilename: safeName,
+    authHeaders: storedAuthOrigin ? authSpec.headers : undefined,
+    authOrigin: storedAuthOrigin,
     createdAt: now,
     expiresAt: now + INVENTORY_TTL_MS,
   });
@@ -1348,7 +1517,7 @@ export async function cloneLinkFromInventory(options: {
     const ghClone = await cloneProjectFromPath({
       sourcePath: rec.githubSourcePath,
       customName: cloneTitle,
-      githubToken: options.githubToken,
+      githubToken: rec.authGithubToken || options.githubToken,
     });
     if (ghClone.status !== 'cloned') {
       throw new LinkInventoryError('fetch_failed', ghClone.message, 400);
@@ -1575,6 +1744,9 @@ export async function cloneLinkFromInventory(options: {
         const asset = await safeFetchPublicUrl(item.url, {
           maxBytes: Math.min(MAX_ASSET_BYTES, remainingBudget),
           timeoutMs: 8000,
+          headers:
+            rec.authHeaders && rec.authOrigin ? rec.authHeaders : undefined,
+          authOrigin: rec.authOrigin,
         });
         const ext = extFromMimeType(asset.contentType);
         const fallbackName = `${item.id}.${ext}`;

@@ -101,11 +101,24 @@ import {
   LinkInventoryError,
   cloneLinkFromInventory,
   inventoryLinkContent,
+  type PrivateLinkAuthInput,
 } from './server/linkCloner.ts';
+import {
+  PhoneLocationError,
+  createPhoneLocationShare,
+  deletePhoneLocationShare,
+  getPhoneLocationShareById,
+  getPhoneLocationShareBySlug,
+  listPhoneLocationShares,
+  renderConsentLocationPageHtml,
+  submitConsentLocation,
+} from './server/phoneLocation.ts';
 import type {
   LinkCloneResult,
   LinkInventoryResult,
   LinkResourceCategory,
+  PhoneLocationShare,
+  PrivateLinkAuthMode,
 } from './src/types/sora.ts';
 import { generatePrototypeScreens } from './server/prototypeEngine.ts';
 import {
@@ -1154,6 +1167,43 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'create_phone_location_share',
+    description:
+      'Crée un lien temporaire de partage de position GPS avec CONSENTEMENT EXPLICITE (/loc/<slug>) à envoyer au propriétaire d’un téléphone (ou à ouvrir sur son propre appareil). Utile quand Babacar demande de localiser un numéro en temps réel : explique toujours qu’on ne peut jamais localiser un numéro à distance sans accord, et propose ce lien volontaire en complément de l’estimation pays/zone.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        phoneNumber: {
+          type: Type.STRING,
+          description: 'Numéro de téléphone optionnel à afficher sur la page de consentement.',
+        },
+        label: {
+          type: Type.STRING,
+          description: 'Libellé clair de la demande de partage (ex. Mon téléphone personnel).',
+        },
+        ttlMinutes: {
+          type: Type.NUMBER,
+          description: 'Durée de validité du lien en minutes (défaut 60, min 5, max 1440).',
+        },
+      },
+    },
+  },
+  {
+    name: 'check_phone_location_share',
+    description:
+      'Vérifie le statut et, si la personne a explicitement consenti, les coordonnées GPS reçues pour un lien de partage de position existant.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        id: {
+          type: Type.STRING,
+          description: 'Identifiant loc-... du lien de partage de position.',
+        },
+      },
+      required: ['id'],
+    },
+  },
+  {
     name: 'generate_image_asset',
     description:
       'Génère une image haute qualité téléchargeable (PNG) à partir d’une description donnée par Babacar, enrichie par la direction artistique de designeuse hors pair de Sora, puis la partage avec lien public et bouton de téléchargement.',
@@ -1420,6 +1470,7 @@ async function executeSoraTool(
     onPhoneAnalysis?: (result: PhoneNumberAnalysisResult) => void;
     onPhoneActivity?: (result: PhoneActivityReport) => void;
     onPhoneAuthNeeded?: (prompt: PhoneInspectionPrompt) => void;
+    onPhoneLocationShare?: (share: PhoneLocationShare) => void;
     onLinkInventory?: (result: LinkInventoryResult) => void;
     onLinkClone?: (result: LinkCloneResult) => void;
   }
@@ -1854,6 +1905,56 @@ async function executeSoraTool(
           'Explique avec clarté et honnêteté à Babacar que Sora ne peut pas accéder aux SMS privés, appels manqués ou appels récents d’un numéro tiers à distance sans accès autorisé. Indique-lui que la fiche publique internationale du numéro et les options d’import de sauvegarde (.xml/.csv/.json) ou de connexion à sa propre ligne VoIP Twilio viennent d’apparaître directement dans la discussion.',
       };
     }
+  }
+
+  if (name === 'create_phone_location_share') {
+    if (context.isThirdPartySession) {
+      return {
+        created: false,
+        error: 'Action réservée au propriétaire de cet espace Sora.',
+      };
+    }
+    const share = createPhoneLocationShare({
+      phoneNumber:
+        typeof args.phoneNumber === 'string' ? args.phoneNumber : undefined,
+      label: typeof args.label === 'string' ? args.label : undefined,
+      ttlMinutes:
+        typeof args.ttlMinutes === 'number' ? args.ttlMinutes : undefined,
+    });
+    context.onPhoneLocationShare?.(share);
+    return {
+      created: true,
+      id: share.id,
+      slug: share.slug,
+      shareUrl: share.shareUrl,
+      status: share.status,
+      expiresAt: share.expiresAt,
+      instruction:
+        'Explique clairement à Babacar qu’aucune application ne peut localiser un numéro arbitraire à l’instant exact sans l’accord de la personne. Un lien temporaire de partage de position avec consentement explicite vient d’être créé et affiché dans la carte interactive : la personne doit l’ouvrir et appuyer sur « Autoriser et partager ma position actuelle » pour transmettre ses coordonnées GPS.',
+    };
+  }
+
+  if (name === 'check_phone_location_share') {
+    if (context.isThirdPartySession) {
+      return {
+        found: false,
+        error: 'Action réservée au propriétaire de cet espace Sora.',
+      };
+    }
+    const id = typeof args.id === 'string' ? args.id.trim() : '';
+    const share = id ? getPhoneLocationShareById(id) : null;
+    if (!share) {
+      return { found: false, error: 'Demande de partage introuvable ou supprimée.' };
+    }
+    context.onPhoneLocationShare?.(share);
+    return {
+      found: true,
+      id: share.id,
+      status: share.status,
+      shareUrl: share.shareUrl,
+      coordinates: share.coordinates,
+      sharedAt: share.sharedAt,
+    };
   }
 
   if (name === 'analyze_numeric_dataset') {
@@ -2878,6 +2979,8 @@ Règles :
           selectedByDefault: item.selectedByDefault,
         })),
         totalItemsListed: inventory.items.length,
+        isPrivateAuthenticated: inventory.isPrivateAuthenticated,
+        authMode: inventory.authMode,
         requiresConfirmationNotice: inventory.requiresConfirmationNotice,
         instruction:
           'L’inventaire détaillé est déjà affiché dans une carte interactive avec cases à cocher et bouton de clonage. Résume clairement son contenu à Babacar (type, titre, structure, documents, images, scripts/styles, médias, archives, liens ou fichiers code) et demande-lui explicitement s’il souhaite tout cloner ou seulement certaines catégories. N’appelle JAMAIS clone_link_content avant sa confirmation explicite.',
@@ -5009,6 +5112,56 @@ async function startServer() {
       .send(renderPublicShareHtml(found.resource, found.slides));
   });
 
+  app.get('/loc/:slug', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    );
+    const share = getPhoneLocationShareBySlug(req.params.slug);
+    res
+      .status(share ? 200 : 404)
+      .type('html')
+      .send(renderConsentLocationPageHtml(share));
+  });
+
+  app.post('/api/phone/location-consent/:slug', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (
+      req.headers.origin &&
+      !isAllowedRequestOrigin(req.headers.origin, req)
+    ) {
+      res.status(403).json({ error: 'Origine non autorisée.' });
+      return;
+    }
+    const body = req.body as {
+      lat?: unknown;
+      lng?: unknown;
+      accuracyMeters?: unknown;
+      altitudeMeters?: unknown;
+      headingDeg?: unknown;
+      speedMps?: unknown;
+    };
+    try {
+      const updated = submitConsentLocation(req.params.slug, body || {});
+      res.json({
+        ok: true,
+        status: updated.status,
+        sharedAt: updated.sharedAt,
+      });
+    } catch (err) {
+      if (err instanceof PhoneLocationError) {
+        res.status(err.status).json({ error: err.message, reason: err.code });
+        return;
+      }
+      res.status(400).json({
+        error: 'Impossible d’enregistrer la position partagée.',
+      });
+    }
+  });
+
   app.get('/l/:slug', (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     const link = findManagedAppLinkByIdOrSlug(req.params.slug);
@@ -5696,6 +5849,8 @@ async function startServer() {
               sendEvent({ type: 'phoneActivity', result }),
             onPhoneAuthNeeded: (prompt) =>
               sendEvent({ type: 'phoneAuthPrompt', prompt }),
+            onPhoneLocationShare: (share) =>
+              sendEvent({ type: 'phoneLocationShare', share }),
             onLinkInventory: (result) =>
               sendEvent({ type: 'linkInventory', result }),
             onLinkClone: (result) =>
@@ -6758,24 +6913,129 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  app.get('/api/phone/location-shares', requireSoraAuth, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ shares: listPhoneLocationShares() });
+  });
+
+  app.post('/api/phone/location-shares', requireSoraAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedRequestOrigin(req.headers.origin, req)) {
+      res.status(403).json({ error: 'Origine non autorisée.' });
+      return;
+    }
+    const body = req.body as {
+      phoneNumber?: unknown;
+      label?: unknown;
+      ttlMinutes?: unknown;
+    };
+    const share = createPhoneLocationShare({
+      phoneNumber:
+        typeof body?.phoneNumber === 'string' ? body.phoneNumber : undefined,
+      label: typeof body?.label === 'string' ? body.label : undefined,
+      ttlMinutes:
+        typeof body?.ttlMinutes === 'number' ? body.ttlMinutes : undefined,
+    });
+    res.status(201).json({ share });
+  });
+
+  app.get('/api/phone/location-shares/:id', requireSoraAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const share = getPhoneLocationShareById(req.params.id);
+    if (!share) {
+      res.status(404).json({ error: 'Lien de partage introuvable.' });
+      return;
+    }
+    res.json({ share });
+  });
+
+  app.delete('/api/phone/location-shares/:id', requireSoraAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedRequestOrigin(req.headers.origin, req)) {
+      res.status(403).json({ error: 'Origine non autorisée.' });
+      return;
+    }
+    const deleted = deletePhoneLocationShare(req.params.id);
+    if (!deleted) {
+      res.status(404).json({ error: 'Lien de partage introuvable.' });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
   app.post('/api/link/inventory', requireSoraAuth, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     if (!isAllowedRequestOrigin(req.headers.origin, req)) {
       res.status(403).json({ error: 'Origine non autorisée.' });
       return;
     }
-    const body = req.body as { url?: unknown };
+    const body = req.body as {
+      url?: unknown;
+      auth?: {
+        mode?: unknown;
+        token?: unknown;
+        username?: unknown;
+        password?: unknown;
+        cookie?: unknown;
+        headerName?: unknown;
+        headerValue?: unknown;
+      };
+    };
     const url = typeof body?.url === 'string' ? body.url.trim() : '';
     if (!url) {
       res.status(400).json({
-        error: 'Indiquez un lien public http:// ou https:// à inventorier.',
+        error: 'Indiquez un lien http:// ou https:// à inventorier.',
       });
       return;
+    }
+    const allowedAuthModes = new Set<PrivateLinkAuthMode>([
+      'none',
+      'github_oauth',
+      'bearer_token',
+      'basic_auth',
+      'cookie_header',
+      'custom_header',
+    ]);
+    let auth: PrivateLinkAuthInput | undefined;
+    if (body?.auth && typeof body.auth === 'object') {
+      const rawMode =
+        typeof body.auth.mode === 'string'
+          ? (body.auth.mode.trim() as PrivateLinkAuthMode)
+          : 'none';
+      const mode: PrivateLinkAuthMode = allowedAuthModes.has(rawMode)
+        ? rawMode
+        : 'none';
+      if (mode !== 'none') {
+        auth = {
+          mode,
+          token:
+            typeof body.auth.token === 'string' ? body.auth.token : undefined,
+          username:
+            typeof body.auth.username === 'string'
+              ? body.auth.username
+              : undefined,
+          password:
+            typeof body.auth.password === 'string'
+              ? body.auth.password
+              : undefined,
+          cookie:
+            typeof body.auth.cookie === 'string' ? body.auth.cookie : undefined,
+          headerName:
+            typeof body.auth.headerName === 'string'
+              ? body.auth.headerName
+              : undefined,
+          headerValue:
+            typeof body.auth.headerValue === 'string'
+              ? body.auth.headerValue
+              : undefined,
+        };
+      }
     }
     const { session: ghSession } = getGitHubSessionFromRequest(req);
     try {
       const inventory = await inventoryLinkContent(url, {
         githubToken: ghSession?.accessToken,
+        auth,
       });
       res.json({ inventory });
     } catch (err) {
@@ -7559,6 +7819,8 @@ async function startServer() {
                 safeSend({ type: 'phoneActivity', result }),
               onPhoneAuthNeeded: (prompt) =>
                 safeSend({ type: 'phoneAuthPrompt', prompt }),
+              onPhoneLocationShare: (share) =>
+                safeSend({ type: 'phoneLocationShare', share }),
               onLinkInventory: (result) =>
                 safeSend({ type: 'linkInventory', result }),
               onLinkClone: (result) =>
@@ -8246,6 +8508,8 @@ async function startServer() {
                         safeSend({ type: 'phoneActivity', result }),
                       onPhoneAuthNeeded: (prompt) =>
                         safeSend({ type: 'phoneAuthPrompt', prompt }),
+                      onPhoneLocationShare: (share) =>
+                        safeSend({ type: 'phoneLocationShare', share }),
                       onLinkInventory: (result) =>
                         safeSend({ type: 'linkInventory', result }),
                       onLinkClone: (result) =>
