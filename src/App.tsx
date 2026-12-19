@@ -59,6 +59,10 @@ import {
   PhoneAnalysisCard,
   PhoneConnectCard,
 } from './components/PhoneInventoryCards';
+import {
+  LinkCloneResultCard,
+  LinkInventoryCard,
+} from './components/LinkCloneCards';
 import { MemoryPanel } from './components/MemoryPanel';
 import { OsintPanel } from './components/OsintPanel';
 import { PanelBriefingCard } from './components/PanelBriefingCard';
@@ -97,6 +101,8 @@ import {
   type GmailInboxInventoryResult,
   type GmailPlatformInventoryResult,
   type GroundingSource,
+  type LinkCloneResult,
+  type LinkInventoryResult,
   type MemoryMutationEvent,
   type OsintFinding,
   type PanelBriefing,
@@ -325,6 +331,12 @@ export default function App() {
   const pendingLivePhoneAuthPromptRef = useRef<PhoneInspectionPrompt | null>(
     null
   );
+  const pendingLiveLinkInventoryRef = useRef<LinkInventoryResult | null>(null);
+  const pendingLiveLinkCloneRef = useRef<LinkCloneResult | null>(null);
+  const [cloningLinkMsgId, setCloningLinkMsgId] = useState<string | null>(null);
+  const [linkCloneErrorByMsgId, setLinkCloneErrorByMsgId] = useState<
+    Record<string, string>
+  >({});
   const [togglingChatLinkId, setTogglingChatLinkId] = useState<string | null>(null);
   const [loadingMoreInboxMsgId, setLoadingMoreInboxMsgId] = useState<
     string | null
@@ -597,6 +609,12 @@ export default function App() {
           const pendingPhoneAuthPrompt =
             pendingLivePhoneAuthPromptRef.current ?? undefined;
           pendingLivePhoneAuthPromptRef.current = null;
+          const pendingLinkInventory =
+            pendingLiveLinkInventoryRef.current ?? undefined;
+          pendingLiveLinkInventoryRef.current = null;
+          const pendingLinkClone =
+            pendingLiveLinkCloneRef.current ?? undefined;
+          pendingLiveLinkCloneRef.current = null;
           return [
             ...prev,
             {
@@ -621,6 +639,8 @@ export default function App() {
               phoneAnalysis: pendingPhoneAnalysis,
               phoneActivity: pendingPhoneActivity,
               phoneAuthPrompt: pendingPhoneAuthPrompt,
+              linkInventory: pendingLinkInventory,
+              linkClone: pendingLinkClone,
             },
           ];
         });
@@ -1044,6 +1064,35 @@ export default function App() {
     []
   );
 
+  const handleLiveLinkInventory = useCallback((result: LinkInventoryResult) => {
+    const currentId = liveSoraMsgIdRef.current;
+    if (currentId) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === currentId
+            ? { ...m, linkInventory: result, linkClone: undefined }
+            : m
+        )
+      );
+      return;
+    }
+    pendingLiveLinkInventoryRef.current = result;
+    pendingLiveLinkCloneRef.current = null;
+  }, []);
+
+  const handleLiveLinkClone = useCallback((result: LinkCloneResult) => {
+    const currentId = liveSoraMsgIdRef.current;
+    if (currentId) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === currentId ? { ...m, linkClone: result } : m
+        )
+      );
+      return;
+    }
+    pendingLiveLinkCloneRef.current = result;
+  }, []);
+
   const recentHistory = useMemo(
     () =>
       messages
@@ -1080,6 +1129,8 @@ export default function App() {
     onPhoneAnalysis: handleLivePhoneAnalysis,
     onPhoneActivity: handleLivePhoneActivity,
     onPhoneAuthNeeded: handleLivePhoneAuthNeeded,
+    onLinkInventory: handleLiveLinkInventory,
+    onLinkClone: handleLiveLinkClone,
   });
 
   const syncedLiveContextKeyRef = useRef<string | null>(null);
@@ -1630,6 +1681,66 @@ export default function App() {
     );
   };
 
+  const handleCloneLinkFromCard = async (
+    msgId: string,
+    options: {
+      inventoryId: string;
+      selectedItemIds: string[];
+      customName?: string;
+    }
+  ) => {
+    setCloningLinkMsgId(msgId);
+    setLinkCloneErrorByMsgId((prev) => {
+      const next = { ...prev };
+      delete next[msgId];
+      return next;
+    });
+    try {
+      const res = await fetch('/api/link/clone', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        credentials: 'include',
+        body: JSON.stringify({
+          inventoryId: options.inventoryId,
+          explicitConfirmed: true,
+          selectedItemIds: options.selectedItemIds,
+          customName: options.customName,
+        }),
+      });
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        result?: LinkCloneResult;
+        error?: string;
+      };
+      if (!res.ok || !data.result) {
+        setLinkCloneErrorByMsgId((prev) => ({
+          ...prev,
+          [msgId]: data.error || 'Impossible de cloner le contenu sélectionné.',
+        }));
+        return;
+      }
+      const cloned = data.result;
+      if (cloned.share) upsertShare(cloned.share);
+      if (cloned.codeProject) upsertCodeProject(cloned.codeProject);
+      setMessages((prev) =>
+        prev.map((m) => (m.id === msgId ? { ...m, linkClone: cloned } : m))
+      );
+    } catch (err) {
+      setLinkCloneErrorByMsgId((prev) => ({
+        ...prev,
+        [msgId]:
+          err instanceof Error
+            ? err.message
+            : 'Erreur lors du clonage du lien.',
+      }));
+    } finally {
+      setCloningLinkMsgId((prev) => (prev === msgId ? null : prev));
+    }
+  };
+
   const handleSendText = async (overrideText?: string) => {
     const text = (overrideText ?? inputText).trim();
     const attachmentsToSend = overrideText ? [] : pendingAttachments;
@@ -1695,6 +1806,8 @@ export default function App() {
     let turnPhoneAnalysis: PhoneNumberAnalysisResult | undefined;
     let turnPhoneActivity: PhoneActivityReport | undefined;
     let turnPhoneAuthPrompt: PhoneInspectionPrompt | undefined;
+    let turnLinkInventory: LinkInventoryResult | undefined;
+    let turnLinkClone: LinkCloneResult | undefined;
 
     try {
       const response = await fetch('/api/chat', {
@@ -1759,7 +1872,9 @@ export default function App() {
               | GmailInboxInventoryResult
               | EmailPublicFootprintResult
               | PhoneNumberAnalysisResult
-              | PhoneActivityReport;
+              | PhoneActivityReport
+              | LinkInventoryResult
+              | LinkCloneResult;
             prompt?: GmailAuthPrompt | PhoneInspectionPrompt;
           };
           try {
@@ -1975,6 +2090,25 @@ export default function App() {
                   : m
               )
             );
+          } else if (evt.type === 'linkInventory' && evt.result) {
+            turnLinkInventory = evt.result as LinkInventoryResult;
+            turnLinkClone = undefined;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? { ...m, linkInventory: turnLinkInventory, linkClone: undefined }
+                  : m
+              )
+            );
+          } else if (evt.type === 'linkClone' && evt.result) {
+            turnLinkClone = evt.result as LinkCloneResult;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? { ...m, linkClone: turnLinkClone }
+                  : m
+              )
+            );
           } else if (evt.type === 'error') {
             throw new Error(evt.message || 'Erreur lors de la génération.');
           }
@@ -2011,6 +2145,8 @@ export default function App() {
                 phoneAnalysis: turnPhoneAnalysis,
                 phoneActivity: turnPhoneActivity,
                 phoneAuthPrompt: turnPhoneAuthPrompt,
+                linkInventory: turnLinkInventory,
+                linkClone: turnLinkClone,
                 isStreaming: false,
               }
             : m
@@ -2049,6 +2185,9 @@ export default function App() {
     pendingLivePhoneAnalysisRef.current = null;
     pendingLivePhoneActivityRef.current = null;
     pendingLivePhoneAuthPromptRef.current = null;
+    pendingLiveLinkInventoryRef.current = null;
+    pendingLiveLinkCloneRef.current = null;
+    setLinkCloneErrorByMsgId({});
     setMessages([]);
     setPendingAttachments([]);
     setChatError(null);
@@ -2332,6 +2471,9 @@ export default function App() {
               setOsintFindings((prev) => [...items, ...prev])
             }
             onAskSoraAboutFinding={handleAskSoraAboutFinding}
+            onShareCreated={upsertShare}
+            onCodeProjectCreated={upsertCodeProject}
+            onOpenInStudio={openProjectInStudio}
           />
         </main>
       )}
@@ -3106,6 +3248,25 @@ export default function App() {
 
                               {msg.phoneActivity && (
                                 <PhoneActivityCard report={msg.phoneActivity} />
+                              )}
+
+                              {msg.linkInventory && (
+                                <LinkInventoryCard
+                                  data={msg.linkInventory}
+                                  cloning={cloningLinkMsgId === msg.id}
+                                  cloneError={linkCloneErrorByMsgId[msg.id] ?? null}
+                                  clonedResult={msg.linkClone ?? null}
+                                  onClone={(opts) =>
+                                    handleCloneLinkFromCard(msg.id, opts)
+                                  }
+                                />
+                              )}
+
+                              {msg.linkClone && (
+                                <LinkCloneResultCard
+                                  data={msg.linkClone}
+                                  onOpenInStudio={openProjectInStudio}
+                                />
                               )}
 
                               {/* Verified Social Media Videos & Public Posts (TikTok, Instagram, Facebook, Snapchat) */}

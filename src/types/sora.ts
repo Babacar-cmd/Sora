@@ -477,6 +477,83 @@ export interface PhoneInspectionPrompt {
   publicAnalysis?: PhoneNumberAnalysisResult;
 }
 
+export type LinkResourceCategory =
+  | 'page'
+  | 'document'
+  | 'image'
+  | 'media'
+  | 'stylesheet'
+  | 'script'
+  | 'archive'
+  | 'code'
+  | 'link';
+
+export type LinkSourceKind =
+  | 'webpage'
+  | 'direct_file'
+  | 'zip_archive'
+  | 'github_repo';
+
+export interface LinkInventoryItem {
+  id: string;
+  label: string;
+  url: string;
+  category: LinkResourceCategory;
+  mimeType?: string;
+  sizeBytes?: number;
+  selectedByDefault: boolean;
+  note?: string;
+}
+
+export interface LinkInventoryResult {
+  inventoryId: string;
+  url: string;
+  finalUrl: string;
+  hostname: string;
+  sourceKind: LinkSourceKind;
+  title: string;
+  description?: string;
+  language?: string;
+  contentType: string;
+  contentLengthBytes?: number;
+  statusCode: number;
+  textWordCount?: number;
+  textPreview?: string;
+  headings: Array<{ level: number; text: string }>;
+  counts: {
+    documents: number;
+    images: number;
+    media: number;
+    stylesheets: number;
+    scripts: number;
+    archives: number;
+    codeFiles: number;
+    internalLinks: number;
+    externalLinks: number;
+  };
+  items: LinkInventoryItem[];
+  internalLinksSample: Array<{ label: string; url: string }>;
+  externalLinksSample: Array<{ label: string; url: string }>;
+  requiresConfirmationNotice: string;
+  createdAt: number;
+  expiresAt: number;
+}
+
+export interface LinkCloneResult {
+  inventoryId: string;
+  sourceUrl: string;
+  sourceKind: LinkSourceKind;
+  title: string;
+  clonedCount: number;
+  skippedCount: number;
+  totalBytes: number;
+  clonedFiles: Array<{ path: string; category: LinkResourceCategory; sizeBytes: number }>;
+  skippedItems: Array<{ label: string; url: string; reason: string }>;
+  share: SharedResource;
+  codeProject?: CodeProject;
+  completedAt: number;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'sora';
@@ -502,6 +579,8 @@ export interface ChatMessage {
   phoneAnalysis?: PhoneNumberAnalysisResult;
   phoneActivity?: PhoneActivityReport;
   phoneAuthPrompt?: PhoneInspectionPrompt;
+  linkInventory?: LinkInventoryResult;
+  linkClone?: LinkCloneResult;
   isStreaming?: boolean;
   isTranscript?: boolean;
 }

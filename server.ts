@@ -97,6 +97,16 @@ import {
   cloneProjectFromUploadedFolder,
   listGitHubAccountRepositories,
 } from './server/projectCloner.ts';
+import {
+  LinkInventoryError,
+  cloneLinkFromInventory,
+  inventoryLinkContent,
+} from './server/linkCloner.ts';
+import type {
+  LinkCloneResult,
+  LinkInventoryResult,
+  LinkResourceCategory,
+} from './src/types/sora.ts';
 import { generatePrototypeScreens } from './server/prototypeEngine.ts';
 import {
   GITHUB_AUTHORIZE_URL,
@@ -1093,6 +1103,57 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'inventory_link_content',
+    description:
+      'ÉTAPE 1 OBLIGATOIRE avant tout clonage de lien : inspecte et inventorie le contenu de n’importe quel lien public (page web HTML, dépôt/dossier GitHub, archive .zip ou fichier direct PDF/image/média/texte). Retourne le titre, les titres H1-H3, le nombre de mots, un aperçu texte, et la liste catégorisée des ressources (documents, images, médias, feuilles de style, scripts, archives, fichiers code, liens internes/externes) avec un inventoryId valable 1h. NE clone rien.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        url: {
+          type: Type.STRING,
+          description: 'URL publique http:// ou https:// à inventorier.',
+        },
+      },
+      required: ['url'],
+    },
+  },
+  {
+    name: 'clone_link_content',
+    description:
+      'ÉTAPE 2 (UNIQUEMENT APRÈS inventaire ET confirmation explicite de Babacar) : clone les ressources sélectionnées d’un inventaire existant (inventoryId) dans une archive .zip téléchargeable et partageable (et aussi dans Studio Code s’il s’agit d’un dépôt GitHub). NE JAMAIS appeler sans avoir d’abord exécuté inventory_link_content et obtenu la demande explicite de clonage de l’utilisateur.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        inventoryId: {
+          type: Type.STRING,
+          description: 'Identifiant inventoryId retourné par inventory_link_content.',
+        },
+        explicitConfirmed: {
+          type: Type.BOOLEAN,
+          description:
+            'Mettre à true uniquement si l’utilisateur a explicitement demandé de cloner après avoir vu l’inventaire.',
+        },
+        selectedCategories: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description:
+            'Catégories optionnelles à cloner : page, document, image, media, stylesheet, script, archive, code.',
+        },
+        selectedItemIds: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description:
+            'Identifiants précis d’éléments issus de l’inventaire à cloner (laisser vide pour utiliser la sélection par défaut ou selectedCategories).',
+        },
+        customName: {
+          type: Type.STRING,
+          description: 'Nom personnalisé optionnel donné à l’archive clonée.',
+        },
+      },
+      required: ['inventoryId', 'explicitConfirmed'],
+    },
+  },
+  {
     name: 'generate_image_asset',
     description:
       'Génère une image haute qualité téléchargeable (PNG) à partir d’une description donnée par Babacar, enrichie par la direction artistique de designeuse hors pair de Sora, puis la partage avec lien public et bouton de téléchargement.',
@@ -1359,6 +1420,8 @@ async function executeSoraTool(
     onPhoneAnalysis?: (result: PhoneNumberAnalysisResult) => void;
     onPhoneActivity?: (result: PhoneActivityReport) => void;
     onPhoneAuthNeeded?: (prompt: PhoneInspectionPrompt) => void;
+    onLinkInventory?: (result: LinkInventoryResult) => void;
+    onLinkClone?: (result: LinkCloneResult) => void;
   }
 ): Promise<Record<string, unknown>> {
   if (name === 'save_memory') {
@@ -2771,6 +2834,156 @@ Règles :
           err instanceof Error
             ? err.message
             : 'Impossible de cloner les projets de ce compte GitHub.',
+      };
+    }
+  }
+
+  if (name === 'inventory_link_content') {
+    const rawUrl = typeof args.url === 'string' ? args.url.trim() : '';
+    if (!rawUrl) {
+      return {
+        inventoried: false,
+        error: 'Fournissez une URL publique http:// ou https:// à inventorier.',
+      };
+    }
+    try {
+      const inventory = await inventoryLinkContent(rawUrl, {
+        githubToken: !context.isThirdPartySession
+          ? context.githubToken
+          : undefined,
+      });
+      context.onLinkInventory?.(inventory);
+      return {
+        inventoried: true,
+        inventoryId: inventory.inventoryId,
+        url: inventory.url,
+        finalUrl: inventory.finalUrl,
+        hostname: inventory.hostname,
+        sourceKind: inventory.sourceKind,
+        title: inventory.title,
+        description: inventory.description,
+        contentType: inventory.contentType,
+        contentLengthBytes: inventory.contentLengthBytes,
+        statusCode: inventory.statusCode,
+        textWordCount: inventory.textWordCount,
+        textPreview: inventory.textPreview,
+        headings: inventory.headings.slice(0, 12),
+        counts: inventory.counts,
+        itemsSample: inventory.items.slice(0, 25).map((item) => ({
+          id: item.id,
+          label: item.label,
+          category: item.category,
+          mimeType: item.mimeType,
+          sizeBytes: item.sizeBytes,
+          selectedByDefault: item.selectedByDefault,
+        })),
+        totalItemsListed: inventory.items.length,
+        requiresConfirmationNotice: inventory.requiresConfirmationNotice,
+        instruction:
+          'L’inventaire détaillé est déjà affiché dans une carte interactive avec cases à cocher et bouton de clonage. Résume clairement son contenu à Babacar (type, titre, structure, documents, images, scripts/styles, médias, archives, liens ou fichiers code) et demande-lui explicitement s’il souhaite tout cloner ou seulement certaines catégories. N’appelle JAMAIS clone_link_content avant sa confirmation explicite.',
+      };
+    } catch (err) {
+      return {
+        inventoried: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible d’inventorier ce lien public.',
+      };
+    }
+  }
+
+  if (name === 'clone_link_content') {
+    const inventoryId =
+      typeof args.inventoryId === 'string' ? args.inventoryId.trim() : '';
+    const explicitConfirmed = args.explicitConfirmed === true;
+    const allowedCategories = new Set<LinkResourceCategory>([
+      'page',
+      'document',
+      'image',
+      'media',
+      'stylesheet',
+      'script',
+      'archive',
+      'code',
+      'link',
+    ]);
+    const selectedCategories = Array.isArray(args.selectedCategories)
+      ? args.selectedCategories
+          .filter((v): v is string => typeof v === 'string')
+          .map((v) => v.trim().toLowerCase() as LinkResourceCategory)
+          .filter((v) => allowedCategories.has(v))
+      : undefined;
+    const selectedItemIds = Array.isArray(args.selectedItemIds)
+      ? args.selectedItemIds
+          .filter((v): v is string => typeof v === 'string')
+          .map((v) => v.trim())
+          .filter(Boolean)
+          .slice(0, 60)
+      : undefined;
+    const customName =
+      typeof args.customName === 'string' && args.customName.trim()
+        ? args.customName.trim()
+        : undefined;
+
+    if (!inventoryId) {
+      return {
+        cloned: false,
+        error:
+          'inventoryId manquant : lancez d’abord inventory_link_content, présentez l’inventaire à Babacar et attendez sa confirmation.',
+      };
+    }
+    if (!explicitConfirmed) {
+      return {
+        cloned: false,
+        error:
+          'Confirmation explicite requise avant de cloner. Présentez d’abord l’inventaire et attendez la demande explicite de Babacar.',
+      };
+    }
+    try {
+      const cloneResult = await cloneLinkFromInventory({
+        inventoryId,
+        explicitConfirmed: true,
+        selectedCategories:
+          selectedCategories && selectedCategories.length > 0
+            ? selectedCategories
+            : undefined,
+        selectedItemIds:
+          selectedItemIds && selectedItemIds.length > 0
+            ? selectedItemIds
+            : undefined,
+        customName,
+        githubToken: !context.isThirdPartySession
+          ? context.githubToken
+          : undefined,
+      });
+      context.onLinkClone?.(cloneResult);
+      context.onShareCreated?.(cloneResult.share);
+      if (cloneResult.codeProject) {
+        context.onCodeProjectCreated?.(cloneResult.codeProject);
+      }
+      return {
+        cloned: true,
+        title: cloneResult.title,
+        sourceUrl: cloneResult.sourceUrl,
+        sourceKind: cloneResult.sourceKind,
+        clonedCount: cloneResult.clonedCount,
+        skippedCount: cloneResult.skippedCount,
+        totalBytes: cloneResult.totalBytes,
+        sharePublicUrl: cloneResult.share.publicUrl,
+        shareDownloadUrl: `${cloneResult.share.rawUrl}?download=1`,
+        codeProjectId: cloneResult.codeProject?.id,
+        instruction:
+          'Le clonage est terminé et la carte de résultat (téléchargement ZIP, lien de partage et accès Studio Code si applicable) est affichée dans la discussion. Confirme sobrement à Babacar le nombre d’éléments clonés, éventuels éléments ignorés, et les liens disponibles.',
+      };
+    } catch (err) {
+      return {
+        cloned: false,
+        reason: err instanceof LinkInventoryError ? err.code : undefined,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de cloner le contenu depuis cet inventaire.',
       };
     }
   }
@@ -5483,6 +5696,10 @@ async function startServer() {
               sendEvent({ type: 'phoneActivity', result }),
             onPhoneAuthNeeded: (prompt) =>
               sendEvent({ type: 'phoneAuthPrompt', prompt }),
+            onLinkInventory: (result) =>
+              sendEvent({ type: 'linkInventory', result }),
+            onLinkClone: (result) =>
+              sendEvent({ type: 'linkClone', result }),
           });
           functionResponseParts.push({
             functionResponse: {
@@ -6541,6 +6758,127 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  app.post('/api/link/inventory', requireSoraAuth, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedRequestOrigin(req.headers.origin, req)) {
+      res.status(403).json({ error: 'Origine non autorisée.' });
+      return;
+    }
+    const body = req.body as { url?: unknown };
+    const url = typeof body?.url === 'string' ? body.url.trim() : '';
+    if (!url) {
+      res.status(400).json({
+        error: 'Indiquez un lien public http:// ou https:// à inventorier.',
+      });
+      return;
+    }
+    const { session: ghSession } = getGitHubSessionFromRequest(req);
+    try {
+      const inventory = await inventoryLinkContent(url, {
+        githubToken: ghSession?.accessToken,
+      });
+      res.json({ inventory });
+    } catch (err) {
+      if (err instanceof LinkInventoryError) {
+        res.status(err.status).json({ error: err.message, reason: err.code });
+        return;
+      }
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible d’inventorier ce lien.',
+      });
+    }
+  });
+
+  app.post('/api/link/clone', requireSoraAuth, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedRequestOrigin(req.headers.origin, req)) {
+      res.status(403).json({ error: 'Origine non autorisée.' });
+      return;
+    }
+    const body = req.body as {
+      inventoryId?: unknown;
+      explicitConfirmed?: unknown;
+      selectedItemIds?: unknown;
+      selectedCategories?: unknown;
+      customName?: unknown;
+    };
+    const inventoryId =
+      typeof body?.inventoryId === 'string' ? body.inventoryId.trim() : '';
+    const explicitConfirmed = body?.explicitConfirmed === true;
+    if (!inventoryId) {
+      res.status(400).json({
+        error: 'inventoryId requis : commencez par inventorier le lien avant de le cloner.',
+      });
+      return;
+    }
+    if (!explicitConfirmed) {
+      res.status(400).json({
+        error: 'Confirmation explicite requise après consultation de l’inventaire.',
+      });
+      return;
+    }
+    const allowedCategories = new Set<LinkResourceCategory>([
+      'page',
+      'document',
+      'image',
+      'media',
+      'stylesheet',
+      'script',
+      'archive',
+      'code',
+      'link',
+    ]);
+    const selectedCategories = Array.isArray(body?.selectedCategories)
+      ? body.selectedCategories
+          .filter((v): v is string => typeof v === 'string')
+          .map((v) => v.trim().toLowerCase() as LinkResourceCategory)
+          .filter((v) => allowedCategories.has(v))
+      : undefined;
+    const selectedItemIds = Array.isArray(body?.selectedItemIds)
+      ? body.selectedItemIds
+          .filter((v): v is string => typeof v === 'string')
+          .map((v) => v.trim())
+          .filter(Boolean)
+          .slice(0, 60)
+      : undefined;
+    const customName =
+      typeof body?.customName === 'string' && body.customName.trim()
+        ? body.customName.trim()
+        : undefined;
+    const { session: ghSession } = getGitHubSessionFromRequest(req);
+    try {
+      const result = await cloneLinkFromInventory({
+        inventoryId,
+        explicitConfirmed: true,
+        selectedItemIds:
+          selectedItemIds && selectedItemIds.length > 0
+            ? selectedItemIds
+            : undefined,
+        selectedCategories:
+          selectedCategories && selectedCategories.length > 0
+            ? selectedCategories
+            : undefined,
+        customName,
+        githubToken: ghSession?.accessToken,
+      });
+      res.status(201).json({ result });
+    } catch (err) {
+      if (err instanceof LinkInventoryError) {
+        res.status(err.status).json({ error: err.message, reason: err.code });
+        return;
+      }
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de cloner le contenu de ce lien.',
+      });
+    }
+  });
+
   if (process.env.NODE_ENV === 'production') {
     const distPath = path.resolve(__dirname, 'dist');
     const assetsPath = path.join(distPath, 'assets');
@@ -7221,6 +7559,10 @@ async function startServer() {
                 safeSend({ type: 'phoneActivity', result }),
               onPhoneAuthNeeded: (prompt) =>
                 safeSend({ type: 'phoneAuthPrompt', prompt }),
+              onLinkInventory: (result) =>
+                safeSend({ type: 'linkInventory', result }),
+              onLinkClone: (result) =>
+                safeSend({ type: 'linkClone', result }),
             }
           );
           if (isWebTool) {
@@ -7904,6 +8246,10 @@ async function startServer() {
                         safeSend({ type: 'phoneActivity', result }),
                       onPhoneAuthNeeded: (prompt) =>
                         safeSend({ type: 'phoneAuthPrompt', prompt }),
+                      onLinkInventory: (result) =>
+                        safeSend({ type: 'linkInventory', result }),
+                      onLinkClone: (result) =>
+                        safeSend({ type: 'linkClone', result }),
                     }
                   );
                   if (isWebTool) {

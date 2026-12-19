@@ -7,6 +7,8 @@ import type {
   GmailInboxInventoryResult,
   GmailPlatformInventoryResult,
   GroundingSource,
+  LinkCloneResult,
+  LinkInventoryResult,
   MemoryItem,
   MemoryMutationEvent,
   OsintFinding,
@@ -71,6 +73,8 @@ interface UseSoraLiveAudioOptions {
   onPhoneAnalysis?: (result: PhoneNumberAnalysisResult) => void;
   onPhoneActivity?: (result: PhoneActivityReport) => void;
   onPhoneAuthNeeded?: (prompt: PhoneInspectionPrompt) => void;
+  onLinkInventory?: (result: LinkInventoryResult) => void;
+  onLinkClone?: (result: LinkCloneResult) => void;
 }
 
 const HEADSET_LABEL_RE =
@@ -1039,7 +1043,9 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
             | GmailInboxInventoryResult
             | EmailPublicFootprintResult
             | PhoneNumberAnalysisResult
-            | PhoneActivityReport;
+            | PhoneActivityReport
+            | LinkInventoryResult
+            | LinkCloneResult;
           prompt?: GmailAuthPrompt | PhoneInspectionPrompt;
           voiceName?: string;
         };
@@ -1214,6 +1220,12 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           callbacksRef.current.onPhoneAuthNeeded?.(
             msg.prompt as PhoneInspectionPrompt
           );
+        } else if (msg.type === 'linkInventory' && msg.result) {
+          callbacksRef.current.onLinkInventory?.(
+            msg.result as LinkInventoryResult
+          );
+        } else if (msg.type === 'linkClone' && msg.result) {
+          callbacksRef.current.onLinkClone?.(msg.result as LinkCloneResult);
         } else if (msg.type === 'closed') {
           if (hangupPendingRef.current || msg.graceful) {
             hangupPendingRef.current = true;

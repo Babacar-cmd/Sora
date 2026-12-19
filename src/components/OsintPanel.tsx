@@ -7,6 +7,7 @@ import {
   Inbox,
   KeyRound,
   Layers,
+  Link2,
   Loader2,
   LogOut,
   Mail,
@@ -20,15 +21,19 @@ import {
   Upload,
 } from 'lucide-react';
 import type {
+  CodeProject,
   EmailPublicFootprintResult,
   ExternalMailSessionInfo,
   GmailAuthPrompt,
   GmailInboxInventoryResult,
   GmailPlatformInventoryResult,
+  LinkCloneResult,
+  LinkInventoryResult,
   OsintFinding,
   PhoneActivityReport,
   PhoneBackupSessionInfo,
   PhoneNumberAnalysisResult,
+  SharedResource,
 } from '../types/sora';
 import {
   getAllImapSessions,
@@ -61,21 +66,31 @@ import {
   GmailPlatformsCard,
 } from './GmailInventoryCards';
 import { PhoneActivityCard, PhoneAnalysisCard } from './PhoneInventoryCards';
+import {
+  LinkCloneResultCard,
+  LinkInventoryCard,
+} from './LinkCloneCards';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface OsintPanelProps {
   findings: OsintFinding[];
   onAddFindings: (items: OsintFinding[]) => void;
   onAskSoraAboutFinding: (finding: OsintFinding) => void;
+  onShareCreated?: (share: SharedResource) => void;
+  onCodeProjectCreated?: (project: CodeProject) => void;
+  onOpenInStudio?: (project: CodeProject) => void;
 }
 
 export function OsintPanel({
   findings,
   onAddFindings,
   onAskSoraAboutFinding,
+  onShareCreated,
+  onCodeProjectCreated,
+  onOpenInStudio,
 }: OsintPanelProps) {
   const [mode, setMode] = useState<
-    'domain' | 'audit' | 'email' | 'gmail' | 'phone'
+    'domain' | 'audit' | 'email' | 'gmail' | 'phone' | 'link'
   >('domain');
   const [target, setTarget] = useState('');
   const [authorized, setAuthorized] = useState(false);
@@ -179,6 +194,19 @@ export function OsintPanel({
   const [phoneLoadingActivity, setPhoneLoadingActivity] = useState(false);
   const [phoneActivity, setPhoneActivity] =
     useState<PhoneActivityReport | null>(null);
+
+  // Two-step public link inventory -> explicit clone state
+  const [linkUrlInput, setLinkUrlInput] = useState('');
+  const [linkInventoryLoading, setLinkInventoryLoading] = useState(false);
+  const [linkInventoryError, setLinkInventoryError] = useState<string | null>(
+    null
+  );
+  const [linkInventoryResult, setLinkInventoryResult] =
+    useState<LinkInventoryResult | null>(null);
+  const [linkCloning, setLinkCloning] = useState(false);
+  const [linkCloneError, setLinkCloneError] = useState<string | null>(null);
+  const [linkCloneResult, setLinkCloneResult] =
+    useState<LinkCloneResult | null>(null);
 
   useEffect(() => {
     return onGmailSessionChange(() => {
@@ -434,9 +462,104 @@ export function OsintPanel({
     }
   };
 
+  const handleInventoryLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLinkInventoryError(null);
+    setLinkCloneError(null);
+    setLinkCloneResult(null);
+    const clean = linkUrlInput.trim();
+    if (!clean) {
+      setLinkInventoryError(
+        'Saisissez une URL publique http:// ou https:// à inventorier.'
+      );
+      return;
+    }
+    setLinkInventoryLoading(true);
+    try {
+      const res = await fetch('/api/link/inventory', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        credentials: 'include',
+        body: JSON.stringify({ url: clean }),
+      });
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        inventory?: LinkInventoryResult;
+        error?: string;
+      };
+      if (!res.ok || !data.inventory) {
+        setLinkInventoryError(
+          data.error || 'Impossible d’inventorier ce lien public.'
+        );
+        return;
+      }
+      setLinkInventoryResult(data.inventory);
+    } catch (err) {
+      setLinkInventoryError(
+        err instanceof Error
+          ? err.message
+          : 'Erreur réseau lors de l’inventaire du lien.'
+      );
+    } finally {
+      setLinkInventoryLoading(false);
+    }
+  };
+
+  const handleCloneLinkFromInventory = async (options: {
+    inventoryId: string;
+    selectedItemIds: string[];
+    customName?: string;
+  }) => {
+    setLinkCloneError(null);
+    setLinkCloning(true);
+    try {
+      const res = await fetch('/api/link/clone', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        credentials: 'include',
+        body: JSON.stringify({
+          inventoryId: options.inventoryId,
+          explicitConfirmed: true,
+          selectedItemIds: options.selectedItemIds,
+          customName: options.customName,
+        }),
+      });
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        result?: LinkCloneResult;
+        error?: string;
+      };
+      if (!res.ok || !data.result) {
+        setLinkCloneError(
+          data.error || 'Impossible de cloner le contenu sélectionné.'
+        );
+        return;
+      }
+      setLinkCloneResult(data.result);
+      if (data.result.share) onShareCreated?.(data.result.share);
+      if (data.result.codeProject) {
+        onCodeProjectCreated?.(data.result.codeProject);
+      }
+    } catch (err) {
+      setLinkCloneError(
+        err instanceof Error
+          ? err.message
+          : 'Erreur réseau lors du clonage du lien.'
+      );
+    } finally {
+      setLinkCloning(false);
+    }
+  };
+
   const handleInspect = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (mode === 'gmail' || mode === 'phone') return;
+    if (mode === 'gmail' || mode === 'phone' || mode === 'link') return;
     setError(null);
     const clean = target.trim();
     if (!clean) return;
@@ -1171,6 +1294,23 @@ export function OsintPanel({
           >
             <Phone className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
             <span>Téléphone &amp; Journaux</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('link');
+              setError(null);
+              setLinkInventoryError(null);
+              setLinkCloneError(null);
+            }}
+            className={`min-h-[42px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              mode === 'link'
+                ? 'bg-white dark:bg-[#232B31] text-[#18181B] dark:text-white shadow-xs'
+                : 'text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-white'
+            }`}
+          >
+            <Link2 className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+            <span>Inventaire &amp; Clone</span>
           </button>
         </div>
       </div>
@@ -2289,6 +2429,95 @@ export function OsintPanel({
           )}
 
           {phoneActivity && <PhoneActivityCard report={phoneActivity} />}
+        </div>
+      ) : mode === 'link' ? (
+        <div className="mt-6 space-y-6">
+          <div className="p-5 sm:p-6 bg-white dark:bg-[#151A1E] border border-[#E6E5DF] dark:border-[#252D33] rounded-2xl space-y-4">
+            <div className="space-y-1">
+              <h3 className="text-base font-semibold text-[#18181B] dark:text-[#F5F4EF]">
+                Inventaire préalable puis clonage contrôlé d’un lien public
+              </h3>
+              <p className="text-sm text-[#52525B] dark:text-[#A1A1AA] leading-relaxed">
+                Étape 1 : Sora inspecte le contenu du lien (page web, dépôt GitHub, archive ZIP ou fichier direct) sans rien cloner. Étape 2 : vous choisissez les éléments à récupérer dans une archive ZIP téléchargeable.
+              </p>
+            </div>
+
+            <form
+              onSubmit={handleInventoryLink}
+              className="flex flex-col sm:flex-row gap-2.5"
+            >
+              <input
+                type="url"
+                value={linkUrlInput}
+                onChange={(e) => setLinkUrlInput(e.target.value)}
+                placeholder="https://exemple.com/page, https://github.com/owner/repo, PDF ou ZIP…"
+                className="flex-1 min-w-0 px-3.5 py-2.5 text-sm bg-[#FAF9F6] dark:bg-[#0E1113] border border-[#DCDCD5] dark:border-[#2C353C] rounded-lg text-[#18181B] dark:text-[#F5F4EF] placeholder:text-[#9CA3AF] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF]"
+                required
+              />
+              <button
+                type="submit"
+                disabled={linkInventoryLoading}
+                className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#2DD4BF] dark:text-[#0E1113] dark:hover:bg-[#14B8A6] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+              >
+                {linkInventoryLoading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Inventaire en cours…</span>
+                  </>
+                ) : (
+                  <>
+                    <Search className="w-4 h-4" />
+                    <span>Inventorier le lien</span>
+                  </>
+                )}
+              </button>
+            </form>
+
+            {linkInventoryError && (
+              <p
+                role="alert"
+                className="text-sm text-[#B91C1C] dark:text-[#FCA5A5]"
+              >
+                {linkInventoryError}
+              </p>
+            )}
+          </div>
+
+          {linkInventoryLoading && (
+            <div className="p-5 bg-white dark:bg-[#151A1E] border border-[#E6E5DF] dark:border-[#252D33] rounded-xl space-y-3 animate-pulse">
+              <div className="h-4 w-48 rounded bg-[#EAE9E2] dark:bg-[#232B31]" />
+              <div className="h-6 w-2/3 rounded bg-[#EAE9E2] dark:bg-[#232B31]" />
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+                <div className="h-14 rounded-lg bg-[#F0EFE9] dark:bg-[#1D2429]" />
+                <div className="h-14 rounded-lg bg-[#F0EFE9] dark:bg-[#1D2429]" />
+                <div className="h-14 rounded-lg bg-[#F0EFE9] dark:bg-[#1D2429]" />
+                <div className="h-14 rounded-lg bg-[#F0EFE9] dark:bg-[#1D2429]" />
+              </div>
+            </div>
+          )}
+
+          {!linkInventoryLoading && linkInventoryResult && (
+            <LinkInventoryCard
+              data={linkInventoryResult}
+              cloning={linkCloning}
+              cloneError={linkCloneError}
+              clonedResult={linkCloneResult}
+              onClone={handleCloneLinkFromInventory}
+            />
+          )}
+
+          {linkCloneResult && (
+            <LinkCloneResultCard
+              data={linkCloneResult}
+              onOpenInStudio={onOpenInStudio}
+            />
+          )}
+
+          {!linkInventoryLoading && !linkInventoryResult && !linkInventoryError && (
+            <div className="py-12 text-center border border-dashed border-[#DCDCD5] dark:border-[#2A3339] rounded-xl text-sm text-[#71717A] dark:text-[#9CA3AF]">
+              Collez un lien public ci-dessus pour obtenir d’abord son inventaire complet, ou demandez directement à Sora dans la discussion.
+            </div>
+          )}
         </div>
       ) : (
         <>
