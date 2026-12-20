@@ -114,6 +114,7 @@ import {
   submitConsentLocation,
 } from './server/phoneLocation.ts';
 import { buildEthicalHackingLesson } from './server/ethicalHacking.ts';
+import { buildSecurityAuditReport } from './server/securityAuditReport.ts';
 import type {
   DeviceFileCategory,
   DeviceInventoryPrompt,
@@ -123,6 +124,7 @@ import type {
   LinkResourceCategory,
   PhoneLocationShare,
   PrivateLinkAuthMode,
+  SecurityAuditReport,
 } from './src/types/sora.ts';
 import { generatePrototypeScreens } from './server/prototypeEngine.ts';
 import {
@@ -1473,6 +1475,127 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
       required: ['title', 'track', 'difficulty', 'summary', 'keyConcepts', 'quiz'],
     },
   },
+  {
+    name: 'create_security_audit_report',
+    description:
+      'Génère un rapport d’audit cybersécurité structuré et interactif (classé de Critique à Faible avec scores CVSS v3.1 officiels calculés côté serveur, impacts métiers, causes racines, matrice STRIDE, méthodologie de scan actif autorisé conforme à la Loi n° 2008-11, plan de remédiation priorisé P0–P3 et correctifs de code sécurisés). Interdiction absolue d’inclure des outils d’exploitation, malwares ou scripts malveillants.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        title: {
+          type: Type.STRING,
+          description: 'Titre du rapport (ex. Audit de sécurité & STRIDE — API Paiements).',
+        },
+        target: {
+          type: Type.STRING,
+          description: 'Système, application, dépôt ou domaine autorisé concerné.',
+        },
+        auditType: {
+          type: Type.STRING,
+          description:
+            'web_passive | code_review | stride_threat_model | active_methodology | full_architecture.',
+        },
+        scope: {
+          type: Type.STRING,
+          description: 'Périmètre exact autorisé et limites éventuelles de l’analyse.',
+        },
+        executiveSummary: {
+          type: Type.STRING,
+          description: 'Synthèse exécutive claire pour la direction et l’équipe technique.',
+        },
+        findings: {
+          type: Type.ARRAY,
+          description: 'Constats de vulnérabilité avec métriques CVSS v3.1 (le score officiel sera recalculé mathématiquement côté serveur).',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              cvssVector: {
+                type: Type.STRING,
+                description: 'Vecteur CVSS v3.1 optionnel (ex. CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N).',
+              },
+              cvss: {
+                type: Type.OBJECT,
+                properties: {
+                  attackVector: { type: Type.STRING },
+                  attackComplexity: { type: Type.STRING },
+                  privilegesRequired: { type: Type.STRING },
+                  userInteraction: { type: Type.STRING },
+                  scope: { type: Type.STRING },
+                  confidentiality: { type: Type.STRING },
+                  integrity: { type: Type.STRING },
+                  availability: { type: Type.STRING },
+                },
+              },
+              owasp: { type: Type.STRING },
+              stride: { type: Type.STRING, description: 'S | T | R | I | D | E' },
+              affectedComponent: { type: Type.STRING },
+              businessImpact: { type: Type.STRING },
+              rootCause: { type: Type.STRING },
+              remediation: { type: Type.STRING },
+              remediationPriority: { type: Type.STRING, description: 'P0 | P1 | P2 | P3' },
+              secureCodeFix: {
+                type: Type.OBJECT,
+                properties: {
+                  label: { type: Type.STRING },
+                  language: { type: Type.STRING },
+                  beforePattern: { type: Type.STRING },
+                  afterCode: { type: Type.STRING },
+                },
+                required: ['label', 'language', 'afterCode'],
+              },
+            },
+            required: ['title', 'businessImpact', 'rootCause', 'remediation'],
+          },
+        },
+        strideMatrix: {
+          type: Type.ARRAY,
+          description: 'Scénarios de menaces STRIDE optionnels mais recommandés.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              category: { type: Type.STRING, description: 'S | T | R | I | D | E' },
+              targetAsset: { type: Type.STRING },
+              threat: { type: Type.STRING },
+              likelihood: { type: Type.STRING, description: 'faible | moyenne | élevée' },
+              mitigation: { type: Type.STRING },
+            },
+            required: ['category', 'threat', 'mitigation'],
+          },
+        },
+        authorizedScanPlan: {
+          type: Type.ARRAY,
+          description: 'Phases de méthodologie pour des scans actifs strictement autorisés (sans outil d’exploitation ni script malveillant).',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              phase: { type: Type.STRING },
+              objective: { type: Type.STRING },
+              authorizedScopeRule: { type: Type.STRING },
+              safeguards: { type: Type.ARRAY, items: { type: Type.STRING } },
+              expectedArtifacts: { type: Type.ARRAY, items: { type: Type.STRING } },
+            },
+            required: ['phase', 'objective'],
+          },
+        },
+        remediationRoadmap: {
+          type: Type.ARRAY,
+          description: 'Plan de remédiation priorisé P0 à P3 (auto-généré depuis les constats si omis).',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              priority: { type: Type.STRING, description: 'P0 | P1 | P2 | P3' },
+              horizon: { type: Type.STRING },
+              action: { type: Type.STRING },
+              findingRefs: { type: Type.ARRAY, items: { type: Type.STRING } },
+            },
+            required: ['priority', 'action'],
+          },
+        },
+      },
+      required: ['title', 'target', 'auditType', 'executiveSummary'],
+    },
+  },
 ];
 
 const searchWebTool: FunctionDeclaration = {
@@ -1606,6 +1729,7 @@ async function executeSoraTool(
     onLinkInventory?: (result: LinkInventoryResult) => void;
     onLinkClone?: (result: LinkCloneResult) => void;
     onEthicalHackingLesson?: (lesson: EthicalHackingLesson) => void;
+    onSecurityAuditReport?: (report: SecurityAuditReport) => void;
   }
 ): Promise<Record<string, unknown>> {
   if (name === 'save_memory') {
@@ -2164,6 +2288,33 @@ async function executeSoraTool(
       hasCodeComparison: Boolean(lesson.vulnerableVsSecure),
       instruction:
         'Accompagne chaleureusement cette fiche de cours interactive qui vient d’apparaître dans la discussion (onglets Cours, Code comparé, Labo sûr, Quiz). Résume les points essentiels avec pédagogie, rappelle brièvement le cadre éthique/autorisé et invite Babacar à faire le quiz ou à passer à l’étape suivante. Ne réécris pas tout le quiz ni le code mot pour mot dans ton texte.',
+    };
+  }
+
+  if (name === 'create_security_audit_report') {
+    const report = buildSecurityAuditReport({
+      title: args.title,
+      target: args.target,
+      auditType: args.auditType,
+      scope: args.scope,
+      executiveSummary: args.executiveSummary,
+      findings: args.findings,
+      strideMatrix: args.strideMatrix,
+      authorizedScanPlan: args.authorizedScanPlan,
+      remediationRoadmap: args.remediationRoadmap,
+    });
+    context.onSecurityAuditReport?.(report);
+    return {
+      created: true,
+      reportId: report.id,
+      title: report.title,
+      overallRiskLevel: report.overallRiskLevel,
+      summaryBySeverity: report.summaryBySeverity,
+      findingsCount: report.findings.length,
+      strideCount: report.strideMatrix.length,
+      scanPhasesCount: report.authorizedScanPlan.length,
+      instruction:
+        'Le rapport structuré d’audit cybersécurité (scores CVSS v3.1 officiels recalculés, constats classés de Critique à Faible, matrice STRIDE, méthodologie de scan actif autorisé, plan P0–P3 et export Markdown) s’affiche déjà directement dans la discussion. Présente une synthèse exécutive concise et propose d’approfondir un constat, d’appliquer un correctif ou d’exporter le rapport en PDF/Word/PowerPoint.',
     };
   }
 
@@ -6069,6 +6220,8 @@ async function startServer() {
               sendEvent({ type: 'linkClone', result }),
             onEthicalHackingLesson: (lesson) =>
               sendEvent({ type: 'ethicalHackingLesson', lesson }),
+            onSecurityAuditReport: (report) =>
+              sendEvent({ type: 'securityAuditReport', report }),
           });
           functionResponseParts.push({
             functionResponse: {
@@ -8043,6 +8196,8 @@ async function startServer() {
                 safeSend({ type: 'linkClone', result }),
               onEthicalHackingLesson: (lesson) =>
                 safeSend({ type: 'ethicalHackingLesson', lesson }),
+              onSecurityAuditReport: (report) =>
+                safeSend({ type: 'securityAuditReport', report }),
             }
           );
           if (isWebTool) {
@@ -8736,6 +8891,8 @@ async function startServer() {
                         safeSend({ type: 'linkClone', result }),
                       onEthicalHackingLesson: (lesson) =>
                         safeSend({ type: 'ethicalHackingLesson', lesson }),
+                      onSecurityAuditReport: (report) =>
+                        safeSend({ type: 'securityAuditReport', report }),
                     }
                   );
                   if (isWebTool) {

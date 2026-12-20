@@ -66,6 +66,7 @@ import {
 } from './components/LinkCloneCards';
 import { DeviceInventoryChatCard } from './components/DeviceInventoryPanel';
 import { EthicalHackingLessonCard } from './components/EthicalHackingCards';
+import { SecurityAuditReportCard } from './components/SecurityAuditReportCard';
 import { MemoryPanel } from './components/MemoryPanel';
 import { OsintPanel } from './components/OsintPanel';
 import { PanelBriefingCard } from './components/PanelBriefingCard';
@@ -118,6 +119,7 @@ import {
   type PhoneLocationShare,
   type PhoneNumberAnalysisResult,
   type PrototypeScreen,
+  type SecurityAuditReport,
   type SharedResource,
   type SocialMediaResult,
   type UnifiedAppLinkItem,
@@ -348,6 +350,7 @@ export default function App() {
   const pendingLiveDeviceInventoryPromptRef =
     useRef<DeviceInventoryPrompt | null>(null);
   const pendingLiveEthicalLessonRef = useRef<EthicalHackingLesson | null>(null);
+  const pendingLiveSecurityReportRef = useRef<SecurityAuditReport | null>(null);
   const [cloningLinkMsgId, setCloningLinkMsgId] = useState<string | null>(null);
   const [linkCloneErrorByMsgId, setLinkCloneErrorByMsgId] = useState<
     Record<string, string>
@@ -639,6 +642,9 @@ export default function App() {
           const pendingEthicalLesson =
             pendingLiveEthicalLessonRef.current ?? undefined;
           pendingLiveEthicalLessonRef.current = null;
+          const pendingSecurityReport =
+            pendingLiveSecurityReportRef.current ?? undefined;
+          pendingLiveSecurityReportRef.current = null;
           return [
             ...prev,
             {
@@ -668,6 +674,7 @@ export default function App() {
               linkClone: pendingLinkClone,
               deviceInventoryPrompt: pendingDeviceInventoryPrompt,
               ethicalHackingLesson: pendingEthicalLesson,
+              securityAuditReport: pendingSecurityReport,
             },
           ];
         });
@@ -1168,6 +1175,22 @@ export default function App() {
     []
   );
 
+  const handleLiveSecurityAuditReport = useCallback(
+    (report: SecurityAuditReport) => {
+      const currentId = liveSoraMsgIdRef.current;
+      if (currentId) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === currentId ? { ...m, securityAuditReport: report } : m
+          )
+        );
+        return;
+      }
+      pendingLiveSecurityReportRef.current = report;
+    },
+    []
+  );
+
   const recentHistory = useMemo(
     () =>
       messages
@@ -1209,6 +1232,7 @@ export default function App() {
     onLinkClone: handleLiveLinkClone,
     onDeviceInventoryPrompt: handleLiveDeviceInventoryPrompt,
     onEthicalHackingLesson: handleLiveEthicalHackingLesson,
+    onSecurityAuditReport: handleLiveSecurityAuditReport,
   });
 
   const syncedLiveContextKeyRef = useRef<string | null>(null);
@@ -1907,6 +1931,7 @@ export default function App() {
     let turnLinkClone: LinkCloneResult | undefined;
     let turnDeviceInventoryPrompt: DeviceInventoryPrompt | undefined;
     let turnEthicalLesson: EthicalHackingLesson | undefined;
+    let turnSecurityReport: SecurityAuditReport | undefined;
 
     try {
       const response = await fetch('/api/chat', {
@@ -1980,6 +2005,7 @@ export default function App() {
               | DeviceInventoryPrompt;
             share?: PhoneLocationShare;
             lesson?: EthicalHackingLesson;
+            report?: SecurityAuditReport;
           };
           try {
             evt = JSON.parse(jsonStr);
@@ -2240,6 +2266,15 @@ export default function App() {
                   : m
               )
             );
+          } else if (evt.type === 'securityAuditReport' && evt.report) {
+            turnSecurityReport = evt.report as SecurityAuditReport;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? { ...m, securityAuditReport: turnSecurityReport }
+                  : m
+              )
+            );
           } else if (evt.type === 'error') {
             throw new Error(evt.message || 'Erreur lors de la génération.');
           }
@@ -2281,6 +2316,7 @@ export default function App() {
                 linkClone: turnLinkClone,
                 deviceInventoryPrompt: turnDeviceInventoryPrompt,
                 ethicalHackingLesson: turnEthicalLesson,
+                securityAuditReport: turnSecurityReport,
                 isStreaming: false,
               }
             : m
@@ -2324,6 +2360,7 @@ export default function App() {
     pendingLiveLinkCloneRef.current = null;
     pendingLiveDeviceInventoryPromptRef.current = null;
     pendingLiveEthicalLessonRef.current = null;
+    pendingLiveSecurityReportRef.current = null;
     setLinkCloneErrorByMsgId({});
     setMessages([]);
     setPendingAttachments([]);
@@ -3457,6 +3494,18 @@ export default function App() {
                                       setMode('mixed');
                                     }
                                     void handleSendText(topicPrompt);
+                                  }}
+                                />
+                              )}
+
+                              {msg.securityAuditReport && (
+                                <SecurityAuditReportCard
+                                  report={msg.securityAuditReport}
+                                  onExportDeck={(deckPrompt) => {
+                                    if (mode === 'voice') {
+                                      setMode('mixed');
+                                    }
+                                    void handleSendText(deckPrompt);
                                   }}
                                 />
                               )}

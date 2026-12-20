@@ -715,6 +715,87 @@ export interface EthicalHackingLesson {
   createdAt: number;
 }
 
+export type SecurityAuditSeverity =
+  | 'critique'
+  | 'élevée'
+  | 'moyenne'
+  | 'faible';
+
+export type StrideCategory = 'S' | 'T' | 'R' | 'I' | 'D' | 'E';
+
+export type SecurityAuditType =
+  | 'web_passive'
+  | 'code_review'
+  | 'stride_threat_model'
+  | 'active_methodology'
+  | 'full_architecture';
+
+export interface SecurityAuditFindingItem {
+  id: string;
+  title: string;
+  severity: SecurityAuditSeverity;
+  cvssScore: number;
+  cvssVector: string;
+  impactScore: number;
+  exploitabilityScore: number;
+  owasp?: string;
+  stride?: StrideCategory;
+  strideLabel?: string;
+  affectedComponent: string;
+  businessImpact: string;
+  rootCause: string;
+  remediation: string;
+  remediationPriority: 'P0' | 'P1' | 'P2' | 'P3';
+  secureCodeFix?: {
+    label: string;
+    language: string;
+    beforePattern?: string;
+    afterCode: string;
+  };
+}
+
+export interface StrideThreatScenario {
+  category: StrideCategory;
+  categoryLabel: string;
+  targetAsset: string;
+  threat: string;
+  likelihood: 'faible' | 'moyenne' | 'élevée';
+  mitigation: string;
+}
+
+export interface ActiveScanMethodologyPhase {
+  phase: string;
+  objective: string;
+  authorizedScopeRule: string;
+  safeguards: string[];
+  expectedArtifacts: string[];
+}
+
+export interface SecurityAuditRemediationStep {
+  priority: 'P0' | 'P1' | 'P2' | 'P3';
+  horizon: string;
+  action: string;
+  findingRefs: string[];
+}
+
+export interface SecurityAuditReport {
+  id: string;
+  title: string;
+  target: string;
+  auditType: SecurityAuditType;
+  auditTypeLabel: string;
+  scope: string;
+  legalBasis: string;
+  executiveSummary: string;
+  overallRiskLevel: SecurityAuditSeverity | 'faible';
+  summaryBySeverity: Record<SecurityAuditSeverity, number>;
+  findings: SecurityAuditFindingItem[];
+  strideMatrix: StrideThreatScenario[];
+  authorizedScanPlan: ActiveScanMethodologyPhase[];
+  remediationRoadmap: SecurityAuditRemediationStep[];
+  createdAt: number;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'sora';
@@ -745,6 +826,7 @@ export interface ChatMessage {
   linkInventory?: LinkInventoryResult;
   linkClone?: LinkCloneResult;
   ethicalHackingLesson?: EthicalHackingLesson;
+  securityAuditReport?: SecurityAuditReport;
   isStreaming?: boolean;
   isTranscript?: boolean;
 }
