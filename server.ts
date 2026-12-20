@@ -4495,7 +4495,74 @@ async function buildGeminiAttachmentParts(
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
+
+  // Global defensive HTTP security headers (remédiation audit passif: HSTS, CSP, anti-clickjacking, bannière serveur)
+  app.use((req, res, next) => {
+    const isProduction = process.env.NODE_ENV === 'production';
+    const host = (req.get('host') || '').toLowerCase();
+    const isAiStudioPreview =
+      host.startsWith('ais-dev-') || host.startsWith('ais-pre-');
+    const forwardedProto = String(req.get('x-forwarded-proto') || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    const isHttps = req.secure || forwardedProto === 'https';
+
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader(
+      'Permissions-Policy',
+      'camera=(self), microphone=(self), geolocation=(self), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=()'
+    );
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+
+    if (isHttps) {
+      res.setHeader(
+        'Strict-Transport-Security',
+        'max-age=31536000; includeSubDomains'
+      );
+    }
+
+    const frameAncestors =
+      isProduction && !isAiStudioPreview
+        ? "'none'"
+        : "'self' https://aistudio.google.com https://*.google.com";
+
+    if (isProduction && !isAiStudioPreview) {
+      res.setHeader('X-Frame-Options', 'DENY');
+    }
+
+    if (isProduction) {
+      const cspDirectives = [
+        "default-src 'self'",
+        "base-uri 'self'",
+        "object-src 'none'",
+        "script-src 'self' https://apis.google.com https://accounts.google.com",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' https://fonts.gstatic.com data:",
+        "img-src 'self' data: blob: https:",
+        "media-src 'self' data: blob: https:",
+        "connect-src 'self' wss: ws: https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://accounts.google.com https://*.google.com",
+        "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://www.tiktok.com https://www.instagram.com https://www.facebook.com https://www.youtube.com https://www.youtube-nocookie.com https://www.openstreetmap.org",
+        "form-action 'self'",
+        `frame-ancestors ${frameAncestors}`,
+      ];
+      if (isHttps) {
+        cspDirectives.push('upgrade-insecure-requests');
+      }
+      res.setHeader('Content-Security-Policy', cspDirectives.join('; '));
+    } else {
+      res.setHeader(
+        'Content-Security-Policy',
+        `frame-ancestors ${frameAncestors}; object-src 'none'; base-uri 'self'`
+      );
+    }
+
+    next();
+  });
+
   app.use(cookieParser());
   app.use('/api/studio/clone-local', express.json({ limit: '10mb' }));
   app.use(express.json({ limit: '2mb' }));
