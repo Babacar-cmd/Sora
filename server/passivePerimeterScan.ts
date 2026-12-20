@@ -25,7 +25,7 @@ export interface DeclaredPortInput {
   note?: string;
 }
 
-interface PortRule {
+export interface PortRule {
   service: string;
   cvssVector: string;
   owasp: string;
@@ -38,7 +38,7 @@ interface PortRule {
   fixCode: string;
 }
 
-const PORT_SECURITY_KB: Record<number, PortRule> = {
+export const PORT_SECURITY_KB: Record<number, PortRule> = {
   21: {
     service: 'FTP (non chiffré)',
     cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:N',
@@ -266,7 +266,7 @@ const PORT_SECURITY_KB: Record<number, PortRule> = {
   },
 };
 
-function getGenericPortRule(port: number, serviceHint?: string): PortRule {
+export function getGenericPortRule(port: number, serviceHint?: string): PortRule {
   const isHttpAlt = port === 8080 || port === 8000 || port === 8443 || port === 3000;
   return {
     service: serviceHint?.trim() || (isHttpAlt ? `Service Web (${port})` : `Port TCP ${port}`),
@@ -287,7 +287,7 @@ function getGenericPortRule(port: number, serviceHint?: string): PortRule {
   };
 }
 
-function severityFromCvssVector(vector: string): SecurityAuditSeverity {
+export function severityFromCvssVector(vector: string): SecurityAuditSeverity {
   if (vector.includes('C:H/I:H/A:H')) return 'critique';
   if (vector.includes('C:H/I:L') || vector.includes('C:H/I:H')) return 'élevée';
   if (vector.includes('C:L/I:L')) return 'moyenne';

@@ -16,6 +16,7 @@ import {
   Mail,
   MapPin,
   MessageSquare,
+  Network,
   Phone,
   RefreshCw,
   Search,
@@ -26,6 +27,7 @@ import {
   Upload,
 } from 'lucide-react';
 import type {
+  AssetCartographyResult,
   CodeProject,
   DeviceInventorySnapshot,
   EmailPublicFootprintResult,
@@ -86,6 +88,7 @@ import {
 import { DeviceInventoryPanel } from './DeviceInventoryPanel';
 import { EthicalHackingAcademyPanel } from './EthicalHackingCards';
 import { SecurityAuditReportCard } from './SecurityAuditReportCard';
+import { AssetCartographyCard } from './AssetCartographyCard';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface OsintPanelProps {
@@ -139,6 +142,18 @@ export function OsintPanel({
   const [passiveError, setPassiveError] = useState<string | null>(null);
   const [passiveReport, setPassiveReport] =
     useState<SecurityAuditReport | null>(null);
+
+  // Asset cartography (passive public graph + offline Nmap/private import)
+  const cartoFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [cartoMode, setCartoMode] = useState<'passive_public' | 'offline_private_import'>(
+    'passive_public'
+  );
+  const [cartoTarget, setCartoTarget] = useState('');
+  const [cartoRawImport, setCartoRawImport] = useState('');
+  const [cartoAuthorized, setCartoAuthorized] = useState(false);
+  const [cartoLoading, setCartoLoading] = useState(false);
+  const [cartoError, setCartoError] = useState<string | null>(null);
+  const [cartoResult, setCartoResult] = useState<AssetCartographyResult | null>(null);
 
   // Unified Gmail + External IMAP state
   const [gmailConnectedEmail, setGmailConnectedEmail] = useState<string | null>(
@@ -849,6 +864,86 @@ export function OsintPanel({
       setPassiveError('Erreur réseau lors du scan passif.');
     } finally {
       setPassiveLoading(false);
+    }
+  };
+
+  const handleCartoFileSelected = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 2_000_000) {
+      setCartoError('Fichier trop volumineux (maximum 2 Mo).');
+      return;
+    }
+    try {
+      const text = await file.text();
+      setCartoRawImport(text);
+      if (!cartoTarget.trim()) {
+        setCartoTarget(file.name.replace(/\.[^.]+$/, ''));
+      }
+      setCartoError(null);
+    } catch {
+      setCartoError('Impossible de lire ce fichier local.');
+    } finally {
+      if (cartoFileInputRef.current) cartoFileInputRef.current.value = '';
+    }
+  };
+
+  const handleRunCartography = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCartoError(null);
+    if (!cartoAuthorized) {
+      setCartoError(
+        'Veuillez confirmer être propriétaire de ce périmètre ou disposer d’une autorisation écrite explicite (Loi n° 2008-11).'
+      );
+      return;
+    }
+    if (cartoMode === 'passive_public' && !cartoTarget.trim()) {
+      setCartoError('Saisissez un domaine public ou une adresse IP publique.');
+      return;
+    }
+    if (cartoMode === 'offline_private_import' && !cartoRawImport.trim()) {
+      setCartoError(
+        'Importez un fichier ou collez un export Nmap XML (-oX), grepable (-oG), JSON ou une liste ip:port:service.'
+      );
+      return;
+    }
+    setCartoLoading(true);
+    try {
+      const res = await fetch('/api/security/cartography', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          mode: cartoMode,
+          target: cartoTarget.trim() || undefined,
+          rawImport:
+            cartoMode === 'offline_private_import'
+              ? cartoRawImport
+              : undefined,
+          confirmed: true,
+        }),
+      });
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        cartography?: AssetCartographyResult;
+        finding?: OsintFinding;
+        share?: SharedResource;
+        error?: string;
+      };
+      if (!res.ok || !data.cartography) {
+        setCartoError(
+          data.error || 'Impossible de générer la cartographie.'
+        );
+        return;
+      }
+      setCartoResult(data.cartography);
+      if (data.finding) onAddFindings([data.finding]);
+      if (data.share) onShareCreated?.(data.share);
+    } catch {
+      setCartoError('Erreur réseau lors de la cartographie.');
+    } finally {
+      setCartoLoading(false);
     }
   };
 
@@ -3135,6 +3230,150 @@ export function OsintPanel({
               {passiveReport && (
                 <SecurityAuditReportCard report={passiveReport} />
               )}
+            </section>
+          )}
+
+          {mode === 'audit' && (
+            <section className="mt-7 p-4 sm:p-5 rounded-xl border border-[#E6E5DF] dark:border-[#252D33] bg-white dark:bg-[#151A1E] space-y-4">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF]">
+                  <Network className="w-3.5 h-3.5 shrink-0" />
+                  <span>Cartographie d’actifs &amp; graphe relationnel</span>
+                </div>
+                <p className="text-xs sm:text-sm text-[#52525B] dark:text-[#A1A8B0] leading-relaxed">
+                  Cartographiez passivement un <strong>domaine ou une IP publique</strong> (DNS, logs CT, PTR, RDAP, index public d’exposition et posture web) ou importez <strong>hors-ligne</strong> un export Nmap XML / grepable / JSON / CSV de votre <strong>réseau ou domaine privé</strong> — zéro sonde active émise depuis le serveur.
+                </p>
+              </div>
+
+              <div className="inline-flex p-1 bg-[#EFEFE9] dark:bg-[#111519] rounded-lg gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCartoMode('passive_public');
+                    setCartoError(null);
+                  }}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                    cartoMode === 'passive_public'
+                      ? 'bg-white dark:bg-[#232B31] text-[#18181B] dark:text-white shadow-xs'
+                      : 'text-[#52525B] dark:text-[#9CA3AF]'
+                  }`}
+                >
+                  Domaine / IP publique (passif)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCartoMode('offline_private_import');
+                    setCartoError(null);
+                  }}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                    cartoMode === 'offline_private_import'
+                      ? 'bg-white dark:bg-[#232B31] text-[#18181B] dark:text-white shadow-xs'
+                      : 'text-[#52525B] dark:text-[#9CA3AF]'
+                  }`}
+                >
+                  Périmètre privé (import hors-ligne)
+                </button>
+              </div>
+
+              <form onSubmit={handleRunCartography} className="space-y-3">
+                <input
+                  type="text"
+                  value={cartoTarget}
+                  onChange={(e) => setCartoTarget(e.target.value)}
+                  placeholder={
+                    cartoMode === 'passive_public'
+                      ? 'Domaine ou IP publique (ex. example.org ou 93.184.216.34)'
+                      : 'Libellé du périmètre privé (ex. LAN bureau / domaine.local)'
+                  }
+                  className="w-full min-h-[44px] sm:min-h-0 px-3.5 py-2 text-sm bg-[#FAF9F6] dark:bg-[#111519] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] placeholder:text-[#71717A] dark:placeholder:text-[#7E8790] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 dark:focus:ring-[#2DD4BF]/30"
+                />
+
+                {cartoMode === 'offline_private_import' && (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs text-[#52525B] dark:text-[#A1A8B0]">
+                        Collez votre export Nmap XML (<code>-oX</code>), grepable (<code>-oG</code>), JSON ou des lignes <code>ip:port:service</code> :
+                      </span>
+                      <input
+                        ref={cartoFileInputRef}
+                        type="file"
+                        accept=".xml,.gnmap,.nmap,.json,.csv,.txt"
+                        className="hidden"
+                        onChange={(e) =>
+                          void handleCartoFileSelected(e.target.files?.[0])
+                        }
+                      />
+                      <button
+                        type="button"
+                        onClick={() => cartoFileInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#DCDCD5] dark:border-[#2A3339] bg-[#FAF9F6] dark:bg-[#111519] text-[#18181B] dark:text-[#F1F0EA] hover:border-[#0F766E] cursor-pointer"
+                      >
+                        <Upload className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+                        <span>Importer un fichier</span>
+                      </button>
+                    </div>
+                    <textarea
+                      value={cartoRawImport}
+                      onChange={(e) => setCartoRawImport(e.target.value)}
+                      rows={5}
+                      placeholder={
+                        'Exemples :\n192.168.1.10:22:ssh\n192.168.1.10:445:smb\n10.0.0.5:5432:postgresql\n(ou collez directement un fichier XML Nmap complet)'
+                      }
+                      className="w-full px-3.5 py-2.5 text-xs font-mono bg-[#FAF9F6] dark:bg-[#111519] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] placeholder:text-[#71717A] dark:placeholder:text-[#7E8790] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 dark:focus:ring-[#2DD4BF]/30"
+                    />
+                  </div>
+                )}
+
+                <label className="flex items-start gap-2.5 text-xs sm:text-sm text-[#3F3F46] dark:text-[#CBD5E1] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={cartoAuthorized}
+                    onChange={(e) => setCartoAuthorized(e.target.checked)}
+                    className="mt-1 rounded border-[#D4D4CE] dark:border-[#3A444C] text-[#0F766E] focus:ring-[#0F766E]"
+                  />
+                  <span>
+                    Je confirme être propriétaire de ce périmètre ou disposer d’une autorisation écrite explicite (Loi n° 2008-11 au Sénégal).
+                  </span>
+                </label>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="submit"
+                    disabled={cartoLoading}
+                    className="min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {cartoLoading ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Network className="w-4 h-4" />
+                    )}
+                    <span>
+                      {cartoLoading
+                        ? 'Cartographie en cours...'
+                        : cartoMode === 'offline_private_import'
+                        ? 'Analyser hors-ligne & cartographier'
+                        : 'Cartographier passivement'}
+                    </span>
+                  </button>
+                  <span className="text-[11px] text-[#71717A] dark:text-[#9CA3AF]">
+                    {cartoMode === 'offline_private_import'
+                      ? 'Analyse 100 % locale · Aucun paquet envoyé vers le réseau privé'
+                      : 'Sources publiques passives uniquement · Exports PDF/Word/PPT/JSON'}
+                  </span>
+                </div>
+
+                {cartoError && (
+                  <p
+                    className="text-sm text-[#B91C1C] dark:text-[#FCA5A5]"
+                    role="alert"
+                  >
+                    {cartoError}
+                  </p>
+                )}
+              </form>
+
+              {cartoResult && <AssetCartographyCard data={cartoResult} />}
             </section>
           )}
 

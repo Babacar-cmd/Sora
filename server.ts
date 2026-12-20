@@ -116,7 +116,9 @@ import {
 import { buildEthicalHackingLesson } from './server/ethicalHacking.ts';
 import { buildSecurityAuditReport } from './server/securityAuditReport.ts';
 import { runPassivePerimeterScan } from './server/passivePerimeterScan.ts';
+import { runAssetCartography } from './server/assetCartography.ts';
 import type {
+  AssetCartographyResult,
   DeviceFileCategory,
   DeviceInventoryPrompt,
   EthicalHackingLesson,
@@ -1630,6 +1632,33 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
       required: ['target', 'userConfirmedAuthorization'],
     },
   },
+  {
+    name: 'build_asset_cartography',
+    description:
+      'Génère une cartographie relationnelle d’actifs défensive (graphe de relations style Maltego + empreinte d’exposition passive style Shodan) avec rapport CVSS v3.1 et fichiers PDF/Word/PowerPoint. Deux modes : (1) "passive_public" sur un domaine/IP publique autorisé (DNS, sous-domaines CT crt.sh, PTR, RDAP, InternetDB passif, posture web — zéro sonde active) ; (2) "offline_private_import" pour un périmètre privé (IP privées / domaines internes) analysé STRICTEMENT HORS-LIGNE à partir d’un export Nmap XML (-oX), grepable (-oG), JSON ou liste ip:port:service fournie par Babacar (aucun paquet réseau envoyé).',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        mode: {
+          type: Type.STRING,
+          description: 'Mode de cartographie : "passive_public" ou "offline_private_import".',
+        },
+        target: {
+          type: Type.STRING,
+          description: 'Domaine ou IP publique (requis pour passive_public) ou libellé du périmètre privé (optionnel pour offline_private_import).',
+        },
+        rawImport: {
+          type: Type.STRING,
+          description: 'Pour offline_private_import : export Nmap XML (-oX), grepable (-oG), JSON ou lignes "ip:port:service".',
+        },
+        userConfirmedAuthorization: {
+          type: Type.BOOLEAN,
+          description: 'Vrai uniquement si Babacar a confirmé être propriétaire du périmètre ou disposer d’une autorisation écrite (Loi n° 2008-11).',
+        },
+      },
+      required: ['mode', 'userConfirmedAuthorization'],
+    },
+  },
 ];
 
 const searchWebTool: FunctionDeclaration = {
@@ -1764,6 +1793,7 @@ async function executeSoraTool(
     onLinkClone?: (result: LinkCloneResult) => void;
     onEthicalHackingLesson?: (lesson: EthicalHackingLesson) => void;
     onSecurityAuditReport?: (report: SecurityAuditReport) => void;
+    onAssetCartography?: (cartography: AssetCartographyResult) => void;
   }
 ): Promise<Record<string, unknown>> {
   if (name === 'save_memory') {
@@ -2379,6 +2409,63 @@ async function executeSoraTool(
           err instanceof Error
             ? err.message
             : 'Erreur lors du scan passif du périmètre.',
+      };
+    }
+  }
+
+  if (name === 'build_asset_cartography') {
+    if (context.isThirdPartySession) {
+      return {
+        status: 'forbidden',
+        error: 'Action réservée exclusivement au propriétaire de cet espace Sora.',
+      };
+    }
+    const mode =
+      args.mode === 'offline_private_import'
+        ? 'offline_private_import'
+        : 'passive_public';
+    const target = typeof args.target === 'string' ? args.target : undefined;
+    const rawImport = typeof args.rawImport === 'string' ? args.rawImport : undefined;
+    const confirmed = args.userConfirmedAuthorization === true;
+    try {
+      const result = await runAssetCartography({
+        mode,
+        target,
+        rawImport,
+        userConfirmedAuthorization: confirmed,
+        generateFiles: true,
+      });
+      if (result.finding) context.onOsintFinding(result.finding);
+      if (result.share) context.onShareCreated?.(result.share);
+      if (result.cartography) context.onAssetCartography?.(result.cartography);
+      return {
+        status: 'ok',
+        mode: result.cartography.mode,
+        target: result.cartography.target,
+        summary: result.cartography.summary,
+        nodesCount: result.cartography.nodes.length,
+        edgesCount: result.cartography.edges.length,
+        subdomainsCount: result.cartography.subdomains.length,
+        servicesCount: result.cartography.servicesCount,
+        cvesCount: result.cartography.cves.length,
+        sourcesUsed: result.cartography.sourcesUsed,
+        exportUrls: result.share
+          ? {
+              pdf: `${result.share.rawUrl}?format=pdf`,
+              docx: `${result.share.rawUrl}?format=docx`,
+              pptx: `${result.share.rawUrl}?format=pptx`,
+            }
+          : undefined,
+        instruction:
+          'La cartographie interactive d’actifs (graphe de relations + liste filtrable + téléchargements PDF/Word/PowerPoint et JSON) s’affiche déjà dans la discussion. Présente une synthèse concise des entités découvertes, des risques majeurs et des priorités de remédiation, sans prétendre avoir exécuté de sonde active Nmap.',
+      };
+    } catch (err) {
+      return {
+        status: 'error',
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Erreur lors de la génération de la cartographie.',
       };
     }
   }
@@ -6354,6 +6441,8 @@ async function startServer() {
               sendEvent({ type: 'ethicalHackingLesson', lesson }),
             onSecurityAuditReport: (report) =>
               sendEvent({ type: 'securityAuditReport', report }),
+            onAssetCartography: (cartography) =>
+              sendEvent({ type: 'assetCartography', cartography }),
           });
           functionResponseParts.push({
             functionResponse: {
@@ -6693,6 +6782,50 @@ async function startServer() {
           err instanceof Error
             ? err.message
             : 'Impossible de réaliser le scan passif sur cette cible.',
+      });
+    }
+  });
+
+  app.post('/api/security/cartography', requireSoraAuth, async (req, res) => {
+    const body = req.body as {
+      mode?: 'passive_public' | 'offline_private_import';
+      target?: string;
+      rawImport?: string;
+      declaredHosts?: unknown;
+      confirmed?: boolean;
+    };
+    const mode =
+      body?.mode === 'offline_private_import'
+        ? 'offline_private_import'
+        : 'passive_public';
+    if (body?.confirmed !== true) {
+      res.status(400).json({
+        error:
+          'Veuillez confirmer que ce périmètre vous appartient ou que vous disposez d’une autorisation écrite explicite (Loi n° 2008-11).',
+      });
+      return;
+    }
+    try {
+      const result = await runAssetCartography({
+        mode,
+        target: typeof body.target === 'string' ? body.target : undefined,
+        rawImport: typeof body.rawImport === 'string' ? body.rawImport : undefined,
+        declaredHosts: body.declaredHosts,
+        userConfirmedAuthorization: true,
+        generateFiles: true,
+      });
+      res.json({
+        cartography: result.cartography,
+        report: result.report,
+        finding: result.finding,
+        share: result.share,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de générer la cartographie.',
       });
     }
   });
@@ -8370,6 +8503,8 @@ async function startServer() {
                 safeSend({ type: 'ethicalHackingLesson', lesson }),
               onSecurityAuditReport: (report) =>
                 safeSend({ type: 'securityAuditReport', report }),
+              onAssetCartography: (cartography) =>
+                safeSend({ type: 'assetCartography', cartography }),
             }
           );
           if (isWebTool) {
@@ -9065,6 +9200,8 @@ async function startServer() {
                         safeSend({ type: 'ethicalHackingLesson', lesson }),
                       onSecurityAuditReport: (report) =>
                         safeSend({ type: 'securityAuditReport', report }),
+                      onAssetCartography: (cartography) =>
+                        safeSend({ type: 'assetCartography', cartography }),
                     }
                   );
                   if (isWebTool) {

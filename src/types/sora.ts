@@ -823,6 +823,77 @@ export interface SecurityAuditReport {
   createdAt: number;
 }
 
+export type AssetNodeKind =
+  | 'root'
+  | 'subdomain'
+  | 'ip'
+  | 'hostname'
+  | 'asn_org'
+  | 'cidr'
+  | 'dns_ns'
+  | 'dns_mx'
+  | 'service'
+  | 'cve';
+
+export type AssetNodeSource =
+  | 'dns'
+  | 'rdns'
+  | 'ct_logs'
+  | 'rdap'
+  | 'passive_index'
+  | 'nmap_import'
+  | 'declared'
+  | 'web_posture';
+
+export interface AssetGraphNode {
+  id: string;
+  label: string;
+  kind: AssetNodeKind;
+  detail?: string;
+  risk?: SecurityAuditSeverity;
+  source: AssetNodeSource;
+}
+
+export interface AssetGraphEdge {
+  id: string;
+  from: string;
+  to: string;
+  relation: string;
+}
+
+export interface ImportedHostRecord {
+  ip?: string;
+  hostname?: string;
+  osHint?: string;
+  ports: Array<{
+    port: number;
+    protocol: 'tcp' | 'udp';
+    service: string;
+    product?: string;
+    version?: string;
+    state: 'open' | 'filtered' | 'closed';
+  }>;
+}
+
+export interface AssetCartographyResult {
+  id: string;
+  mode: 'passive_public' | 'offline_private_import';
+  target: string;
+  title: string;
+  summary: string;
+  legalBasis: string;
+  nodes: AssetGraphNode[];
+  edges: AssetGraphEdge[];
+  subdomains: string[];
+  resolvedIps: string[];
+  servicesCount: number;
+  cves: string[];
+  sourcesUsed: string[];
+  createdAt: number;
+  auditReport?: SecurityAuditReport;
+  exportShare?: SharedResource;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'sora';
@@ -854,6 +925,7 @@ export interface ChatMessage {
   linkClone?: LinkCloneResult;
   ethicalHackingLesson?: EthicalHackingLesson;
   securityAuditReport?: SecurityAuditReport;
+  assetCartography?: AssetCartographyResult;
   isStreaming?: boolean;
   isTranscript?: boolean;
 }

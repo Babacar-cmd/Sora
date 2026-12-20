@@ -67,6 +67,7 @@ import {
 import { DeviceInventoryChatCard } from './components/DeviceInventoryPanel';
 import { EthicalHackingLessonCard } from './components/EthicalHackingCards';
 import { SecurityAuditReportCard } from './components/SecurityAuditReportCard';
+import { AssetCartographyCard } from './components/AssetCartographyCard';
 import { MemoryPanel } from './components/MemoryPanel';
 import { OsintPanel } from './components/OsintPanel';
 import { PanelBriefingCard } from './components/PanelBriefingCard';
@@ -120,6 +121,7 @@ import {
   type PhoneNumberAnalysisResult,
   type PrototypeScreen,
   type SecurityAuditReport,
+  type AssetCartographyResult,
   type SharedResource,
   type SocialMediaResult,
   type UnifiedAppLinkItem,
@@ -351,6 +353,7 @@ export default function App() {
     useRef<DeviceInventoryPrompt | null>(null);
   const pendingLiveEthicalLessonRef = useRef<EthicalHackingLesson | null>(null);
   const pendingLiveSecurityReportRef = useRef<SecurityAuditReport | null>(null);
+  const pendingLiveCartographyRef = useRef<AssetCartographyResult | null>(null);
   const [cloningLinkMsgId, setCloningLinkMsgId] = useState<string | null>(null);
   const [linkCloneErrorByMsgId, setLinkCloneErrorByMsgId] = useState<
     Record<string, string>
@@ -645,6 +648,9 @@ export default function App() {
           const pendingSecurityReport =
             pendingLiveSecurityReportRef.current ?? undefined;
           pendingLiveSecurityReportRef.current = null;
+          const pendingCartography =
+            pendingLiveCartographyRef.current ?? undefined;
+          pendingLiveCartographyRef.current = null;
           return [
             ...prev,
             {
@@ -675,6 +681,7 @@ export default function App() {
               deviceInventoryPrompt: pendingDeviceInventoryPrompt,
               ethicalHackingLesson: pendingEthicalLesson,
               securityAuditReport: pendingSecurityReport,
+              assetCartography: pendingCartography,
             },
           ];
         });
@@ -1191,6 +1198,22 @@ export default function App() {
     []
   );
 
+  const handleLiveAssetCartography = useCallback(
+    (cartography: AssetCartographyResult) => {
+      const currentId = liveSoraMsgIdRef.current;
+      if (currentId) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === currentId ? { ...m, assetCartography: cartography } : m
+          )
+        );
+        return;
+      }
+      pendingLiveCartographyRef.current = cartography;
+    },
+    []
+  );
+
   const recentHistory = useMemo(
     () =>
       messages
@@ -1233,6 +1256,7 @@ export default function App() {
     onDeviceInventoryPrompt: handleLiveDeviceInventoryPrompt,
     onEthicalHackingLesson: handleLiveEthicalHackingLesson,
     onSecurityAuditReport: handleLiveSecurityAuditReport,
+    onAssetCartography: handleLiveAssetCartography,
   });
 
   const syncedLiveContextKeyRef = useRef<string | null>(null);
@@ -1932,6 +1956,7 @@ export default function App() {
     let turnDeviceInventoryPrompt: DeviceInventoryPrompt | undefined;
     let turnEthicalLesson: EthicalHackingLesson | undefined;
     let turnSecurityReport: SecurityAuditReport | undefined;
+    let turnAssetCartography: AssetCartographyResult | undefined;
 
     try {
       const response = await fetch('/api/chat', {
@@ -2006,6 +2031,7 @@ export default function App() {
             share?: PhoneLocationShare;
             lesson?: EthicalHackingLesson;
             report?: SecurityAuditReport;
+            cartography?: AssetCartographyResult;
           };
           try {
             evt = JSON.parse(jsonStr);
@@ -2275,6 +2301,15 @@ export default function App() {
                   : m
               )
             );
+          } else if (evt.type === 'assetCartography' && evt.cartography) {
+            turnAssetCartography = evt.cartography as AssetCartographyResult;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? { ...m, assetCartography: turnAssetCartography }
+                  : m
+              )
+            );
           } else if (evt.type === 'error') {
             throw new Error(evt.message || 'Erreur lors de la génération.');
           }
@@ -2317,6 +2352,7 @@ export default function App() {
                 deviceInventoryPrompt: turnDeviceInventoryPrompt,
                 ethicalHackingLesson: turnEthicalLesson,
                 securityAuditReport: turnSecurityReport,
+                assetCartography: turnAssetCartography,
                 isStreaming: false,
               }
             : m
@@ -2361,6 +2397,7 @@ export default function App() {
     pendingLiveDeviceInventoryPromptRef.current = null;
     pendingLiveEthicalLessonRef.current = null;
     pendingLiveSecurityReportRef.current = null;
+    pendingLiveCartographyRef.current = null;
     setLinkCloneErrorByMsgId({});
     setMessages([]);
     setPendingAttachments([]);
@@ -3501,6 +3538,18 @@ export default function App() {
                               {msg.securityAuditReport && (
                                 <SecurityAuditReportCard
                                   report={msg.securityAuditReport}
+                                  onExportDeck={(deckPrompt) => {
+                                    if (mode === 'voice') {
+                                      setMode('mixed');
+                                    }
+                                    void handleSendText(deckPrompt);
+                                  }}
+                                />
+                              )}
+
+                              {msg.assetCartography && (
+                                <AssetCartographyCard
+                                  data={msg.assetCartography}
                                   onExportDeck={(deckPrompt) => {
                                     if (mode === 'voice') {
                                       setMode('mixed');

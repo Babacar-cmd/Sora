@@ -21,6 +21,7 @@ import type {
   PhoneNumberAnalysisResult,
   PrototypeScreen,
   SecurityAuditReport,
+  AssetCartographyResult,
   SharedResource,
   SocialMediaResult,
   UnifiedAppLinkItem,
@@ -83,6 +84,7 @@ interface UseSoraLiveAudioOptions {
   onDeviceInventoryPrompt?: (prompt: DeviceInventoryPrompt) => void;
   onEthicalHackingLesson?: (lesson: EthicalHackingLesson) => void;
   onSecurityAuditReport?: (report: SecurityAuditReport) => void;
+  onAssetCartography?: (cartography: AssetCartographyResult) => void;
 }
 
 const HEADSET_LABEL_RE =
@@ -1062,6 +1064,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           share?: PhoneLocationShare;
           lesson?: EthicalHackingLesson;
           report?: SecurityAuditReport;
+          cartography?: AssetCartographyResult;
           voiceName?: string;
         };
         try {
@@ -1256,6 +1259,10 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
         } else if (msg.type === 'securityAuditReport' && msg.report) {
           callbacksRef.current.onSecurityAuditReport?.(
             msg.report as SecurityAuditReport
+          );
+        } else if (msg.type === 'assetCartography' && msg.cartography) {
+          callbacksRef.current.onAssetCartography?.(
+            msg.cartography as AssetCartographyResult
           );
         } else if (msg.type === 'closed') {
           if (hangupPendingRef.current || msg.graceful) {
