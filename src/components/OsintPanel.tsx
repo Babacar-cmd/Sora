@@ -19,6 +19,7 @@ import {
   Phone,
   RefreshCw,
   Search,
+  Server,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -40,6 +41,7 @@ import type {
   PhoneLocationShare,
   PhoneNumberAnalysisResult,
   PrivateLinkAuthMode,
+  SecurityAuditReport,
   SharedResource,
 } from '../types/sora';
 import {
@@ -83,6 +85,7 @@ import {
 } from './LinkCloneCards';
 import { DeviceInventoryPanel } from './DeviceInventoryPanel';
 import { EthicalHackingAcademyPanel } from './EthicalHackingCards';
+import { SecurityAuditReportCard } from './SecurityAuditReportCard';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface OsintPanelProps {
@@ -127,6 +130,15 @@ export function OsintPanel({
   const [authorized, setAuthorized] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Passive perimeter scan (IP, domain, open port, service -> PDF/Word/PPT)
+  const [passiveTarget, setPassiveTarget] = useState('');
+  const [passivePortsInput, setPassivePortsInput] = useState('');
+  const [passiveAuthorized, setPassiveAuthorized] = useState(false);
+  const [passiveLoading, setPassiveLoading] = useState(false);
+  const [passiveError, setPassiveError] = useState<string | null>(null);
+  const [passiveReport, setPassiveReport] =
+    useState<SecurityAuditReport | null>(null);
 
   // Unified Gmail + External IMAP state
   const [gmailConnectedEmail, setGmailConnectedEmail] = useState<string | null>(
@@ -765,6 +777,78 @@ export function OsintPanel({
       setError('Erreur réseau lors de la vérification.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handlePassivePerimeterScan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPassiveError(null);
+    const cleanTarget = passiveTarget.trim();
+    if (!cleanTarget) {
+      setPassiveError(
+        'Saisissez une adresse IP publique ou un nom de domaine (ex. 93.184.216.34 ou mon-domaine.com).'
+      );
+      return;
+    }
+    if (!passiveAuthorized) {
+      setPassiveError(
+        'Veuillez confirmer que cette adresse IP ou ce domaine vous appartient ou que vous disposez d’une autorisation explicite (Loi n° 2008-11).'
+      );
+      return;
+    }
+
+    const declaredPorts: Array<{ port: number; service?: string }> = [];
+    if (passivePortsInput.trim()) {
+      for (const token of passivePortsInput.split(/[,;]+/)) {
+        const trimmed = token.trim();
+        if (!trimmed) continue;
+        const match = /^(\d{1,5})(?:\s*[:/ ]\s*(.+))?$/.exec(trimmed);
+        if (!match) continue;
+        const port = Number(match[1]);
+        if (!Number.isInteger(port) || port < 1 || port > 65535) continue;
+        const service = match[2]?.trim();
+        declaredPorts.push(service ? { port, service } : { port });
+      }
+    }
+
+    setPassiveLoading(true);
+    try {
+      const res = await fetch('/api/security/passive-scan', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          target: cleanTarget,
+          confirmed: true,
+          ...(declaredPorts.length > 0 ? { declaredPorts } : {}),
+        }),
+      });
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        report?: SecurityAuditReport;
+        finding?: OsintFinding;
+        share?: SharedResource;
+        error?: string;
+      };
+      if (!res.ok || !data.report) {
+        setPassiveError(
+          data.error || 'Impossible de réaliser le scan passif sur cette cible.'
+        );
+        return;
+      }
+      setPassiveReport(data.report);
+      if (data.finding) {
+        onAddFindings([data.finding]);
+      }
+      if (data.share) {
+        onShareCreated?.(data.share);
+      }
+    } catch {
+      setPassiveError('Erreur réseau lors du scan passif.');
+    } finally {
+      setPassiveLoading(false);
     }
   };
 
@@ -2973,6 +3057,86 @@ export function OsintPanel({
               </p>
             )}
           </form>
+
+          {mode === 'audit' && (
+            <section className="mt-7 p-4 sm:p-5 rounded-xl border border-[#E6E5DF] dark:border-[#252D33] bg-white dark:bg-[#151A1E] space-y-4">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF]">
+                  <Server className="w-3.5 h-3.5 shrink-0" />
+                  <span>Scan passif — IP, domaine, ports &amp; services</span>
+                </div>
+                <p className="text-xs sm:text-sm text-[#52525B] dark:text-[#A1A8B0] leading-relaxed">
+                  Collecte 100&nbsp;% passive (DNS, DNS inverse, RDAP, index public d’exposition et posture web — zéro sonde intrusive) pour identifier les failles de votre enceinte et générer un rapport téléchargeable en <strong>PDF</strong>, <strong>Word (.docx)</strong> et <strong>PowerPoint (.pptx)</strong>.
+                </p>
+              </div>
+
+              <form onSubmit={handlePassivePerimeterScan} className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    value={passiveTarget}
+                    onChange={(e) => setPassiveTarget(e.target.value)}
+                    placeholder="IP publique ou domaine (ex. 93.184.216.34)"
+                    className="min-h-[44px] sm:min-h-0 px-3.5 py-2 text-sm bg-[#FAF9F6] dark:bg-[#111519] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] placeholder:text-[#71717A] dark:placeholder:text-[#7E8790] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 dark:focus:ring-[#2DD4BF]/30"
+                  />
+                  <input
+                    type="text"
+                    value={passivePortsInput}
+                    onChange={(e) => setPassivePortsInput(e.target.value)}
+                    placeholder="Ports/services déclarés (ex. 22:SSH, 443:HTTPS)"
+                    className="min-h-[44px] sm:min-h-0 px-3.5 py-2 text-sm bg-[#FAF9F6] dark:bg-[#111519] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] placeholder:text-[#71717A] dark:placeholder:text-[#7E8790] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 dark:focus:ring-[#2DD4BF]/30"
+                  />
+                </div>
+
+                <label className="flex items-start gap-2.5 text-xs sm:text-sm text-[#3F3F46] dark:text-[#CBD5E1] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={passiveAuthorized}
+                    onChange={(e) => setPassiveAuthorized(e.target.checked)}
+                    className="mt-1 rounded border-[#D4D4CE] dark:border-[#3A444C] text-[#0F766E] focus:ring-[#0F766E]"
+                  />
+                  <span>
+                    Je confirme être propriétaire de cette enceinte (IP / domaine) ou disposer d’une autorisation écrite explicite (Loi n° 2008-11 au Sénégal).
+                  </span>
+                </label>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="submit"
+                    disabled={passiveLoading}
+                    className="min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {passiveLoading ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <ShieldCheck className="w-4 h-4" />
+                    )}
+                    <span>
+                      {passiveLoading
+                        ? 'Collecte passive & génération...'
+                        : 'Scanner & générer PDF / Word'}
+                    </span>
+                  </button>
+                  <span className="text-[11px] text-[#71717A] dark:text-[#9CA3AF]">
+                    Aucun paquet actif envoyé · Adresses publiques uniquement
+                  </span>
+                </div>
+
+                {passiveError && (
+                  <p
+                    className="text-sm text-[#B91C1C] dark:text-[#FCA5A5]"
+                    role="alert"
+                  >
+                    {passiveError}
+                  </p>
+                )}
+              </form>
+
+              {passiveReport && (
+                <SecurityAuditReportCard report={passiveReport} />
+              )}
+            </section>
+          )}
 
           <div className="mt-8 space-y-6">
             {findings.length === 0 ? (

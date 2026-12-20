@@ -778,6 +778,31 @@ export interface SecurityAuditRemediationStep {
   findingRefs: string[];
 }
 
+export interface PassivePerimeterPortInfo {
+  port: number;
+  service: string;
+  source: 'passive_index' | 'declared';
+  exposureRisk: SecurityAuditSeverity;
+  bannerOrNote?: string;
+}
+
+export interface PassivePerimeterTelemetry {
+  targetType: 'ip' | 'domain';
+  resolvedIps: string[];
+  reverseHostnames: string[];
+  organization?: string;
+  country?: string;
+  cidr?: string;
+  observedPorts: PassivePerimeterPortInfo[];
+  cves: string[];
+  cpes: string[];
+  tags: string[];
+  passiveIndexStatus: 'ok' | 'no_data' | 'unavailable';
+  webPostureScore?: number;
+  webPostureGrade?: string;
+  scannedAt: number;
+}
+
 export interface SecurityAuditReport {
   id: string;
   title: string;
@@ -793,6 +818,8 @@ export interface SecurityAuditReport {
   strideMatrix: StrideThreatScenario[];
   authorizedScanPlan: ActiveScanMethodologyPhase[];
   remediationRoadmap: SecurityAuditRemediationStep[];
+  passiveTelemetry?: PassivePerimeterTelemetry;
+  exportShare?: SharedResource;
   createdAt: number;
 }
 

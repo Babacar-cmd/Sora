@@ -115,6 +115,7 @@ import {
 } from './server/phoneLocation.ts';
 import { buildEthicalHackingLesson } from './server/ethicalHacking.ts';
 import { buildSecurityAuditReport } from './server/securityAuditReport.ts';
+import { runPassivePerimeterScan } from './server/passivePerimeterScan.ts';
 import type {
   DeviceFileCategory,
   DeviceInventoryPrompt,
@@ -1596,6 +1597,39 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
       required: ['title', 'target', 'auditType', 'executiveSummary'],
     },
   },
+  {
+    name: 'passive_perimeter_scan',
+    description:
+      'Effectue un scan 100 % passif (zéro sonde TCP active intrusive) sur une adresse IP publique ou un domaine autorisé pour relever ses ports ouverts/services indexés publiquement (Shodan InternetDB, PTR, RDAP/ASN, CVE publiques et posture web si domaine), enrichi d’éventuels ports/services déclarés par le propriétaire. Génère automatiquement un rapport structuré CVSS v3.1 téléchargeable en PDF (.pdf), Word (.docx) et PowerPoint (.pptx). Exige confirmation explicite d’autorisation.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        target: {
+          type: Type.STRING,
+          description: 'Adresse IP publique (IPv4/IPv6) ou nom de domaine public autorisé.',
+        },
+        userConfirmedAuthorization: {
+          type: Type.BOOLEAN,
+          description: 'Vrai uniquement si Babacar a confirmé être propriétaire du système ou disposer d’une autorisation explicite (Loi n° 2008-11).',
+        },
+        declaredPorts: {
+          type: Type.ARRAY,
+          description: 'Optionnel : liste de ports/services observés en interne par Babacar (ex. [{ port: 22, service: "OpenSSH", version: "9.3" }]).',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              port: { type: Type.NUMBER },
+              service: { type: Type.STRING },
+              version: { type: Type.STRING },
+              note: { type: Type.STRING },
+            },
+            required: ['port'],
+          },
+        },
+      },
+      required: ['target', 'userConfirmedAuthorization'],
+    },
+  },
 ];
 
 const searchWebTool: FunctionDeclaration = {
@@ -2316,6 +2350,37 @@ async function executeSoraTool(
       instruction:
         'Le rapport structuré d’audit cybersécurité (scores CVSS v3.1 officiels recalculés, constats classés de Critique à Faible, matrice STRIDE, méthodologie de scan actif autorisé, plan P0–P3 et export Markdown) s’affiche déjà directement dans la discussion. Présente une synthèse exécutive concise et propose d’approfondir un constat, d’appliquer un correctif ou d’exporter le rapport en PDF/Word/PowerPoint.',
     };
+  }
+
+  if (name === 'passive_perimeter_scan') {
+    if (context.isThirdPartySession) {
+      return {
+        status: 'forbidden',
+        error: 'Action réservée exclusivement au propriétaire de cet espace Sora.',
+      };
+    }
+    const target = typeof args.target === 'string' ? args.target : '';
+    const confirmed = args.userConfirmedAuthorization === true;
+    try {
+      const result = await runPassivePerimeterScan({
+        target,
+        userConfirmedAuthorization: confirmed,
+        declaredPorts: args.declaredPorts,
+        generateFiles: true,
+      });
+      if (result.finding) context.onOsintFinding(result.finding);
+      if (result.share) context.onShareCreated?.(result.share);
+      if (result.report) context.onSecurityAuditReport?.(result.report);
+      return result.rawResult;
+    } catch (err) {
+      return {
+        status: 'error',
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Erreur lors du scan passif du périmètre.',
+      };
+    }
   }
 
   if (name === 'analyze_numeric_dataset') {
@@ -6522,6 +6587,46 @@ async function startServer() {
     } catch (err) {
       const formatted = formatErrorMessage(err);
       res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/security/passive-scan', requireSoraAuth, async (req, res) => {
+    const body = req.body as {
+      target?: string;
+      confirmed?: boolean;
+      declaredPorts?: unknown;
+    };
+    const target = typeof body?.target === 'string' ? body.target.trim() : '';
+    if (!target) {
+      res.status(400).json({ error: 'Adresse IP publique ou domaine requis.' });
+      return;
+    }
+    if (body?.confirmed !== true) {
+      res.status(400).json({
+        error:
+          'Veuillez confirmer que cette adresse IP ou ce domaine vous appartient ou que vous disposez d’une autorisation explicite (Loi n° 2008-11).',
+      });
+      return;
+    }
+    try {
+      const result = await runPassivePerimeterScan({
+        target,
+        userConfirmedAuthorization: true,
+        declaredPorts: body.declaredPorts,
+        generateFiles: true,
+      });
+      res.json({
+        report: result.report,
+        finding: result.finding,
+        share: result.share,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de réaliser le scan passif sur cette cible.',
+      });
     }
   });
 
