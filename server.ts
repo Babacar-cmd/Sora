@@ -117,8 +117,11 @@ import { buildEthicalHackingLesson } from './server/ethicalHacking.ts';
 import { buildSecurityAuditReport } from './server/securityAuditReport.ts';
 import { runPassivePerimeterScan } from './server/passivePerimeterScan.ts';
 import { runAssetCartography } from './server/assetCartography.ts';
+import { runVulnerabilityAssessment } from './server/vulnAssessment.ts';
 import type {
   AssetCartographyResult,
+  VulnerabilityAssessmentMode,
+  VulnerabilityAssessmentResult,
   DeviceFileCategory,
   DeviceInventoryPrompt,
   EthicalHackingLesson,
@@ -1659,6 +1662,33 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
       required: ['mode', 'userConfirmedAuthorization'],
     },
   },
+  {
+    name: 'run_vulnerability_assessment',
+    description:
+      'Analyse approfondie de vulnérabilités défensive (triage avancé style Nessus / OpenVAS) avec enrichissement officiel NIST NVD 2.0 (CVSS v3.1 & CWE), FIRST EPSS (probabilité d’exploitation à 30j), CISA KEV (exploitations actives connues), déduplication multi-hôtes, priorisation P0–P3 avec SLA, conformité (Loi n° 2008-11/12, ISO 27001 A.8.8, CIS v8, OWASP) et export PDF/Word/PowerPoint. Modes : "nessus_import" (.nessus XML), "openvas_import" (OpenVAS/GVM XML), "cve_list_or_sbom" (liste CVE/package.json/services) — 100 % hors-ligne sans paquet envoyé — ou "passive_public" (domaine/IP publique autorisé via InternetDB + posture HTTP/TLS, zéro sonde active).',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        mode: {
+          type: Type.STRING,
+          description: '"nessus_import", "openvas_import", "cve_list_or_sbom" ou "passive_public".',
+        },
+        target: {
+          type: Type.STRING,
+          description: 'Domaine/IP publique (pour passive_public) ou libellé du périmètre (optionnel pour import).',
+        },
+        rawImport: {
+          type: Type.STRING,
+          description: 'Contenu .nessus XML, OpenVAS/GVM XML, liste de CVE, package.json ou lignes ip:port:service.',
+        },
+        userConfirmedAuthorization: {
+          type: Type.BOOLEAN,
+          description: 'Vrai uniquement si Babacar a confirmé être propriétaire ou disposer d’une autorisation écrite (Loi n° 2008-11).',
+        },
+      },
+      required: ['mode', 'userConfirmedAuthorization'],
+    },
+  },
 ];
 
 const searchWebTool: FunctionDeclaration = {
@@ -1794,6 +1824,7 @@ async function executeSoraTool(
     onEthicalHackingLesson?: (lesson: EthicalHackingLesson) => void;
     onSecurityAuditReport?: (report: SecurityAuditReport) => void;
     onAssetCartography?: (cartography: AssetCartographyResult) => void;
+    onVulnerabilityAssessment?: (assessment: VulnerabilityAssessmentResult) => void;
   }
 ): Promise<Record<string, unknown>> {
   if (name === 'save_memory') {
@@ -2466,6 +2497,65 @@ async function executeSoraTool(
           err instanceof Error
             ? err.message
             : 'Erreur lors de la génération de la cartographie.',
+      };
+    }
+  }
+
+  if (name === 'run_vulnerability_assessment') {
+    if (context.isThirdPartySession) {
+      return {
+        status: 'forbidden',
+        error: 'Action réservée exclusivement au propriétaire de cet espace Sora.',
+      };
+    }
+    const rawMode = String(args.mode || 'passive_public');
+    const mode: VulnerabilityAssessmentMode =
+      rawMode === 'nessus_import' ||
+      rawMode === 'openvas_import' ||
+      rawMode === 'cve_list_or_sbom'
+        ? rawMode
+        : 'passive_public';
+    try {
+      const result = await runVulnerabilityAssessment({
+        mode,
+        target: typeof args.target === 'string' ? args.target : undefined,
+        rawImport: typeof args.rawImport === 'string' ? args.rawImport : undefined,
+        userConfirmedAuthorization: args.userConfirmedAuthorization === true,
+        generateFiles: true,
+      });
+      if (result.finding) context.onOsintFinding(result.finding);
+      if (result.share) context.onShareCreated?.(result.share);
+      if (result.assessment) {
+        context.onVulnerabilityAssessment?.(result.assessment);
+      }
+      return {
+        status: 'ok',
+        mode: result.assessment.mode,
+        target: result.assessment.target,
+        summary: result.assessment.summary,
+        globalExposureIndex: result.assessment.globalExposureIndex,
+        countsByPriority: result.assessment.countsByPriority,
+        kevCount: result.assessment.kevCount,
+        highEpssCount: result.assessment.highEpssCount,
+        uniqueCvesCount: result.assessment.uniqueCvesCount,
+        sourcesUsed: result.assessment.sourcesUsed,
+        exportUrls: result.share
+          ? {
+              pdf: `${result.share.rawUrl}?format=pdf`,
+              docx: `${result.share.rawUrl}?format=docx`,
+              pptx: `${result.share.rawUrl}?format=pptx`,
+            }
+          : undefined,
+        instruction:
+          'Le rapport interactif d’analyse de vulnérabilités (CVSS v3.1, EPSS, CISA KEV, priorités P0–P3, conformité et exports PDF/Word/PPTX/CSV/JSON) s’affiche déjà dans la discussion. Présente une synthèse exécutive claire en insistant sur les priorités P0/KEV, sans prétendre avoir exécuté de sonde active Nessus ou OpenVAS.',
+      };
+    } catch (err) {
+      return {
+        status: 'error',
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Erreur lors de l’analyse de vulnérabilités.',
       };
     }
   }
@@ -6443,6 +6533,8 @@ async function startServer() {
               sendEvent({ type: 'securityAuditReport', report }),
             onAssetCartography: (cartography) =>
               sendEvent({ type: 'assetCartography', cartography }),
+            onVulnerabilityAssessment: (assessment) =>
+              sendEvent({ type: 'vulnerabilityAssessment', assessment }),
           });
           functionResponseParts.push({
             functionResponse: {
@@ -6826,6 +6918,51 @@ async function startServer() {
           err instanceof Error
             ? err.message
             : 'Impossible de générer la cartographie.',
+      });
+    }
+  });
+
+  app.post('/api/security/vuln-assessment', requireSoraAuth, async (req, res) => {
+    const body = req.body as {
+      mode?: VulnerabilityAssessmentMode;
+      target?: string;
+      rawImport?: string;
+      confirmed?: boolean;
+    };
+    const rawMode = String(body?.mode || 'passive_public');
+    const mode: VulnerabilityAssessmentMode =
+      rawMode === 'nessus_import' ||
+      rawMode === 'openvas_import' ||
+      rawMode === 'cve_list_or_sbom'
+        ? rawMode
+        : 'passive_public';
+    if (body?.confirmed !== true) {
+      res.status(400).json({
+        error:
+          'Veuillez confirmer que ce périmètre vous appartient ou que vous disposez d’une autorisation écrite explicite (Loi n° 2008-11).',
+      });
+      return;
+    }
+    try {
+      const result = await runVulnerabilityAssessment({
+        mode,
+        target: typeof body.target === 'string' ? body.target : undefined,
+        rawImport: typeof body.rawImport === 'string' ? body.rawImport : undefined,
+        userConfirmedAuthorization: true,
+        generateFiles: true,
+      });
+      res.json({
+        assessment: result.assessment,
+        report: result.report,
+        finding: result.finding,
+        share: result.share,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de réaliser l’analyse de vulnérabilités.',
       });
     }
   });
@@ -8505,6 +8642,8 @@ async function startServer() {
                 safeSend({ type: 'securityAuditReport', report }),
               onAssetCartography: (cartography) =>
                 safeSend({ type: 'assetCartography', cartography }),
+              onVulnerabilityAssessment: (assessment) =>
+                safeSend({ type: 'vulnerabilityAssessment', assessment }),
             }
           );
           if (isWebTool) {
@@ -9202,6 +9341,8 @@ async function startServer() {
                         safeSend({ type: 'securityAuditReport', report }),
                       onAssetCartography: (cartography) =>
                         safeSend({ type: 'assetCartography', cartography }),
+                      onVulnerabilityAssessment: (assessment) =>
+                        safeSend({ type: 'vulnerabilityAssessment', assessment }),
                     }
                   );
                   if (isWebTool) {

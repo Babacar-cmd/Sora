@@ -68,6 +68,7 @@ import { DeviceInventoryChatCard } from './components/DeviceInventoryPanel';
 import { EthicalHackingLessonCard } from './components/EthicalHackingCards';
 import { SecurityAuditReportCard } from './components/SecurityAuditReportCard';
 import { AssetCartographyCard } from './components/AssetCartographyCard';
+import { VulnerabilityAssessmentCard } from './components/VulnerabilityAssessmentCard';
 import { MemoryPanel } from './components/MemoryPanel';
 import { OsintPanel } from './components/OsintPanel';
 import { PanelBriefingCard } from './components/PanelBriefingCard';
@@ -122,6 +123,7 @@ import {
   type PrototypeScreen,
   type SecurityAuditReport,
   type AssetCartographyResult,
+  type VulnerabilityAssessmentResult,
   type SharedResource,
   type SocialMediaResult,
   type UnifiedAppLinkItem,
@@ -354,6 +356,7 @@ export default function App() {
   const pendingLiveEthicalLessonRef = useRef<EthicalHackingLesson | null>(null);
   const pendingLiveSecurityReportRef = useRef<SecurityAuditReport | null>(null);
   const pendingLiveCartographyRef = useRef<AssetCartographyResult | null>(null);
+  const pendingLiveVulnRef = useRef<VulnerabilityAssessmentResult | null>(null);
   const [cloningLinkMsgId, setCloningLinkMsgId] = useState<string | null>(null);
   const [linkCloneErrorByMsgId, setLinkCloneErrorByMsgId] = useState<
     Record<string, string>
@@ -651,6 +654,8 @@ export default function App() {
           const pendingCartography =
             pendingLiveCartographyRef.current ?? undefined;
           pendingLiveCartographyRef.current = null;
+          const pendingVuln = pendingLiveVulnRef.current ?? undefined;
+          pendingLiveVulnRef.current = null;
           return [
             ...prev,
             {
@@ -682,6 +687,7 @@ export default function App() {
               ethicalHackingLesson: pendingEthicalLesson,
               securityAuditReport: pendingSecurityReport,
               assetCartography: pendingCartography,
+              vulnerabilityAssessment: pendingVuln,
             },
           ];
         });
@@ -1214,6 +1220,24 @@ export default function App() {
     []
   );
 
+  const handleLiveVulnAssessment = useCallback(
+    (assessment: VulnerabilityAssessmentResult) => {
+      const currentId = liveSoraMsgIdRef.current;
+      if (currentId) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === currentId
+              ? { ...m, vulnerabilityAssessment: assessment }
+              : m
+          )
+        );
+        return;
+      }
+      pendingLiveVulnRef.current = assessment;
+    },
+    []
+  );
+
   const recentHistory = useMemo(
     () =>
       messages
@@ -1257,6 +1281,7 @@ export default function App() {
     onEthicalHackingLesson: handleLiveEthicalHackingLesson,
     onSecurityAuditReport: handleLiveSecurityAuditReport,
     onAssetCartography: handleLiveAssetCartography,
+    onVulnerabilityAssessment: handleLiveVulnAssessment,
   });
 
   const syncedLiveContextKeyRef = useRef<string | null>(null);
@@ -1957,6 +1982,7 @@ export default function App() {
     let turnEthicalLesson: EthicalHackingLesson | undefined;
     let turnSecurityReport: SecurityAuditReport | undefined;
     let turnAssetCartography: AssetCartographyResult | undefined;
+    let turnVulnAssessment: VulnerabilityAssessmentResult | undefined;
 
     try {
       const response = await fetch('/api/chat', {
@@ -2032,6 +2058,7 @@ export default function App() {
             lesson?: EthicalHackingLesson;
             report?: SecurityAuditReport;
             cartography?: AssetCartographyResult;
+            assessment?: VulnerabilityAssessmentResult;
           };
           try {
             evt = JSON.parse(jsonStr);
@@ -2310,6 +2337,18 @@ export default function App() {
                   : m
               )
             );
+          } else if (
+            evt.type === 'vulnerabilityAssessment' &&
+            evt.assessment
+          ) {
+            turnVulnAssessment = evt.assessment as VulnerabilityAssessmentResult;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? { ...m, vulnerabilityAssessment: turnVulnAssessment }
+                  : m
+              )
+            );
           } else if (evt.type === 'error') {
             throw new Error(evt.message || 'Erreur lors de la génération.');
           }
@@ -2353,6 +2392,7 @@ export default function App() {
                 ethicalHackingLesson: turnEthicalLesson,
                 securityAuditReport: turnSecurityReport,
                 assetCartography: turnAssetCartography,
+                vulnerabilityAssessment: turnVulnAssessment,
                 isStreaming: false,
               }
             : m
@@ -2398,6 +2438,7 @@ export default function App() {
     pendingLiveEthicalLessonRef.current = null;
     pendingLiveSecurityReportRef.current = null;
     pendingLiveCartographyRef.current = null;
+    pendingLiveVulnRef.current = null;
     setLinkCloneErrorByMsgId({});
     setMessages([]);
     setPendingAttachments([]);
@@ -3550,6 +3591,18 @@ export default function App() {
                               {msg.assetCartography && (
                                 <AssetCartographyCard
                                   data={msg.assetCartography}
+                                  onExportDeck={(deckPrompt) => {
+                                    if (mode === 'voice') {
+                                      setMode('mixed');
+                                    }
+                                    void handleSendText(deckPrompt);
+                                  }}
+                                />
+                              )}
+
+                              {msg.vulnerabilityAssessment && (
+                                <VulnerabilityAssessmentCard
+                                  data={msg.vulnerabilityAssessment}
                                   onExportDeck={(deckPrompt) => {
                                     if (mode === 'voice') {
                                       setMode('mixed');

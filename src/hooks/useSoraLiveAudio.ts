@@ -22,6 +22,7 @@ import type {
   PrototypeScreen,
   SecurityAuditReport,
   AssetCartographyResult,
+  VulnerabilityAssessmentResult,
   SharedResource,
   SocialMediaResult,
   UnifiedAppLinkItem,
@@ -85,6 +86,7 @@ interface UseSoraLiveAudioOptions {
   onEthicalHackingLesson?: (lesson: EthicalHackingLesson) => void;
   onSecurityAuditReport?: (report: SecurityAuditReport) => void;
   onAssetCartography?: (cartography: AssetCartographyResult) => void;
+  onVulnerabilityAssessment?: (assessment: VulnerabilityAssessmentResult) => void;
 }
 
 const HEADSET_LABEL_RE =
@@ -1065,6 +1067,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           lesson?: EthicalHackingLesson;
           report?: SecurityAuditReport;
           cartography?: AssetCartographyResult;
+          assessment?: VulnerabilityAssessmentResult;
           voiceName?: string;
         };
         try {
@@ -1263,6 +1266,10 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
         } else if (msg.type === 'assetCartography' && msg.cartography) {
           callbacksRef.current.onAssetCartography?.(
             msg.cartography as AssetCartographyResult
+          );
+        } else if (msg.type === 'vulnerabilityAssessment' && msg.assessment) {
+          callbacksRef.current.onVulnerabilityAssessment?.(
+            msg.assessment as VulnerabilityAssessmentResult
           );
         } else if (msg.type === 'closed') {
           if (hangupPendingRef.current || msg.graceful) {

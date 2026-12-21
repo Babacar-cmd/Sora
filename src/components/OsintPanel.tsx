@@ -45,6 +45,8 @@ import type {
   PrivateLinkAuthMode,
   SecurityAuditReport,
   SharedResource,
+  VulnerabilityAssessmentMode,
+  VulnerabilityAssessmentResult,
 } from '../types/sora';
 import {
   getAllImapSessions,
@@ -89,6 +91,7 @@ import { DeviceInventoryPanel } from './DeviceInventoryPanel';
 import { EthicalHackingAcademyPanel } from './EthicalHackingCards';
 import { SecurityAuditReportCard } from './SecurityAuditReportCard';
 import { AssetCartographyCard } from './AssetCartographyCard';
+import { VulnerabilityAssessmentCard } from './VulnerabilityAssessmentCard';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface OsintPanelProps {
@@ -154,6 +157,18 @@ export function OsintPanel({
   const [cartoLoading, setCartoLoading] = useState(false);
   const [cartoError, setCartoError] = useState<string | null>(null);
   const [cartoResult, setCartoResult] = useState<AssetCartographyResult | null>(null);
+
+  // Advanced vulnerability assessment (Nessus / OpenVAS offline import + NVD/EPSS/KEV)
+  const vulnFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [vulnMode, setVulnMode] =
+    useState<VulnerabilityAssessmentMode>('nessus_import');
+  const [vulnTarget, setVulnTarget] = useState('');
+  const [vulnRawImport, setVulnRawImport] = useState('');
+  const [vulnAuthorized, setVulnAuthorized] = useState(false);
+  const [vulnLoading, setVulnLoading] = useState(false);
+  const [vulnError, setVulnError] = useState<string | null>(null);
+  const [vulnResult, setVulnResult] =
+    useState<VulnerabilityAssessmentResult | null>(null);
 
   // Unified Gmail + External IMAP state
   const [gmailConnectedEmail, setGmailConnectedEmail] = useState<string | null>(
@@ -944,6 +959,90 @@ export function OsintPanel({
       setCartoError('Erreur réseau lors de la cartographie.');
     } finally {
       setCartoLoading(false);
+    }
+  };
+
+  const handleVulnFileSelected = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 4_000_000) {
+      setVulnError('Fichier trop volumineux (maximum 4 Mo).');
+      return;
+    }
+    try {
+      const text = await file.text();
+      setVulnRawImport(text);
+      if (text.includes('<NessusClientData') || file.name.endsWith('.nessus')) {
+        setVulnMode('nessus_import');
+      } else if (text.includes('<result') && text.includes('<nvt')) {
+        setVulnMode('openvas_import');
+      } else {
+        setVulnMode('cve_list_or_sbom');
+      }
+      if (!vulnTarget.trim()) {
+        setVulnTarget(file.name.replace(/\.[^.]+$/, ''));
+      }
+      setVulnError(null);
+    } catch {
+      setVulnError('Impossible de lire ce fichier local.');
+    } finally {
+      if (vulnFileInputRef.current) vulnFileInputRef.current.value = '';
+    }
+  };
+
+  const handleRunVulnAssessment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setVulnError(null);
+    if (!vulnAuthorized) {
+      setVulnError(
+        'Veuillez confirmer être propriétaire de ce périmètre ou disposer d’une autorisation écrite explicite (Loi n° 2008-11).'
+      );
+      return;
+    }
+    if (vulnMode === 'passive_public' && !vulnTarget.trim()) {
+      setVulnError('Saisissez un domaine public ou une adresse IP publique.');
+      return;
+    }
+    if (vulnMode !== 'passive_public' && !vulnRawImport.trim()) {
+      setVulnError(
+        'Importez un fichier .nessus / XML OpenVAS ou collez des CVE, un package.json ou une liste ip:port:service.'
+      );
+      return;
+    }
+    setVulnLoading(true);
+    try {
+      const res = await fetch('/api/security/vuln-assessment', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          mode: vulnMode,
+          target: vulnTarget.trim() || undefined,
+          rawImport: vulnMode !== 'passive_public' ? vulnRawImport : undefined,
+          confirmed: true,
+        }),
+      });
+      if (res.status === 401) {
+        notifyAuthUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        assessment?: VulnerabilityAssessmentResult;
+        finding?: OsintFinding;
+        share?: SharedResource;
+        error?: string;
+      };
+      if (!res.ok || !data.assessment) {
+        setVulnError(
+          data.error || 'Impossible d’exécuter l’analyse de vulnérabilités.'
+        );
+        return;
+      }
+      setVulnResult(data.assessment);
+      if (data.finding) onAddFindings([data.finding]);
+      if (data.share) onShareCreated?.(data.share);
+    } catch {
+      setVulnError('Erreur réseau lors de l’analyse de vulnérabilités.');
+    } finally {
+      setVulnLoading(false);
     }
   };
 
@@ -3374,6 +3473,146 @@ export function OsintPanel({
               </form>
 
               {cartoResult && <AssetCartographyCard data={cartoResult} />}
+            </section>
+          )}
+
+          {mode === 'audit' && (
+            <section className="mt-7 p-4 sm:p-5 rounded-xl border border-[#E6E5DF] dark:border-[#252D33] bg-white dark:bg-[#151A1E] space-y-4">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF]">
+                  <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                  <span>Analyse de vulnérabilités (Nessus / OpenVAS / NVD / EPSS / KEV)</span>
+                </div>
+                <p className="text-xs sm:text-sm text-[#52525B] dark:text-[#A1A8B0] leading-relaxed">
+                  Importez <strong>hors-ligne</strong> un rapport <strong>.nessus</strong>, <strong>OpenVAS / GVM (.xml)</strong>, une liste de <strong>CVE</strong> ou un <code>package.json</code> (ou évaluez passivement un domaine public). Corrélation automatique avec <strong>NIST NVD 2.0</strong>, <strong>FIRST EPSS</strong> et <strong>CISA KEV</strong>, priorisation <strong>P0–P3</strong> et exports <strong>PDF, Word, PPTX, CSV et JSON</strong> — zéro sonde active.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap p-1 bg-[#EFEFE9] dark:bg-[#111519] rounded-lg gap-1 w-fit">
+                {[
+                  { id: 'nessus_import' as const, label: 'Nessus (.nessus)' },
+                  { id: 'openvas_import' as const, label: 'OpenVAS (.xml)' },
+                  { id: 'cve_list_or_sbom' as const, label: 'CVE / SBOM' },
+                  { id: 'passive_public' as const, label: 'Passif public' },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setVulnMode(opt.id);
+                      setVulnError(null);
+                    }}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                      vulnMode === opt.id
+                        ? 'bg-white dark:bg-[#232B31] text-[#18181B] dark:text-white shadow-xs'
+                        : 'text-[#52525B] dark:text-[#9CA3AF]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <form onSubmit={handleRunVulnAssessment} className="space-y-3">
+                <input
+                  type="text"
+                  value={vulnTarget}
+                  onChange={(e) => setVulnTarget(e.target.value)}
+                  placeholder={
+                    vulnMode === 'passive_public'
+                      ? 'Domaine ou IP publique (ex. example.org)'
+                      : 'Libellé du périmètre (ex. Audit trimestriel Serveurs LAN)'
+                  }
+                  className="w-full min-h-[44px] sm:min-h-0 px-3.5 py-2 text-sm bg-[#FAF9F6] dark:bg-[#111519] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] placeholder:text-[#71717A] dark:placeholder:text-[#7E8790] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 dark:focus:ring-[#2DD4BF]/30"
+                />
+
+                {vulnMode !== 'passive_public' && (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs text-[#52525B] dark:text-[#A1A8B0]">
+                        {vulnMode === 'nessus_import'
+                          ? 'Importez ou collez votre export .nessus XML :'
+                          : vulnMode === 'openvas_import'
+                          ? 'Importez ou collez votre rapport OpenVAS / GVM XML :'
+                          : 'Collez des CVE (ex. CVE-2024-3094), un package.json ou des lignes ip:port:service :'}
+                      </span>
+                      <input
+                        ref={vulnFileInputRef}
+                        type="file"
+                        accept=".nessus,.xml,.json,.csv,.txt"
+                        className="hidden"
+                        onChange={(e) =>
+                          void handleVulnFileSelected(e.target.files?.[0])
+                        }
+                      />
+                      <button
+                        type="button"
+                        onClick={() => vulnFileInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#DCDCD5] dark:border-[#2A3339] bg-[#FAF9F6] dark:bg-[#111519] text-[#18181B] dark:text-[#F1F0EA] hover:border-[#0F766E] cursor-pointer"
+                      >
+                        <Upload className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+                        <span>Importer un rapport</span>
+                      </button>
+                    </div>
+                    <textarea
+                      value={vulnRawImport}
+                      onChange={(e) => setVulnRawImport(e.target.value)}
+                      rows={5}
+                      placeholder={
+                        vulnMode === 'cve_list_or_sbom'
+                          ? 'Ex. :\nCVE-2024-3094\nCVE-2021-44228\n(ou collez votre package.json)'
+                          : 'Collez ici le contenu XML exporté depuis Nessus ou OpenVAS/GVM...'
+                      }
+                      className="w-full px-3.5 py-2.5 text-xs font-mono bg-[#FAF9F6] dark:bg-[#111519] border border-[#DCDCD5] dark:border-[#2A3339] rounded-lg text-[#18181B] dark:text-[#F1F0EA] placeholder:text-[#71717A] dark:placeholder:text-[#7E8790] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 dark:focus:ring-[#2DD4BF]/30"
+                    />
+                  </div>
+                )}
+
+                <label className="flex items-start gap-2.5 text-xs sm:text-sm text-[#3F3F46] dark:text-[#CBD5E1] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={vulnAuthorized}
+                    onChange={(e) => setVulnAuthorized(e.target.checked)}
+                    className="mt-1 rounded border-[#D4D4CE] dark:border-[#3A444C] text-[#0F766E] focus:ring-[#0F766E]"
+                  />
+                  <span>
+                    Je confirme être propriétaire de ce périmètre ou disposer d’une autorisation écrite explicite (Loi n° 2008-11 au Sénégal).
+                  </span>
+                </label>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="submit"
+                    disabled={vulnLoading}
+                    className="min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {vulnLoading ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <ShieldAlert className="w-4 h-4" />
+                    )}
+                    <span>
+                      {vulnLoading
+                        ? 'Corrélation NVD / EPSS / KEV...'
+                        : 'Analyser & prioriser (P0–P3)'}
+                    </span>
+                  </button>
+                  <span className="text-[11px] text-[#71717A] dark:text-[#9CA3AF]">
+                    Enrichissement défensif · Aucun plugin actif exécuté
+                  </span>
+                </div>
+
+                {vulnError && (
+                  <p
+                    className="text-sm text-[#B91C1C] dark:text-[#FCA5A5]"
+                    role="alert"
+                  >
+                    {vulnError}
+                  </p>
+                )}
+              </form>
+
+              {vulnResult && <VulnerabilityAssessmentCard data={vulnResult} />}
             </section>
           )}
 

@@ -894,6 +894,68 @@ export interface AssetCartographyResult {
   exportShare?: SharedResource;
 }
 
+export type VulnerabilityAssessmentMode =
+  | 'nessus_import'
+  | 'openvas_import'
+  | 'cve_list_or_sbom'
+  | 'passive_public';
+
+export interface VulnerabilityFinding {
+  id: string;
+  pluginOrOid?: string;
+  title: string;
+  source: 'nessus' | 'openvas' | 'nvd_epss' | 'passive_index' | 'sbom' | 'web_posture';
+  severity: SecurityAuditSeverity;
+  priority: 'P0' | 'P1' | 'P2' | 'P3';
+  slaLabel: string;
+  riskScore: number;
+  cvssScore: number;
+  cvssVector: string;
+  epssScore?: number;
+  epssPercentile?: number;
+  cisaKev: boolean;
+  kevDueDate?: string;
+  cves: string[];
+  cwe?: string;
+  owasp?: string;
+  cisControl?: string;
+  isoControl?: string;
+  affectedAssets: string[];
+  synopsis: string;
+  solution: string;
+  evidenceSnippet?: string;
+}
+
+export interface VulnerabilityComplianceSummary {
+  framework: string;
+  status: 'critique' | 'à_renforcer' | 'conforme';
+  relatedCount: number;
+  note: string;
+}
+
+export interface VulnerabilityAssessmentResult {
+  id: string;
+  mode: VulnerabilityAssessmentMode;
+  target: string;
+  title: string;
+  summary: string;
+  legalBasis: string;
+  overallRiskLevel: SecurityAuditSeverity;
+  globalExposureIndex: number;
+  countsBySeverity: Record<SecurityAuditSeverity, number>;
+  countsByPriority: Record<'P0' | 'P1' | 'P2' | 'P3', number>;
+  kevCount: number;
+  highEpssCount: number;
+  uniqueCvesCount: number;
+  affectedHostsCount: number;
+  sourcesUsed: string[];
+  findings: VulnerabilityFinding[];
+  compliance: VulnerabilityComplianceSummary[];
+  auditReport?: SecurityAuditReport;
+  exportShare?: SharedResource;
+  createdAt: number;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'sora';
@@ -926,6 +988,7 @@ export interface ChatMessage {
   ethicalHackingLesson?: EthicalHackingLesson;
   securityAuditReport?: SecurityAuditReport;
   assetCartography?: AssetCartographyResult;
+  vulnerabilityAssessment?: VulnerabilityAssessmentResult;
   isStreaming?: boolean;
   isTranscript?: boolean;
 }
