@@ -24,6 +24,7 @@ import type {
   AssetCartographyResult,
   VulnerabilityAssessmentResult,
   AcademicThesisProject,
+  MusicPerformance,
   SharedResource,
   SocialMediaResult,
   UnifiedAppLinkItem,
@@ -89,6 +90,7 @@ interface UseSoraLiveAudioOptions {
   onAssetCartography?: (cartography: AssetCartographyResult) => void;
   onVulnerabilityAssessment?: (assessment: VulnerabilityAssessmentResult) => void;
   onAcademicThesis?: (thesis: AcademicThesisProject) => void;
+  onMusicPerformance?: (performance: MusicPerformance) => void;
 }
 
 const HEADSET_LABEL_RE =
@@ -1071,6 +1073,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           cartography?: AssetCartographyResult;
           assessment?: VulnerabilityAssessmentResult;
           thesis?: AcademicThesisProject;
+          performance?: MusicPerformance;
           voiceName?: string;
         };
         try {
@@ -1277,6 +1280,10 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
         } else if (msg.type === 'academicThesis' && msg.thesis) {
           callbacksRef.current.onAcademicThesis?.(
             msg.thesis as AcademicThesisProject
+          );
+        } else if (msg.type === 'musicPerformance' && msg.performance) {
+          callbacksRef.current.onMusicPerformance?.(
+            msg.performance as MusicPerformance
           );
         } else if (msg.type === 'closed') {
           if (hangupPendingRef.current || msg.graceful) {

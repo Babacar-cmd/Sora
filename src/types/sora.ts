@@ -1033,6 +1033,84 @@ export interface AcademicThesisProject {
   createdAt: number;
 }
 
+export type MusicStyle =
+  | 'ballade'
+  | 'soul'
+  | 'rnb'
+  | 'pop'
+  | 'chanson_fr'
+  | 'afrobeats'
+  | 'mbalax'
+  | 'jazz'
+  | 'gospel'
+  | 'acoustique'
+  | 'reggae'
+  | 'classique';
+
+export interface MusicNoteEvent {
+  note: string; // e.g. "C4", "F#4", "Bb4"
+  midi: number;
+  frequencyHz: number;
+  startBeat: number;
+  durationBeats: number;
+  lyricCue?: string;
+  dynamic?: 'pp' | 'p' | 'mp' | 'mf' | 'f';
+  vibrato?: boolean;
+}
+
+export interface MusicChordMeasure {
+  symbol: string; // e.g. "Am7", "Fmaj7", "G7"
+  roman: string; // e.g. "vi7", "IVmaj7", "V7"
+  notes: string[]; // e.g. ["A3", "C4", "E4", "G4"]
+  midis: number[];
+  bassMidi: number;
+  durationBeats: number;
+}
+
+export interface MusicSection {
+  id: string;
+  name: string; // e.g. "Intro", "Couplet 1", "Refrain"
+  mood: string;
+  dynamic: 'pp' | 'p' | 'mp' | 'mf' | 'f';
+  vocalLine: string; // original inspired line(s) for vocal interpretation
+  chords: MusicChordMeasure[];
+  melody: MusicNoteEvent[];
+  expressionCue?: string;
+}
+
+export interface VocalTechniqueGuide {
+  recommendedRange: string; // e.g. "Mezzo-soprano · La3 – Fa5"
+  breathingTip: string;
+  resonanceTip: string;
+  phrasingTip: string;
+  warmupExercises: string[];
+}
+
+export interface MusicPerformance {
+  id: string;
+  requestedTitle: string;
+  requestedArtist: string;
+  interpretationTitle: string;
+  style: MusicStyle;
+  styleLabel: string;
+  key: string; // e.g. "C", "Am", "F#", "Bb"
+  scale: string; // e.g. "mineur naturel", "majeur", "dorien"
+  bpm: number;
+  timeSignature: '4/4' | '3/4' | '6/8';
+  mood: string;
+  language: string;
+  grooveDescription: string;
+  harmonicAnalysis: string;
+  structureSummary: string;
+  totalBeats: number;
+  estimatedDurationSec: number;
+  sections: MusicSection[];
+  vocalGuide: VocalTechniqueGuide;
+  spokenLyricsScript: string;
+  integrityNotice: string;
+  createdAt: number;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'sora';
@@ -1067,6 +1145,7 @@ export interface ChatMessage {
   assetCartography?: AssetCartographyResult;
   vulnerabilityAssessment?: VulnerabilityAssessmentResult;
   academicThesis?: AcademicThesisProject;
+  musicPerformance?: MusicPerformance;
   isStreaming?: boolean;
   isTranscript?: boolean;
 }

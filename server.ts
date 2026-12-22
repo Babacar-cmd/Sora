@@ -119,8 +119,10 @@ import { runPassivePerimeterScan } from './server/passivePerimeterScan.ts';
 import { runAssetCartography } from './server/assetCartography.ts';
 import { runVulnerabilityAssessment } from './server/vulnAssessment.ts';
 import { buildAcademicThesis } from './server/academicThesis.ts';
+import { buildMusicPerformance } from './server/musicStudio.ts';
 import type {
   AcademicThesisProject,
+  MusicPerformance,
   AssetCartographyResult,
   VulnerabilityAssessmentMode,
   VulnerabilityAssessmentResult,
@@ -1826,6 +1828,100 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
       required: ['level', 'title'],
     },
   },
+  {
+    name: 'interpret_song_music',
+    description:
+      'Prépare et joue une interprétation musicale et vocale originale inspirée du titre et de l’artiste demandés par Babacar (Sora ne chante JAMAIS sans demande explicite). Génère la fiche harmonique précise (tonalité, gamme, BPM, mesure, accords enrichis, degrés romains, mélodie jouable MIDI/Hz), des lignes vocales originales inspirées de l’émotion du morceau (sans cloner de voix réelle ni reproduire de paroles protégées mot pour mot) et un guide complet de technique vocale. La carte interactive permet d’écouter la mélodie chantée synthétisée, l’accompagnement instrumental, la voix de Sora et d’exporter en WAV ou Markdown.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        title: {
+          type: Type.STRING,
+          description: 'Titre de la chanson demandé par Babacar.',
+        },
+        artist: {
+          type: Type.STRING,
+          description: 'Nom du chanteur ou de la chanteuse demandé(e) par Babacar.',
+        },
+        interpretationTitle: {
+          type: Type.STRING,
+          description: 'Titre poétique donné à cette interprétation originale.',
+        },
+        style: {
+          type: Type.STRING,
+          description:
+            'Style musical : ballade, soul, rnb, pop, chanson_fr, afrobeats, mbalax, jazz, gospel, acoustique, reggae ou classique.',
+        },
+        key: {
+          type: Type.STRING,
+          description: 'Tonalité (ex. C, Am, Eb, F#m, G, Bb).',
+        },
+        scale: {
+          type: Type.STRING,
+          description: 'Gamme / mode (majeur, mineur naturel, mineur harmonique, dorien, mixolydien, pentatonique majeur, pentatonique mineur).',
+        },
+        bpm: {
+          type: Type.NUMBER,
+          description: 'Tempo exact en battements par minute (52 à 180).',
+        },
+        timeSignature: {
+          type: Type.STRING,
+          description: 'Signature rythmique : "4/4", "3/4" ou "6/8".',
+        },
+        mood: {
+          type: Type.STRING,
+          description: 'Ambiance émotionnelle (ex. tendre, lumineuse, mélancolique, festive).',
+        },
+        language: {
+          type: Type.STRING,
+          description: 'Langue des paroles originales inspirées (ex. Français, Wolof, Anglais).',
+        },
+        grooveDescription: {
+          type: Type.STRING,
+          description: 'Description précise de la mise en place rythmique et des accents.',
+        },
+        harmonicAnalysis: {
+          type: Type.STRING,
+          description: 'Analyse musicale synthétique de la progression, des tensions et résolutions.',
+        },
+        recommendedRange: {
+          type: Type.STRING,
+          description: 'Tessiture recommandée (ex. Mezzo-soprano · La3 – Mi5).',
+        },
+        breathingTip: { type: Type.STRING },
+        resonanceTip: { type: Type.STRING },
+        phrasingTip: { type: Type.STRING },
+        warmupExercises: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+        },
+        sections: {
+          type: Type.ARRAY,
+          description: 'Sections musicales (Intro, Couplet, Refrain, Pont, Outro) avec accords réels et courtes paroles originales inspirées.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              name: { type: Type.STRING },
+              mood: { type: Type.STRING },
+              dynamic: { type: Type.STRING, description: 'pp, p, mp, mf ou f' },
+              vocalLine: {
+                type: Type.STRING,
+                description: 'Ligne poétique originale inspirée du thème (jamais de paroles protégées copiées mot pour mot).',
+              },
+              chordSymbols: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: 'Suite d’accords réels (ex. ["Am7", "Dm7", "G7", "Cmaj7"]).',
+              },
+              expressionCue: { type: Type.STRING },
+            },
+            required: ['name'],
+          },
+        },
+      },
+      required: ['title', 'artist'],
+    },
+  },
 ];
 
 const searchWebTool: FunctionDeclaration = {
@@ -1963,6 +2059,7 @@ async function executeSoraTool(
     onAssetCartography?: (cartography: AssetCartographyResult) => void;
     onVulnerabilityAssessment?: (assessment: VulnerabilityAssessmentResult) => void;
     onAcademicThesis?: (thesis: AcademicThesisProject) => void;
+    onMusicPerformance?: (performance: MusicPerformance) => void;
   }
 ): Promise<Record<string, unknown>> {
   if (name === 'save_memory') {
@@ -2793,6 +2890,81 @@ async function executeSoraTool(
           err instanceof Error
             ? err.message
             : 'Impossible de générer le dossier de mémoire.',
+      };
+    }
+  }
+
+  if (name === 'interpret_song_music') {
+    try {
+      const performance = buildMusicPerformance({
+        title: typeof args.title === 'string' ? args.title : '',
+        artist: typeof args.artist === 'string' ? args.artist : '',
+        interpretationTitle:
+          typeof args.interpretationTitle === 'string'
+            ? args.interpretationTitle
+            : undefined,
+        style: typeof args.style === 'string' ? args.style : undefined,
+        key: typeof args.key === 'string' ? args.key : undefined,
+        scale: typeof args.scale === 'string' ? args.scale : undefined,
+        bpm: typeof args.bpm === 'number' ? args.bpm : undefined,
+        timeSignature:
+          typeof args.timeSignature === 'string' ? args.timeSignature : undefined,
+        mood: typeof args.mood === 'string' ? args.mood : undefined,
+        language: typeof args.language === 'string' ? args.language : undefined,
+        grooveDescription:
+          typeof args.grooveDescription === 'string'
+            ? args.grooveDescription
+            : undefined,
+        harmonicAnalysis:
+          typeof args.harmonicAnalysis === 'string'
+            ? args.harmonicAnalysis
+            : undefined,
+        recommendedRange:
+          typeof args.recommendedRange === 'string'
+            ? args.recommendedRange
+            : undefined,
+        breathingTip:
+          typeof args.breathingTip === 'string' ? args.breathingTip : undefined,
+        resonanceTip:
+          typeof args.resonanceTip === 'string' ? args.resonanceTip : undefined,
+        phrasingTip:
+          typeof args.phrasingTip === 'string' ? args.phrasingTip : undefined,
+        warmupExercises: Array.isArray(args.warmupExercises)
+          ? (args.warmupExercises as string[])
+          : undefined,
+        sections: Array.isArray(args.sections)
+          ? (args.sections as Array<{
+              name?: string;
+              mood?: string;
+              dynamic?: 'pp' | 'p' | 'mp' | 'mf' | 'f';
+              vocalLine?: string;
+              chordSymbols?: string[];
+              expressionCue?: string;
+            }>)
+          : undefined,
+      });
+      context.onMusicPerformance?.(performance);
+      return {
+        status: 'ok',
+        id: performance.id,
+        requestedTitle: performance.requestedTitle,
+        requestedArtist: performance.requestedArtist,
+        styleLabel: performance.styleLabel,
+        key: performance.key,
+        scale: performance.scale,
+        bpm: performance.bpm,
+        timeSignature: performance.timeSignature,
+        estimatedDurationSec: performance.estimatedDurationSec,
+        instruction:
+          'Le lecteur musical interactif (accompagnement polyphonique harmonisé, ligne mélodique chantée synthétisée, interprétation vocale douce de Sora synchronisée, partition/accords, guide vocal et export WAV/Markdown) s’affiche déjà dans la discussion. Présente chaleureusement cette interprétation originale inspirée du morceau demandé, en restant honnête sur le fait qu’il s’agit d’une création inspirée (sans clonage vocal ni paroles protégées copiées mot pour mot).',
+      };
+    } catch (err) {
+      return {
+        status: 'error',
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de préparer l’interprétation musicale.',
       };
     }
   }
@@ -6774,6 +6946,8 @@ async function startServer() {
               sendEvent({ type: 'vulnerabilityAssessment', assessment }),
             onAcademicThesis: (thesis) =>
               sendEvent({ type: 'academicThesis', thesis }),
+            onMusicPerformance: (performance) =>
+              sendEvent({ type: 'musicPerformance', performance }),
           });
           functionResponseParts.push({
             functionResponse: {
@@ -7274,6 +7448,64 @@ async function startServer() {
           err instanceof Error
             ? err.message
             : 'Impossible de générer le mémoire.',
+      });
+    }
+  });
+
+  app.post('/api/music/interpret', requireSoraAuth, (req, res) => {
+    const body = req.body as {
+      title?: string;
+      artist?: string;
+      interpretationTitle?: string;
+      style?: string;
+      key?: string;
+      scale?: string;
+      bpm?: number;
+      timeSignature?: string;
+      mood?: string;
+      language?: string;
+      grooveDescription?: string;
+      harmonicAnalysis?: string;
+      recommendedRange?: string;
+      breathingTip?: string;
+      resonanceTip?: string;
+      phrasingTip?: string;
+      warmupExercises?: string[];
+      sections?: Array<{
+        name?: string;
+        mood?: string;
+        dynamic?: 'pp' | 'p' | 'mp' | 'mf' | 'f';
+        vocalLine?: string;
+        chordSymbols?: string[];
+        expressionCue?: string;
+      }>;
+    };
+    if (
+      !body?.title ||
+      typeof body.title !== 'string' ||
+      !body.title.trim() ||
+      !body?.artist ||
+      typeof body.artist !== 'string' ||
+      !body.artist.trim()
+    ) {
+      res.status(400).json({
+        error: 'Le titre de la chanson et le nom de l’artiste sont requis.',
+      });
+      return;
+    }
+    try {
+      const performance = buildMusicPerformance({
+        ...body,
+        title: body.title,
+        artist: body.artist,
+      });
+      res.json({ performance });
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de préparer l’interprétation musicale.',
       });
     }
   });
@@ -8957,6 +9189,8 @@ async function startServer() {
                 safeSend({ type: 'vulnerabilityAssessment', assessment }),
               onAcademicThesis: (thesis) =>
                 safeSend({ type: 'academicThesis', thesis }),
+              onMusicPerformance: (performance) =>
+                safeSend({ type: 'musicPerformance', performance }),
             }
           );
           if (isWebTool) {
@@ -9658,6 +9892,8 @@ async function startServer() {
                         safeSend({ type: 'vulnerabilityAssessment', assessment }),
                       onAcademicThesis: (thesis) =>
                         safeSend({ type: 'academicThesis', thesis }),
+                      onMusicPerformance: (performance) =>
+                        safeSend({ type: 'musicPerformance', performance }),
                     }
                   );
                   if (isWebTool) {

@@ -70,6 +70,7 @@ import { SecurityAuditReportCard } from './components/SecurityAuditReportCard';
 import { AssetCartographyCard } from './components/AssetCartographyCard';
 import { VulnerabilityAssessmentCard } from './components/VulnerabilityAssessmentCard';
 import { AcademicThesisCard } from './components/AcademicThesisCard';
+import { MusicPerformanceCard } from './components/MusicPerformanceCard';
 import { MemoryPanel } from './components/MemoryPanel';
 import { OsintPanel } from './components/OsintPanel';
 import { PanelBriefingCard } from './components/PanelBriefingCard';
@@ -126,6 +127,7 @@ import {
   type AssetCartographyResult,
   type VulnerabilityAssessmentResult,
   type AcademicThesisProject,
+  type MusicPerformance,
   type SharedResource,
   type SocialMediaResult,
   type UnifiedAppLinkItem,
@@ -360,6 +362,7 @@ export default function App() {
   const pendingLiveCartographyRef = useRef<AssetCartographyResult | null>(null);
   const pendingLiveVulnRef = useRef<VulnerabilityAssessmentResult | null>(null);
   const pendingLiveThesisRef = useRef<AcademicThesisProject | null>(null);
+  const pendingLiveMusicRef = useRef<MusicPerformance | null>(null);
   const [cloningLinkMsgId, setCloningLinkMsgId] = useState<string | null>(null);
   const [linkCloneErrorByMsgId, setLinkCloneErrorByMsgId] = useState<
     Record<string, string>
@@ -661,6 +664,8 @@ export default function App() {
           pendingLiveVulnRef.current = null;
           const pendingThesis = pendingLiveThesisRef.current ?? undefined;
           pendingLiveThesisRef.current = null;
+          const pendingMusic = pendingLiveMusicRef.current ?? undefined;
+          pendingLiveMusicRef.current = null;
           return [
             ...prev,
             {
@@ -694,6 +699,7 @@ export default function App() {
               assetCartography: pendingCartography,
               vulnerabilityAssessment: pendingVuln,
               academicThesis: pendingThesis,
+              musicPerformance: pendingMusic,
             },
           ];
         });
@@ -1260,6 +1266,22 @@ export default function App() {
     []
   );
 
+  const handleLiveMusicPerformance = useCallback(
+    (performance: MusicPerformance) => {
+      const currentId = liveSoraMsgIdRef.current;
+      if (currentId) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === currentId ? { ...m, musicPerformance: performance } : m
+          )
+        );
+        return;
+      }
+      pendingLiveMusicRef.current = performance;
+    },
+    []
+  );
+
   const recentHistory = useMemo(
     () =>
       messages
@@ -1305,6 +1327,7 @@ export default function App() {
     onAssetCartography: handleLiveAssetCartography,
     onVulnerabilityAssessment: handleLiveVulnAssessment,
     onAcademicThesis: handleLiveAcademicThesis,
+    onMusicPerformance: handleLiveMusicPerformance,
   });
 
   const syncedLiveContextKeyRef = useRef<string | null>(null);
@@ -2007,6 +2030,7 @@ export default function App() {
     let turnAssetCartography: AssetCartographyResult | undefined;
     let turnVulnAssessment: VulnerabilityAssessmentResult | undefined;
     let turnAcademicThesis: AcademicThesisProject | undefined;
+    let turnMusicPerformance: MusicPerformance | undefined;
 
     try {
       const response = await fetch('/api/chat', {
@@ -2084,6 +2108,7 @@ export default function App() {
             cartography?: AssetCartographyResult;
             assessment?: VulnerabilityAssessmentResult;
             thesis?: AcademicThesisProject;
+            performance?: MusicPerformance;
           };
           try {
             evt = JSON.parse(jsonStr);
@@ -2383,6 +2408,15 @@ export default function App() {
                   : m
               )
             );
+          } else if (evt.type === 'musicPerformance' && evt.performance) {
+            turnMusicPerformance = evt.performance as MusicPerformance;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? { ...m, musicPerformance: turnMusicPerformance }
+                  : m
+              )
+            );
           } else if (evt.type === 'error') {
             throw new Error(evt.message || 'Erreur lors de la génération.');
           }
@@ -2428,6 +2462,7 @@ export default function App() {
                 assetCartography: turnAssetCartography,
                 vulnerabilityAssessment: turnVulnAssessment,
                 academicThesis: turnAcademicThesis,
+                musicPerformance: turnMusicPerformance,
                 isStreaming: false,
               }
             : m
@@ -2475,6 +2510,7 @@ export default function App() {
     pendingLiveCartographyRef.current = null;
     pendingLiveVulnRef.current = null;
     pendingLiveThesisRef.current = null;
+    pendingLiveMusicRef.current = null;
     setLinkCloneErrorByMsgId({});
     setMessages([]);
     setPendingAttachments([]);
@@ -3651,6 +3687,18 @@ export default function App() {
                               {msg.academicThesis && (
                                 <AcademicThesisCard
                                   data={msg.academicThesis}
+                                  onAskSora={(followUpPrompt) => {
+                                    if (mode === 'voice') {
+                                      setMode('mixed');
+                                    }
+                                    void handleSendText(followUpPrompt);
+                                  }}
+                                />
+                              )}
+
+                              {msg.musicPerformance && (
+                                <MusicPerformanceCard
+                                  data={msg.musicPerformance}
                                   onAskSora={(followUpPrompt) => {
                                     if (mode === 'voice') {
                                       setMode('mixed');
