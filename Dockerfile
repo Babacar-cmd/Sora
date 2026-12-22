@@ -19,6 +19,7 @@ RUN npm install --omit=dev --legacy-peer-deps && npm cache clean --force
 
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/server.mjs ./server.mjs
+COPY --from=builder /app/skills ./skills
 
 RUN mkdir -p /app/data/shares /app/data/projects /app/data/external-exchanges && chown -R node:node /app/data
 

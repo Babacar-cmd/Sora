@@ -120,6 +120,7 @@ import { runAssetCartography } from './server/assetCartography.ts';
 import { runVulnerabilityAssessment } from './server/vulnAssessment.ts';
 import { buildAcademicThesis } from './server/academicThesis.ts';
 import { buildMusicPerformance } from './server/musicStudio.ts';
+import { loadSoraSkills } from './server/skillsLoader.ts';
 import type {
   AcademicThesisProject,
   MusicPerformance,
@@ -7508,6 +7509,19 @@ async function startServer() {
             : 'Impossible de préparer l’interprétation musicale.',
       });
     }
+  });
+
+  app.get('/api/skills', requireSoraAuth, (_req, res) => {
+    const skills = loadSoraSkills().map((s) => ({
+      name: s.name,
+      description: s.description,
+      version: s.version,
+      category: s.category,
+      triggers: s.triggers,
+      tools: s.tools,
+      filePath: s.filePath,
+    }));
+    res.json({ standard: 'agent-skills/SKILL.md', count: skills.length, skills });
   });
 
   app.post('/api/osint/inspect', requireSoraAuth, async (req, res) => {
