@@ -69,6 +69,7 @@ import { EthicalHackingLessonCard } from './components/EthicalHackingCards';
 import { SecurityAuditReportCard } from './components/SecurityAuditReportCard';
 import { AssetCartographyCard } from './components/AssetCartographyCard';
 import { VulnerabilityAssessmentCard } from './components/VulnerabilityAssessmentCard';
+import { AcademicThesisCard } from './components/AcademicThesisCard';
 import { MemoryPanel } from './components/MemoryPanel';
 import { OsintPanel } from './components/OsintPanel';
 import { PanelBriefingCard } from './components/PanelBriefingCard';
@@ -124,6 +125,7 @@ import {
   type SecurityAuditReport,
   type AssetCartographyResult,
   type VulnerabilityAssessmentResult,
+  type AcademicThesisProject,
   type SharedResource,
   type SocialMediaResult,
   type UnifiedAppLinkItem,
@@ -357,6 +359,7 @@ export default function App() {
   const pendingLiveSecurityReportRef = useRef<SecurityAuditReport | null>(null);
   const pendingLiveCartographyRef = useRef<AssetCartographyResult | null>(null);
   const pendingLiveVulnRef = useRef<VulnerabilityAssessmentResult | null>(null);
+  const pendingLiveThesisRef = useRef<AcademicThesisProject | null>(null);
   const [cloningLinkMsgId, setCloningLinkMsgId] = useState<string | null>(null);
   const [linkCloneErrorByMsgId, setLinkCloneErrorByMsgId] = useState<
     Record<string, string>
@@ -656,6 +659,8 @@ export default function App() {
           pendingLiveCartographyRef.current = null;
           const pendingVuln = pendingLiveVulnRef.current ?? undefined;
           pendingLiveVulnRef.current = null;
+          const pendingThesis = pendingLiveThesisRef.current ?? undefined;
+          pendingLiveThesisRef.current = null;
           return [
             ...prev,
             {
@@ -688,6 +693,7 @@ export default function App() {
               securityAuditReport: pendingSecurityReport,
               assetCartography: pendingCartography,
               vulnerabilityAssessment: pendingVuln,
+              academicThesis: pendingThesis,
             },
           ];
         });
@@ -1238,6 +1244,22 @@ export default function App() {
     []
   );
 
+  const handleLiveAcademicThesis = useCallback(
+    (thesis: AcademicThesisProject) => {
+      const currentId = liveSoraMsgIdRef.current;
+      if (currentId) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === currentId ? { ...m, academicThesis: thesis } : m
+          )
+        );
+        return;
+      }
+      pendingLiveThesisRef.current = thesis;
+    },
+    []
+  );
+
   const recentHistory = useMemo(
     () =>
       messages
@@ -1282,6 +1304,7 @@ export default function App() {
     onSecurityAuditReport: handleLiveSecurityAuditReport,
     onAssetCartography: handleLiveAssetCartography,
     onVulnerabilityAssessment: handleLiveVulnAssessment,
+    onAcademicThesis: handleLiveAcademicThesis,
   });
 
   const syncedLiveContextKeyRef = useRef<string | null>(null);
@@ -1983,6 +2006,7 @@ export default function App() {
     let turnSecurityReport: SecurityAuditReport | undefined;
     let turnAssetCartography: AssetCartographyResult | undefined;
     let turnVulnAssessment: VulnerabilityAssessmentResult | undefined;
+    let turnAcademicThesis: AcademicThesisProject | undefined;
 
     try {
       const response = await fetch('/api/chat', {
@@ -2059,6 +2083,7 @@ export default function App() {
             report?: SecurityAuditReport;
             cartography?: AssetCartographyResult;
             assessment?: VulnerabilityAssessmentResult;
+            thesis?: AcademicThesisProject;
           };
           try {
             evt = JSON.parse(jsonStr);
@@ -2349,6 +2374,15 @@ export default function App() {
                   : m
               )
             );
+          } else if (evt.type === 'academicThesis' && evt.thesis) {
+            turnAcademicThesis = evt.thesis as AcademicThesisProject;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? { ...m, academicThesis: turnAcademicThesis }
+                  : m
+              )
+            );
           } else if (evt.type === 'error') {
             throw new Error(evt.message || 'Erreur lors de la génération.');
           }
@@ -2393,6 +2427,7 @@ export default function App() {
                 securityAuditReport: turnSecurityReport,
                 assetCartography: turnAssetCartography,
                 vulnerabilityAssessment: turnVulnAssessment,
+                academicThesis: turnAcademicThesis,
                 isStreaming: false,
               }
             : m
@@ -2439,6 +2474,7 @@ export default function App() {
     pendingLiveSecurityReportRef.current = null;
     pendingLiveCartographyRef.current = null;
     pendingLiveVulnRef.current = null;
+    pendingLiveThesisRef.current = null;
     setLinkCloneErrorByMsgId({});
     setMessages([]);
     setPendingAttachments([]);
@@ -3608,6 +3644,18 @@ export default function App() {
                                       setMode('mixed');
                                     }
                                     void handleSendText(deckPrompt);
+                                  }}
+                                />
+                              )}
+
+                              {msg.academicThesis && (
+                                <AcademicThesisCard
+                                  data={msg.academicThesis}
+                                  onAskSora={(followUpPrompt) => {
+                                    if (mode === 'voice') {
+                                      setMode('mixed');
+                                    }
+                                    void handleSendText(followUpPrompt);
                                   }}
                                 />
                               )}

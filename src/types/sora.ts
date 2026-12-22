@@ -956,6 +956,83 @@ export interface VulnerabilityAssessmentResult {
   createdAt: number;
 }
 
+export type ThesisLevel = 'licence' | 'master';
+
+export type ThesisCitationStyle = 'APA7' | 'ISO690' | 'IEEE' | 'Vancouver';
+
+export interface ThesisChapter {
+  id: string;
+  number: string;
+  title: string;
+  objective: string;
+  targetWords: number;
+  sections: Array<{
+    title: string;
+    content: string;
+    keyPoints?: string[];
+  }>;
+  methodologicalTip?: string;
+}
+
+export interface ThesisReference {
+  id: string;
+  authors: string;
+  year: string;
+  title: string;
+  source: string;
+  type: 'ouvrage' | 'article' | 'these' | 'rapport' | 'web' | 'norme';
+  formatted: string;
+  verificationNote?: string;
+}
+
+export interface ThesisDefenseQuestion {
+  id: string;
+  category: 'problématique' | 'méthodologie' | 'résultats' | 'limites' | 'perspectives';
+  question: string;
+  suggestedAnswer: string;
+}
+
+export interface AcademicThesisProject {
+  id: string;
+  level: ThesisLevel;
+  levelLabel: string;
+  title: string;
+  subtitle?: string;
+  discipline: string;
+  topic: string;
+  institution?: string;
+  faculty?: string;
+  authorName?: string;
+  supervisorName?: string;
+  academicYear?: string;
+  citationStyle: ThesisCitationStyle;
+  targetPagesRange: string;
+  targetWordsRange: string;
+  abstractFr: string;
+  abstractEn?: string;
+  keywords: string[];
+  problematic: string;
+  researchQuestions: string[];
+  objectives: {
+    general: string;
+    specific: string[];
+  };
+  hypotheses: string[];
+  methodology: {
+    approach: string;
+    tools: string[];
+    sampleOrCorpus: string;
+    analysisMethod: string;
+  };
+  chapters: ThesisChapter[];
+  references: ThesisReference[];
+  defenseQuestions: ThesisDefenseQuestion[];
+  integrityNotice: string;
+  estimatedWords: number;
+  exportShare?: SharedResource;
+  createdAt: number;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'sora';
@@ -989,6 +1066,7 @@ export interface ChatMessage {
   securityAuditReport?: SecurityAuditReport;
   assetCartography?: AssetCartographyResult;
   vulnerabilityAssessment?: VulnerabilityAssessmentResult;
+  academicThesis?: AcademicThesisProject;
   isStreaming?: boolean;
   isTranscript?: boolean;
 }

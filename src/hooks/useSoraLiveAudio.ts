@@ -23,6 +23,7 @@ import type {
   SecurityAuditReport,
   AssetCartographyResult,
   VulnerabilityAssessmentResult,
+  AcademicThesisProject,
   SharedResource,
   SocialMediaResult,
   UnifiedAppLinkItem,
@@ -87,6 +88,7 @@ interface UseSoraLiveAudioOptions {
   onSecurityAuditReport?: (report: SecurityAuditReport) => void;
   onAssetCartography?: (cartography: AssetCartographyResult) => void;
   onVulnerabilityAssessment?: (assessment: VulnerabilityAssessmentResult) => void;
+  onAcademicThesis?: (thesis: AcademicThesisProject) => void;
 }
 
 const HEADSET_LABEL_RE =
@@ -1068,6 +1070,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           report?: SecurityAuditReport;
           cartography?: AssetCartographyResult;
           assessment?: VulnerabilityAssessmentResult;
+          thesis?: AcademicThesisProject;
           voiceName?: string;
         };
         try {
@@ -1270,6 +1273,10 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
         } else if (msg.type === 'vulnerabilityAssessment' && msg.assessment) {
           callbacksRef.current.onVulnerabilityAssessment?.(
             msg.assessment as VulnerabilityAssessmentResult
+          );
+        } else if (msg.type === 'academicThesis' && msg.thesis) {
+          callbacksRef.current.onAcademicThesis?.(
+            msg.thesis as AcademicThesisProject
           );
         } else if (msg.type === 'closed') {
           if (hangupPendingRef.current || msg.graceful) {

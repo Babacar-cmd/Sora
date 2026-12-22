@@ -118,7 +118,9 @@ import { buildSecurityAuditReport } from './server/securityAuditReport.ts';
 import { runPassivePerimeterScan } from './server/passivePerimeterScan.ts';
 import { runAssetCartography } from './server/assetCartography.ts';
 import { runVulnerabilityAssessment } from './server/vulnAssessment.ts';
+import { buildAcademicThesis } from './server/academicThesis.ts';
 import type {
+  AcademicThesisProject,
   AssetCartographyResult,
   VulnerabilityAssessmentMode,
   VulnerabilityAssessmentResult,
@@ -131,6 +133,10 @@ import type {
   PhoneLocationShare,
   PrivateLinkAuthMode,
   SecurityAuditReport,
+  ThesisCitationStyle,
+  ThesisLevel,
+  ThesisReference,
+  ThesisDefenseQuestion,
 } from './src/types/sora.ts';
 import { generatePrototypeScreens } from './server/prototypeEngine.ts';
 import {
@@ -1689,6 +1695,137 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
       required: ['mode', 'userConfirmedAuthorization'],
     },
   },
+  {
+    name: 'create_academic_thesis',
+    description:
+      'Structure et rédige un dossier complet de mémoire de Licence (L3 : 40–60 pages) ou de Master (M2 : 70–110 pages) selon les normes LMD francophones (UCAD/UGB/UASZ/ESP/CAMES) avec problématique, questions de recherche, objectifs, hypothèses, méthodologie, chapitres détaillés, bibliographie formatée (APA7, ISO690, IEEE, Vancouver), questions/réponses de soutenance et export automatique en Word (.docx), PDF (.pdf) et diaporama PowerPoint (.pptx). Ne jamais fabriquer de faux DOI ni de références inventées.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        level: {
+          type: Type.STRING,
+          description: '"licence" (L3) ou "master" (M2).',
+        },
+        title: {
+          type: Type.STRING,
+          description: 'Titre académique précis du mémoire.',
+        },
+        subtitle: { type: Type.STRING, description: 'Sous-titre éventuel.' },
+        discipline: {
+          type: Type.STRING,
+          description: 'Filière / discipline (ex. Cybersécurité, Informatique, Gestion, Droit, Économie).',
+        },
+        topic: {
+          type: Type.STRING,
+          description: 'Sujet ou thématique centrale.',
+        },
+        institution: {
+          type: Type.STRING,
+          description: 'Université / école (si précisée par Babacar).',
+        },
+        faculty: { type: Type.STRING, description: 'Faculté / UFR / département.' },
+        authorName: { type: Type.STRING, description: 'Nom de l’étudiant(e).' },
+        supervisorName: { type: Type.STRING, description: 'Nom de l’encadrant(e) ou directeur de mémoire.' },
+        academicYear: { type: Type.STRING, description: 'Année académique (ex. 2025-2026).' },
+        citationStyle: {
+          type: Type.STRING,
+          description: '"APA7", "ISO690", "IEEE" ou "Vancouver".',
+        },
+        abstractFr: { type: Type.STRING, description: 'Résumé scientifique en français.' },
+        abstractEn: { type: Type.STRING, description: 'Abstract en anglais (recommandé en Master).' },
+        keywords: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: '4 à 6 mots-clés académiques.',
+        },
+        problematic: {
+          type: Type.STRING,
+          description: 'Problématique centrale formulée sous forme de question précise.',
+        },
+        researchQuestions: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: 'Questions de recherche secondaires.',
+        },
+        generalObjective: { type: Type.STRING, description: 'Objectif général du mémoire.' },
+        specificObjectives: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: 'Objectifs spécifiques mesurables (3 à 4).',
+        },
+        hypotheses: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: 'Hypothèses de recherche (H1, H2, ...).',
+        },
+        methodologyApproach: { type: Type.STRING, description: 'Approche (qualitative, quantitative, mixte, appliquée).' },
+        methodologyTools: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: 'Outils de collecte / protocoles utilisés.',
+        },
+        sampleOrCorpus: { type: Type.STRING, description: 'Échantillon, terrain ou corpus étudié.' },
+        analysisMethod: { type: Type.STRING, description: 'Méthode de traitement et d’analyse des données.' },
+        chapters: {
+          type: Type.ARRAY,
+          description: 'Chapitres détaillés (Introduction, Parties/Chapitres, Conclusion) avec sections rédigées.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              number: { type: Type.STRING },
+              title: { type: Type.STRING },
+              objective: { type: Type.STRING },
+              targetWords: { type: Type.NUMBER },
+              methodologicalTip: { type: Type.STRING },
+              sections: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    content: { type: Type.STRING },
+                    keyPoints: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  },
+                  required: ['title', 'content'],
+                },
+              },
+            },
+            required: ['title'],
+          },
+        },
+        references: {
+          type: Type.ARRAY,
+          description: 'Références bibliographiques réelles ou à vérifier (jamais de faux DOI).',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              authors: { type: Type.STRING },
+              year: { type: Type.STRING },
+              title: { type: Type.STRING },
+              source: { type: Type.STRING },
+              type: { type: Type.STRING },
+              verificationNote: { type: Type.STRING },
+            },
+            required: ['title'],
+          },
+        },
+        defenseQuestions: {
+          type: Type.ARRAY,
+          description: 'Questions probables du jury et éléments de réponse recommandés.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              category: { type: Type.STRING },
+              question: { type: Type.STRING },
+              suggestedAnswer: { type: Type.STRING },
+            },
+            required: ['question', 'suggestedAnswer'],
+          },
+        },
+      },
+      required: ['level', 'title'],
+    },
+  },
 ];
 
 const searchWebTool: FunctionDeclaration = {
@@ -1825,6 +1962,7 @@ async function executeSoraTool(
     onSecurityAuditReport?: (report: SecurityAuditReport) => void;
     onAssetCartography?: (cartography: AssetCartographyResult) => void;
     onVulnerabilityAssessment?: (assessment: VulnerabilityAssessmentResult) => void;
+    onAcademicThesis?: (thesis: AcademicThesisProject) => void;
   }
 ): Promise<Record<string, unknown>> {
   if (name === 'save_memory') {
@@ -2556,6 +2694,105 @@ async function executeSoraTool(
           err instanceof Error
             ? err.message
             : 'Erreur lors de l’analyse de vulnérabilités.',
+      };
+    }
+  }
+
+  if (name === 'create_academic_thesis') {
+    try {
+      const built = await buildAcademicThesis({
+        level: typeof args.level === 'string' ? args.level : 'licence',
+        title: typeof args.title === 'string' ? args.title : '',
+        subtitle: typeof args.subtitle === 'string' ? args.subtitle : undefined,
+        discipline: typeof args.discipline === 'string' ? args.discipline : undefined,
+        topic: typeof args.topic === 'string' ? args.topic : undefined,
+        institution: typeof args.institution === 'string' ? args.institution : undefined,
+        faculty: typeof args.faculty === 'string' ? args.faculty : undefined,
+        authorName: typeof args.authorName === 'string' ? args.authorName : undefined,
+        supervisorName: typeof args.supervisorName === 'string' ? args.supervisorName : undefined,
+        academicYear: typeof args.academicYear === 'string' ? args.academicYear : undefined,
+        citationStyle: typeof args.citationStyle === 'string' ? args.citationStyle : 'APA7',
+        abstractFr: typeof args.abstractFr === 'string' ? args.abstractFr : undefined,
+        abstractEn: typeof args.abstractEn === 'string' ? args.abstractEn : undefined,
+        keywords: Array.isArray(args.keywords) ? (args.keywords as string[]) : undefined,
+        problematic: typeof args.problematic === 'string' ? args.problematic : undefined,
+        researchQuestions: Array.isArray(args.researchQuestions)
+          ? (args.researchQuestions as string[])
+          : undefined,
+        generalObjective:
+          typeof args.generalObjective === 'string' ? args.generalObjective : undefined,
+        specificObjectives: Array.isArray(args.specificObjectives)
+          ? (args.specificObjectives as string[])
+          : undefined,
+        hypotheses: Array.isArray(args.hypotheses) ? (args.hypotheses as string[]) : undefined,
+        methodologyApproach:
+          typeof args.methodologyApproach === 'string' ? args.methodologyApproach : undefined,
+        methodologyTools: Array.isArray(args.methodologyTools)
+          ? (args.methodologyTools as string[])
+          : undefined,
+        sampleOrCorpus:
+          typeof args.sampleOrCorpus === 'string' ? args.sampleOrCorpus : undefined,
+        analysisMethod:
+          typeof args.analysisMethod === 'string' ? args.analysisMethod : undefined,
+        chapters: Array.isArray(args.chapters)
+          ? (args.chapters as Array<{
+              number?: string;
+              title: string;
+              objective?: string;
+              targetWords?: number;
+              methodologicalTip?: string;
+              sections?: Array<{ title: string; content: string; keyPoints?: string[] }>;
+            }>)
+          : undefined,
+        references: Array.isArray(args.references)
+          ? (args.references as Array<{
+              authors?: string;
+              year?: string;
+              title: string;
+              source?: string;
+              type?: ThesisReference['type'];
+              verificationNote?: string;
+            }>)
+          : undefined,
+        defenseQuestions: Array.isArray(args.defenseQuestions)
+          ? (args.defenseQuestions as Array<{
+              category?: ThesisDefenseQuestion['category'];
+              question: string;
+              suggestedAnswer: string;
+            }>)
+          : undefined,
+        generateFiles: true,
+      });
+      if (built.share) context.onShareCreated?.(built.share);
+      context.onAcademicThesis?.(built.thesis);
+      return {
+        status: 'ok',
+        id: built.thesis.id,
+        level: built.thesis.level,
+        levelLabel: built.thesis.levelLabel,
+        title: built.thesis.title,
+        citationStyle: built.thesis.citationStyle,
+        targetPagesRange: built.thesis.targetPagesRange,
+        chapterCount: built.thesis.chapters.length,
+        referenceCount: built.thesis.references.length,
+        defenseQuestionCount: built.thesis.defenseQuestions.length,
+        exportUrls: built.share
+          ? {
+              pdf: `${built.share.rawUrl}?format=pdf`,
+              docx: `${built.share.rawUrl}?format=docx`,
+              pptx: `${built.share.rawUrl}?format=pptx`,
+            }
+          : undefined,
+        instruction:
+          'Le dossier interactif de mémoire (plan & chapitres, cadrage scientifique, bibliographie normée, préparation de soutenance et exports Word/PDF/PowerPoint/Markdown) s’affiche déjà dans la discussion. Accompagne-le d’un message clair et propose à Babacar de développer un chapitre précis, de rédiger le discours de soutenance ou de simuler un jury.',
+      };
+    } catch (err) {
+      return {
+        status: 'error',
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de générer le dossier de mémoire.',
       };
     }
   }
@@ -6535,6 +6772,8 @@ async function startServer() {
               sendEvent({ type: 'assetCartography', cartography }),
             onVulnerabilityAssessment: (assessment) =>
               sendEvent({ type: 'vulnerabilityAssessment', assessment }),
+            onAcademicThesis: (thesis) =>
+              sendEvent({ type: 'academicThesis', thesis }),
           });
           functionResponseParts.push({
             functionResponse: {
@@ -6963,6 +7202,78 @@ async function startServer() {
           err instanceof Error
             ? err.message
             : 'Impossible de réaliser l’analyse de vulnérabilités.',
+      });
+    }
+  });
+
+  app.post('/api/academic/thesis', requireSoraAuth, async (req, res) => {
+    const body = req.body as {
+      level?: ThesisLevel | string;
+      title?: string;
+      subtitle?: string;
+      discipline?: string;
+      topic?: string;
+      institution?: string;
+      faculty?: string;
+      authorName?: string;
+      supervisorName?: string;
+      academicYear?: string;
+      citationStyle?: ThesisCitationStyle | string;
+      abstractFr?: string;
+      abstractEn?: string;
+      keywords?: string[];
+      problematic?: string;
+      researchQuestions?: string[];
+      generalObjective?: string;
+      specificObjectives?: string[];
+      hypotheses?: string[];
+      methodologyApproach?: string;
+      methodologyTools?: string[];
+      sampleOrCorpus?: string;
+      analysisMethod?: string;
+      chapters?: Array<{
+        number?: string;
+        title: string;
+        objective?: string;
+        targetWords?: number;
+        methodologicalTip?: string;
+        sections?: Array<{ title: string; content: string; keyPoints?: string[] }>;
+      }>;
+      references?: Array<{
+        authors?: string;
+        year?: string;
+        title: string;
+        source?: string;
+        type?: ThesisReference['type'];
+        verificationNote?: string;
+      }>;
+      defenseQuestions?: Array<{
+        category?: ThesisDefenseQuestion['category'];
+        question: string;
+        suggestedAnswer: string;
+      }>;
+      generateFiles?: boolean;
+    };
+    if (!body?.title || typeof body.title !== 'string' || !body.title.trim()) {
+      res.status(400).json({ error: 'Le titre du mémoire est requis.' });
+      return;
+    }
+    try {
+      const built = await buildAcademicThesis({
+        ...body,
+        title: body.title,
+        generateFiles: body.generateFiles !== false,
+      });
+      res.json({
+        thesis: built.thesis,
+        share: built.share,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de générer le mémoire.',
       });
     }
   });
@@ -8644,6 +8955,8 @@ async function startServer() {
                 safeSend({ type: 'assetCartography', cartography }),
               onVulnerabilityAssessment: (assessment) =>
                 safeSend({ type: 'vulnerabilityAssessment', assessment }),
+              onAcademicThesis: (thesis) =>
+                safeSend({ type: 'academicThesis', thesis }),
             }
           );
           if (isWebTool) {
@@ -9343,6 +9656,8 @@ async function startServer() {
                         safeSend({ type: 'assetCartography', cartography }),
                       onVulnerabilityAssessment: (assessment) =>
                         safeSend({ type: 'vulnerabilityAssessment', assessment }),
+                      onAcademicThesis: (thesis) =>
+                        safeSend({ type: 'academicThesis', thesis }),
                     }
                   );
                   if (isWebTool) {
