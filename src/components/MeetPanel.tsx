@@ -25,10 +25,12 @@ import type {
 } from '../types/sora';
 import { getAuthHeaders, onGmailSessionChange } from '../utils/authSession';
 import {
+  GmailPopupAuthError,
   getCachedGmailAuthState,
-  googleSignInForGmail,
+  googleSignInForWorkspace,
   logoutGmail,
 } from '../utils/gmailAuth';
+import { GoogleAuthErrorHelp } from './GoogleAuthErrorHelp';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface MeetPanelProps {
@@ -115,6 +117,7 @@ export function MeetPanel({ onStartSoraVoice, onAskSora }: MeetPanelProps) {
   const [authState, setAuthState] = useState(() => getCachedGmailAuthState());
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [authPopupError, setAuthPopupError] = useState<GmailPopupAuthError | null>(null);
 
   const [events, setEvents] = useState<MeetScheduledEvent[]>([]);
   const [loadingEvents, setLoadingEvents] = useState(false);
@@ -200,15 +203,21 @@ export function MeetPanel({ onStartSoraVoice, onAskSora }: MeetPanelProps) {
   const handleSignIn = async () => {
     setIsLoggingIn(true);
     setAuthNotice(null);
+    setAuthPopupError(null);
     try {
-      await googleSignInForGmail();
+      await googleSignInForWorkspace();
       setAuthState(getCachedGmailAuthState());
     } catch (err) {
-      setAuthNotice(
-        err instanceof Error
-          ? err.message
-          : 'La connexion Google a été annulée ou bloquée. Autorisez les fenêtres pop-up et réessayez.'
-      );
+      if (err instanceof GmailPopupAuthError) {
+        setAuthPopupError(err);
+        setAuthNotice(err.message);
+      } else {
+        setAuthNotice(
+          err instanceof Error
+            ? err.message
+            : 'La connexion Google a été annulée ou bloquée. Autorise les fenêtres pop-up et réessaie.'
+        );
+      }
     } finally {
       setIsLoggingIn(false);
     }
@@ -519,17 +528,27 @@ export function MeetPanel({ onStartSoraVoice, onAskSora }: MeetPanelProps) {
             </div>
           </div>
 
-          <div className="mt-7 flex flex-col items-center gap-3">
-            <GoogleSignInButton
-              label="Se connecter avec Google"
-              loading={isLoggingIn}
-              onClick={() => void handleSignIn()}
-            />
+          <div className="mt-7 flex flex-col items-center gap-3.5">
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <GoogleSignInButton
+                label="Se connecter avec Google"
+                loading={isLoggingIn}
+                onClick={() => void handleSignIn()}
+              />
+              <button
+                type="button"
+                onClick={onStartSoraVoice}
+                className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg border border-[#0F766E]/35 dark:border-[#2DD4BF]/35 text-[#0F766E] dark:text-[#2DD4BF] hover:bg-[#0F766E]/8 transition-colors cursor-pointer"
+              >
+                <Mic className="w-3.5 h-3.5" />
+                <span>Compagnon vocal Sora</span>
+              </button>
+            </div>
             {authNotice && (
-              <p className="text-xs text-[#B91C1C] dark:text-[#FCA5A5] max-w-md flex items-center gap-1.5">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>{authNotice}</span>
-              </p>
+              <GoogleAuthErrorHelp
+                message={authNotice}
+                popupError={authPopupError}
+              />
             )}
             <p className="text-[11.5px] text-[#71717A] dark:text-[#9CA3AF]">
               Services utilisés : Google Meet et Google Calendar (ainsi que Gmail lecture seule déjà activé).

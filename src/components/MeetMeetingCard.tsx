@@ -19,7 +19,11 @@ import type {
   MeetSpaceResult,
 } from '../types/sora';
 import { getAuthHeaders } from '../utils/authSession';
-import { googleSignInForGmail } from '../utils/gmailAuth';
+import {
+  GmailPopupAuthError,
+  googleSignInForWorkspace,
+} from '../utils/gmailAuth';
+import { GoogleAuthErrorHelp } from './GoogleAuthErrorHelp';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface MeetMeetingCardProps {
@@ -66,6 +70,7 @@ export function MeetMeetingCard({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [popupError, setPopupError] = useState<GmailPopupAuthError | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const handleCopy = async (value: string, key: string) => {
@@ -130,8 +135,9 @@ export function MeetMeetingCard({
   const handleGoogleSignIn = async () => {
     setBusy(true);
     setError(null);
+    setPopupError(null);
     try {
-      await googleSignInForGmail();
+      await googleSignInForWorkspace();
       const prompt = data.authPrompt;
       if (!prompt) {
         onOpenMeetPanel?.();
@@ -168,11 +174,16 @@ export function MeetMeetingCard({
         });
       }
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Connexion Google interrompue. Veuillez réessayer.'
-      );
+      if (err instanceof GmailPopupAuthError) {
+        setPopupError(err);
+        setError(err.message);
+      } else {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Connexion Google interrompue. Veuillez réessayer.'
+        );
+      }
     } finally {
       setBusy(false);
     }
@@ -209,10 +220,9 @@ export function MeetMeetingCard({
               )}
             </div>
             {error && (
-              <p className="mt-2.5 flex items-center gap-1.5 text-xs text-[#B91C1C] dark:text-[#FCA5A5]">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>{error}</span>
-              </p>
+              <div className="mt-3">
+                <GoogleAuthErrorHelp message={error} popupError={popupError} />
+              </div>
             )}
           </div>
         </div>

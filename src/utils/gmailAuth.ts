@@ -93,8 +93,12 @@ export class GmailPopupAuthError extends Error {
   }
 }
 
-export function mapFirebasePopupError(err: unknown): GmailPopupAuthError {
+export function mapFirebasePopupError(
+  err: unknown,
+  context: 'gmail' | 'workspace' = 'gmail'
+): GmailPopupAuthError {
   if (err instanceof GmailPopupAuthError) return err;
+  const isWorkspace = context === 'workspace';
   const info = getFirebaseAuthorizedDomainsInfo();
   const rawCode =
     typeof err === 'object' &&
@@ -135,8 +139,10 @@ export function mapFirebasePopupError(err: unknown): GmailPopupAuthError {
       firebaseProjectId: info.projectId,
       authorizedDomainsUrl: info.settingsUrl,
       oauthTestUsersUrl: info.oauthTestUsersUrl,
-      canUseImapFallback: true,
-      message: `La connexion Google par pop-up est bloquée sur « ${info.hostname} » car ce domaine n’est pas encore ajouté aux domaines autorisés de Firebase. Ajoutez-le dans Firebase ou connectez votre adresse immédiatement via IMAP.`,
+      canUseImapFallback: !isWorkspace,
+      message: isWorkspace
+        ? `La connexion Google est bloquée sur « ${info.hostname} » car ce domaine n’est pas encore ajouté aux domaines autorisés de Firebase. Ajoute ce domaine dans Firebase Console puis réessaie.`
+        : `La connexion Google par pop-up est bloquée sur « ${info.hostname} » car ce domaine n’est pas encore ajouté aux domaines autorisés de Firebase. Ajoutez-le dans Firebase ou connectez votre adresse immédiatement via IMAP.`,
     });
   }
   if (
@@ -150,9 +156,10 @@ export function mapFirebasePopupError(err: unknown): GmailPopupAuthError {
       firebaseProjectId: info.projectId,
       authorizedDomainsUrl: info.settingsUrl,
       oauthTestUsersUrl: info.oauthTestUsersUrl,
-      canUseImapFallback: true,
-      message:
-        'Google a bloqué cette adresse (Erreur 403 : application en mode test). Ajoutez cette adresse e-mail aux utilisateurs testeurs dans Google Cloud, ou connectez-la directement via IMAP avec un mot de passe d’application.',
+      canUseImapFallback: !isWorkspace,
+      message: isWorkspace
+        ? 'Google a bloqué cette adresse (Erreur 403 : application en mode test). Ajoute ton adresse e-mail aux utilisateurs testeurs dans Google Cloud puis réessaie.'
+        : 'Google a bloqué cette adresse (Erreur 403 : application en mode test). Ajoutez cette adresse e-mail aux utilisateurs testeurs dans Google Cloud, ou connectez-la directement via IMAP avec un mot de passe d’application.',
     });
   }
   if (code === 'auth/popup-blocked') {
@@ -162,9 +169,10 @@ export function mapFirebasePopupError(err: unknown): GmailPopupAuthError {
       firebaseProjectId: info.projectId,
       authorizedDomainsUrl: info.settingsUrl,
       oauthTestUsersUrl: info.oauthTestUsersUrl,
-      canUseImapFallback: true,
-      message:
-        'La fenêtre de connexion Google a été bloquée par votre navigateur. Autorisez les pop-ups pour ce site ou utilisez la connexion IMAP.',
+      canUseImapFallback: !isWorkspace,
+      message: isWorkspace
+        ? 'La fenêtre de connexion Google a été bloquée par ton navigateur. Autorise les fenêtres pop-up pour ce site puis réessaie.'
+        : 'La fenêtre de connexion Google a été bloquée par votre navigateur. Autorisez les pop-ups pour ce site ou utilisez la connexion IMAP.',
     });
   }
   if (
@@ -177,9 +185,10 @@ export function mapFirebasePopupError(err: unknown): GmailPopupAuthError {
       firebaseProjectId: info.projectId,
       authorizedDomainsUrl: info.settingsUrl,
       oauthTestUsersUrl: info.oauthTestUsersUrl,
-      canUseImapFallback: true,
-      message:
-        'La fenêtre Google a été fermée avant la fin. Si Google a affiché « Erreur 403 : access_denied » (compte non testeur), ajoutez cette adresse dans les utilisateurs testeurs Google Cloud ou connectez-la via IMAP.',
+      canUseImapFallback: !isWorkspace,
+      message: isWorkspace
+        ? 'La fenêtre Google a été fermée avant la fin. Si Google a affiché « Erreur 403 : access_denied », ajoute ton adresse aux utilisateurs testeurs Google Cloud.'
+        : 'La fenêtre Google a été fermée avant la fin. Si Google a affiché « Erreur 403 : access_denied » (compte non testeur), ajoutez cette adresse dans les utilisateurs testeurs Google Cloud ou connectez-la via IMAP.',
     });
   }
   if (code === 'auth/network-request-failed') {
@@ -189,7 +198,7 @@ export function mapFirebasePopupError(err: unknown): GmailPopupAuthError {
       firebaseProjectId: info.projectId,
       authorizedDomainsUrl: info.settingsUrl,
       oauthTestUsersUrl: info.oauthTestUsersUrl,
-      canUseImapFallback: true,
+      canUseImapFallback: !isWorkspace,
       message:
         'Erreur réseau lors de la connexion Google. Vérifiez votre accès internet et réessayez.',
     });
@@ -200,10 +209,12 @@ export function mapFirebasePopupError(err: unknown): GmailPopupAuthError {
     firebaseProjectId: info.projectId,
     authorizedDomainsUrl: info.settingsUrl,
     oauthTestUsersUrl: info.oauthTestUsersUrl,
-    canUseImapFallback: true,
+    canUseImapFallback: !isWorkspace,
     message:
       rawMsg && !rawMsg.startsWith('Firebase:')
         ? rawMsg
+        : isWorkspace
+        ? 'Impossible de finaliser la connexion Google. Vérifie que le domaine est autorisé dans Firebase et que ton compte figure parmi les utilisateurs testeurs Google Cloud.'
         : 'Impossible de finaliser la connexion Google. Si Google bloque ce compte en mode test, ajoutez-le aux utilisateurs testeurs ou utilisez la connexion IMAP.',
   });
 }
@@ -248,8 +259,10 @@ export function getFirebaseGmailUser(): User | null {
 }
 
 export async function googleSignInForGmail(
-  loginHint?: string
+  loginHint?: string,
+  opts?: { context?: 'gmail' | 'workspace' }
 ): Promise<GmailSignedInInfo> {
+  const context = opts?.context ?? 'gmail';
   const auth = ensureFirebaseAuth();
   const provider = new GoogleAuthProvider();
   for (const scope of GMAIL_SCOPES) {
@@ -268,7 +281,7 @@ export async function googleSignInForGmail(
   try {
     result = await signInWithPopup(auth, provider);
   } catch (err) {
-    throw mapFirebasePopupError(err);
+    throw mapFirebasePopupError(err, context);
   }
   const credential = GoogleAuthProvider.credentialFromResult(result);
   const accessToken = credential?.accessToken ?? '';
@@ -276,7 +289,9 @@ export async function googleSignInForGmail(
 
   if (!accessToken || !email) {
     throw new Error(
-      'Autorisation Gmail incomplète : aucun jeton d’accès lecture seule reçu.'
+      context === 'workspace'
+        ? 'Autorisation Google incomplète : aucun jeton d’accès reçu pour Meet et Calendar.'
+        : 'Autorisation Gmail incomplète : aucun jeton d’accès lecture seule reçu.'
     );
   }
 
@@ -289,6 +304,12 @@ export async function googleSignInForGmail(
     photoUrl: result.user.photoURL ?? null,
     accessToken,
   };
+}
+
+export async function googleSignInForWorkspace(
+  loginHint?: string
+): Promise<GmailSignedInInfo> {
+  return googleSignInForGmail(loginHint, { context: 'workspace' });
 }
 
 export async function logoutGmail(): Promise<void> {
