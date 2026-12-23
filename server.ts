@@ -9033,8 +9033,12 @@ async function startServer() {
     let hangupTimer: ReturnType<typeof setTimeout> | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let readyTimer: ReturnType<typeof setTimeout> | null = null;
+    let liveKeepAliveTimer: ReturnType<typeof setInterval> | null = null;
+    let lastLiveInputSentAtMs = 0;
+    let lastLiveReadyAtMs = 0;
     let sessionEpoch = 0;
     let liveRetryCount = 0;
+    const SILENT_KEEPALIVE_PCM_B64 = Buffer.alloc(6400).toString('base64');
     let currentUserTurnText = '';
     let currentSoraTurnText = '';
     let liveTurnAuthorized = false;
@@ -9103,8 +9107,12 @@ async function startServer() {
       );
     };
 
+    const isInactivityLiveClose = (reason?: string) =>
+      Boolean(reason && /inactiv|idle|timed?\s*out|deadline/i.test(reason));
+
     const isTransientLiveClose = (code?: number, reason?: string) => {
       if (code === 1011 || code === 1013 || code === 1006) return true;
+      if (isInactivityLiveClose(reason)) return true;
       if (reason && isTransientOverloadError(reason)) return true;
       return false;
     };
@@ -9295,9 +9303,43 @@ async function startServer() {
         clearTimeout(readyTimer);
         readyTimer = null;
       }
+      if (liveKeepAliveTimer) {
+        clearInterval(liveKeepAliveTimer);
+        liveKeepAliveTimer = null;
+      }
+    };
+
+    const startLiveKeepAlive = () => {
+      if (liveKeepAliveTimer) {
+        clearInterval(liveKeepAliveTimer);
+        liveKeepAliveTimer = null;
+      }
+      lastLiveInputSentAtMs = Date.now();
+      liveKeepAliveTimer = setInterval(() => {
+        if (closed || hangupRequested || transportMode !== 'live' || !liveSession) {
+          return;
+        }
+        if (Date.now() - lastLiveInputSentAtMs >= 14000) {
+          try {
+            liveSession.sendRealtimeInput({
+              audio: {
+                data: SILENT_KEEPALIVE_PCM_B64,
+                mimeType: 'audio/pcm;rate=16000',
+              },
+            });
+            lastLiveInputSentAtMs = Date.now();
+          } catch {
+            // ignore transient send error while reconnecting
+          }
+        }
+      }, 15000);
     };
 
     const closeLiveSessionQuietly = () => {
+      if (liveKeepAliveTimer) {
+        clearInterval(liveKeepAliveTimer);
+        liveKeepAliveTimer = null;
+      }
       if (liveSession) {
         const toClose = liveSession;
         liveSession = null;
@@ -10033,6 +10075,8 @@ async function startServer() {
         readySentForSession = true;
         liveRetryCount = 0;
         transportMode = 'live';
+        lastLiveReadyAtMs = Date.now();
+        startLiveKeepAlive();
         safeSend({ type: 'ready', transport: 'live' });
         emitMeetingListenState(
           currentMeetingMode === 'group' ? 'listening' : 'idle'
@@ -10050,6 +10094,26 @@ async function startServer() {
           return;
         }
 
+        const inactivityClose = isInactivityLiveClose(reason);
+        const sessionWasHealthy =
+          lastLiveReadyAtMs > 0 && Date.now() - lastLiveReadyAtMs >= 10000;
+        if (inactivityClose && sessionWasHealthy) {
+          // Long quiet meeting: renew the live session cleanly without hitting retry caps
+          liveRetryCount = 0;
+          lastLiveReadyAtMs = 0;
+          safeSend({
+            type: 'reconnecting',
+            attempt: 1,
+            maxAttempts: MAX_LIVE_RETRIES,
+            message: 'Maintien de la salle active — reconnexion silencieuse…',
+          });
+          if (reconnectTimer) clearTimeout(reconnectTimer);
+          reconnectTimer = setTimeout(() => {
+            void startLiveConnection(attemptEpoch);
+          }, 350);
+          return;
+        }
+
         const transient = isTransientLiveClose(code, reason);
 
         if (transient && liveRetryCount < MAX_LIVE_RETRIES) {
@@ -10059,8 +10123,9 @@ async function startServer() {
             type: 'reconnecting',
             attempt: liveRetryCount,
             maxAttempts: MAX_LIVE_RETRIES,
-            message:
-              'Pic d’affluence vocal détecté — reconnexion automatique en cours...',
+            message: inactivityClose
+              ? 'Maintien de la salle active — reconnexion silencieuse…'
+              : 'Pic d’affluence vocal détecté — reconnexion automatique en cours...',
           });
           if (reconnectTimer) clearTimeout(reconnectTimer);
           reconnectTimer = setTimeout(() => {
@@ -10858,6 +10923,7 @@ async function startServer() {
             liveSession.sendRealtimeInput({
               audio: { data: parsed.data, mimeType: 'audio/pcm;rate=16000' },
             });
+            lastLiveInputSentAtMs = Date.now();
           } catch {
             // ignore transient send error while reconnecting
           }
@@ -10876,6 +10942,7 @@ async function startServer() {
           authorizeAndFlushLiveOutputs();
           try {
             liveSession.sendRealtimeInput({ text: cleanText });
+            lastLiveInputSentAtMs = Date.now();
           } catch {
             // ignore transient send error
           }
@@ -10904,6 +10971,7 @@ async function startServer() {
           authorizeAndFlushLiveOutputs();
           try {
             liveSession.sendRealtimeInput({ text: invitePrompt });
+            lastLiveInputSentAtMs = Date.now();
           } catch {
             // ignore transient send error
           }

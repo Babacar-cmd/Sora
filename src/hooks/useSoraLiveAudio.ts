@@ -334,6 +334,14 @@ function formatLiveCloseReason(raw?: string): string {
   if (lower.includes('quota') || lower.includes('429') || lower.includes('resource_exhausted')) {
     return 'Le quota vocal temporaire est atteint. Patientez quelques secondes puis réessayez.';
   }
+  if (
+    lower.includes('inactiv') ||
+    lower.includes('idle') ||
+    lower.includes('timed out') ||
+    lower.includes('timeout')
+  ) {
+    return 'La session vocale s’est mise en veille après une période de silence. Cliquez sur « Rejoindre avec Sora » pour la reprendre.';
+  }
   if (msg) {
     return msg;
   }
