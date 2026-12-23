@@ -121,8 +121,20 @@ import { runVulnerabilityAssessment } from './server/vulnAssessment.ts';
 import { buildAcademicThesis } from './server/academicThesis.ts';
 import { buildMusicPerformance } from './server/musicStudio.ts';
 import { loadSoraSkills } from './server/skillsLoader.ts';
+import {
+  GoogleWorkspaceApiError,
+  createInstantMeetSpace,
+  createScheduledMeetEvent,
+  deleteScheduledMeetEvent,
+  getMeetSpace,
+  listUpcomingMeetEvents,
+  normalizeTimeZone,
+  sanitizeEmailList,
+  updateScheduledMeetEvent,
+} from './server/googleMeet.ts';
 import type {
   AcademicThesisProject,
+  MeetChatCardPayload,
   MusicPerformance,
   AssetCartographyResult,
   VulnerabilityAssessmentMode,
@@ -1923,6 +1935,55 @@ const soraFunctionDeclarations: FunctionDeclaration[] = [
       required: ['title', 'artist'],
     },
   },
+  {
+    name: 'manage_google_meet',
+    description:
+      'Organise de vraies réunions Google Meet et Google Calendar pour Babacar et Sora (à deux ou avec d’autres personnes invitées). Permet de créer un salon Meet instantané (create_instant_space), de préparer un brouillon de réunion planifiée à confirmer avant tout envoi d’invitations (schedule_meeting), ou de lister les prochaines réunions réelles de l’agenda (list_upcoming). Ne jamais inventer de lien meet.google.com ni d’événement fictif.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        action: {
+          type: Type.STRING,
+          description:
+            'Action demandée : "create_instant_space", "schedule_meeting" ou "list_upcoming".',
+        },
+        title: {
+          type: Type.STRING,
+          description: 'Titre de la réunion ou du salon Google Meet.',
+        },
+        participantMode: {
+          type: Type.STRING,
+          description: '"duet" (Babacar et Sora uniquement) ou "group" (avec d’autres participants).',
+        },
+        accessType: {
+          type: Type.STRING,
+          description: 'Niveau d’accès du salon instantané : "TRUSTED", "OPEN" ou "RESTRICTED".',
+        },
+        description: {
+          type: Type.STRING,
+          description: 'Ordre du jour ou notes préparatoires de la réunion.',
+        },
+        startIso: {
+          type: Type.STRING,
+          description: 'Date et heure de début au format ISO 8601 (pour schedule_meeting).',
+        },
+        endIso: {
+          type: Type.STRING,
+          description: 'Date et heure de fin au format ISO 8601 (pour schedule_meeting).',
+        },
+        timeZone: {
+          type: Type.STRING,
+          description: 'Fuseau horaire IANA (ex. "Africa/Dakar", "Europe/Paris").',
+        },
+        attendees: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: 'Liste des adresses e-mail des participants invités.',
+        },
+      },
+      required: ['action'],
+    },
+  },
 ];
 
 const searchWebTool: FunctionDeclaration = {
@@ -2061,6 +2122,7 @@ async function executeSoraTool(
     onVulnerabilityAssessment?: (assessment: VulnerabilityAssessmentResult) => void;
     onAcademicThesis?: (thesis: AcademicThesisProject) => void;
     onMusicPerformance?: (performance: MusicPerformance) => void;
+    onMeetCard?: (card: MeetChatCardPayload) => void;
   }
 ): Promise<Record<string, unknown>> {
   if (name === 'save_memory') {
@@ -2966,6 +3028,179 @@ async function executeSoraTool(
           err instanceof Error
             ? err.message
             : 'Impossible de préparer l’interprétation musicale.',
+      };
+    }
+  }
+
+  if (name === 'manage_google_meet') {
+    const action =
+      args.action === 'create_instant_space' ||
+      args.action === 'schedule_meeting' ||
+      args.action === 'list_upcoming'
+        ? args.action
+        : 'create_instant_space';
+    const participantMode: 'duet' | 'group' =
+      args.participantMode === 'group' ? 'group' : 'duet';
+    const rawTitle =
+      typeof args.title === 'string' && args.title.trim()
+        ? args.title.trim().slice(0, 180)
+        : participantMode === 'duet'
+        ? 'Réunion Babacar & Sora'
+        : 'Réunion de groupe — Babacar & Sora';
+    const description =
+      typeof args.description === 'string' ? args.description.trim() : undefined;
+    const attendees = sanitizeEmailList(args.attendees ?? []);
+    const timeZone = normalizeTimeZone(args.timeZone);
+    const defaultStart = new Date(Date.now() + 30 * 60 * 1000);
+    defaultStart.setMinutes(Math.ceil(defaultStart.getMinutes() / 15) * 15, 0, 0);
+    const startIso =
+      typeof args.startIso === 'string' && !Number.isNaN(new Date(args.startIso).getTime())
+        ? new Date(args.startIso).toISOString()
+        : defaultStart.toISOString();
+    const endIso =
+      typeof args.endIso === 'string' && !Number.isNaN(new Date(args.endIso).getTime())
+        ? new Date(args.endIso).toISOString()
+        : new Date(new Date(startIso).getTime() + 45 * 60 * 1000).toISOString();
+
+    const scheduleDraft = {
+      summary: rawTitle,
+      description,
+      startIso,
+      endIso,
+      timeZone,
+      attendees,
+      participantMode: attendees.length > 0 ? ('group' as const) : participantMode,
+    };
+
+    const workspaceToken = context.gmailAccessToken?.trim() || '';
+
+    // Always require user confirmation in UI before creating Calendar events / sending invites
+    if (action === 'schedule_meeting') {
+      if (!workspaceToken) {
+        context.onMeetCard?.({
+          kind: 'auth_prompt',
+          authPrompt: {
+            reason: 'not_signed_in',
+            message:
+              'Connecte ton compte Google pour autoriser la création de la réunion dans Google Calendar et la génération du lien Google Meet.',
+            pendingAction: 'schedule_meeting',
+            pendingDraft: scheduleDraft,
+          },
+        });
+        return {
+          status: 'auth_required',
+          instruction:
+            'Affiche la carte de connexion Google Meet déjà envoyée dans le chat. Ne crée aucun faux lien ni événement fictif.',
+        };
+      }
+      context.onMeetCard?.({
+        kind: 'schedule_draft',
+        draft: scheduleDraft,
+      });
+      return {
+        status: 'confirmation_required',
+        draft: scheduleDraft,
+        instruction:
+          'Un brouillon de réunion Google Meet avec bouton de confirmation explicite s’affiche dans la discussion. Invite Babacar à vérifier les horaires et les participants avant de confirmer la création (et l’envoi éventuel des invitations).',
+      };
+    }
+
+    if (!workspaceToken) {
+      context.onMeetCard?.({
+        kind: 'auth_prompt',
+        authPrompt: {
+          reason: 'not_signed_in',
+          message:
+            'Connecte ton compte Google (Google Meet & Google Calendar) pour créer un vrai salon Meet ou consulter tes réunions à venir.',
+          pendingAction: action,
+          pendingTitle: rawTitle,
+          pendingParticipantMode: participantMode,
+        },
+      });
+      return {
+        status: 'auth_required',
+        instruction:
+          'La carte de connexion officielle Google Meet s’affiche dans le chat. Demande simplement à Babacar de s’y connecter sans inventer de lien.',
+      };
+    }
+
+    try {
+      if (action === 'list_upcoming') {
+        const events = await listUpcomingMeetEvents(workspaceToken, 15);
+        context.onMeetCard?.({
+          kind: 'events_list',
+          events,
+        });
+        return {
+          status: 'ok',
+          count: events.length,
+          events: events.map((ev) => ({
+            summary: ev.summary,
+            startIso: ev.startIso,
+            endIso: ev.endIso,
+            meetingUri: ev.meetingUri,
+            attendeesCount: ev.attendees.length,
+          })),
+          instruction:
+            events.length === 0
+              ? 'Aucune réunion à venir dans Google Calendar. Propose de créer un salon instantané ou de planifier une réunion.'
+              : 'La liste réelle des prochaines réunions s’affiche déjà dans la carte interactive.',
+        };
+      }
+
+      const accessType =
+        args.accessType === 'OPEN' ||
+        args.accessType === 'TRUSTED' ||
+        args.accessType === 'RESTRICTED'
+          ? args.accessType
+          : participantMode === 'group'
+          ? 'OPEN'
+          : 'TRUSTED';
+
+      const space = await createInstantMeetSpace(workspaceToken, {
+        title: rawTitle,
+        participantMode,
+        accessType,
+      });
+      context.onMeetCard?.({
+        kind: 'space',
+        space,
+      });
+      return {
+        status: 'ok',
+        meetingUri: space.meetingUri,
+        meetingCode: space.meetingCode,
+        participantMode: space.participantMode,
+        title: space.title,
+        instruction:
+          'Le vrai salon Google Meet est prêt et affiché dans la carte interactive. Partage le lien et rappelle chaleureusement que le compagnon vocal Sora peut être ouvert en parallèle.',
+      };
+    } catch (err) {
+      if (
+        err instanceof GoogleWorkspaceApiError &&
+        (err.status === 401 || err.status === 403)
+      ) {
+        context.onMeetCard?.({
+          kind: 'auth_prompt',
+          authPrompt: {
+            reason: err.status === 401 ? 'token_expired' : 'missing_scopes',
+            message: err.message,
+            pendingAction: action,
+            pendingTitle: rawTitle,
+            pendingParticipantMode: participantMode,
+          },
+        });
+        return {
+          status: 'auth_required',
+          error: err.message,
+        };
+      }
+      return {
+        status: 'error',
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Erreur lors de la communication avec Google Meet.',
       };
     }
   }
@@ -6949,6 +7184,8 @@ async function startServer() {
               sendEvent({ type: 'academicThesis', thesis }),
             onMusicPerformance: (performance) =>
               sendEvent({ type: 'musicPerformance', performance }),
+            onMeetCard: (card) =>
+              sendEvent({ type: 'meetCard', card }),
           });
           functionResponseParts.push({
             functionResponse: {
@@ -7522,6 +7759,214 @@ async function startServer() {
       filePath: s.filePath,
     }));
     res.json({ standard: 'agent-skills/SKILL.md', count: skills.length, skills });
+  });
+
+  const extractWorkspaceToken = (req: express.Request): string => {
+    const wsHeader = req.headers['x-google-workspace-token'];
+    if (typeof wsHeader === 'string' && wsHeader.trim()) {
+      return wsHeader.trim();
+    }
+    const gmailHeader = req.headers['x-gmail-token'];
+    if (typeof gmailHeader === 'string' && gmailHeader.trim()) {
+      return gmailHeader.trim();
+    }
+    return '';
+  };
+
+  app.get('/api/meet/events', requireSoraAuth, async (req, res) => {
+    const token = extractWorkspaceToken(req);
+    if (!token) {
+      res.status(401).json({
+        code: 'unauthorized',
+        error: 'Connexion Google Meet & Calendar requise.',
+      });
+      return;
+    }
+    try {
+      const maxResults = Number(req.query.maxResults || 25);
+      const events = await listUpcomingMeetEvents(token, maxResults);
+      res.json({ events });
+    } catch (err) {
+      if (err instanceof GoogleWorkspaceApiError) {
+        res.status(err.status).json({ code: err.code, error: err.message });
+        return;
+      }
+      res.status(502).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Erreur lors de la lecture de Google Calendar.',
+      });
+    }
+  });
+
+  app.post('/api/meet/spaces', requireSoraAuth, async (req, res) => {
+    const token = extractWorkspaceToken(req);
+    if (!token) {
+      res.status(401).json({
+        code: 'unauthorized',
+        error: 'Connexion Google Meet requise.',
+      });
+      return;
+    }
+    const body = req.body as {
+      title?: string;
+      participantMode?: 'duet' | 'group';
+      accessType?: 'OPEN' | 'TRUSTED' | 'RESTRICTED';
+    };
+    try {
+      const space = await createInstantMeetSpace(token, {
+        title: body?.title,
+        participantMode: body?.participantMode,
+        accessType: body?.accessType,
+      });
+      res.status(201).json({ space });
+    } catch (err) {
+      if (err instanceof GoogleWorkspaceApiError) {
+        res.status(err.status).json({ code: err.code, error: err.message });
+        return;
+      }
+      res.status(502).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de créer le salon Google Meet.',
+      });
+    }
+  });
+
+  app.get('/api/meet/spaces/:spaceId', requireSoraAuth, async (req, res) => {
+    const token = extractWorkspaceToken(req);
+    if (!token) {
+      res.status(401).json({
+        code: 'unauthorized',
+        error: 'Connexion Google Meet requise.',
+      });
+      return;
+    }
+    try {
+      const space = await getMeetSpace(token, String(req.params.spaceId || ''));
+      res.json({ space });
+    } catch (err) {
+      if (err instanceof GoogleWorkspaceApiError) {
+        res.status(err.status).json({ code: err.code, error: err.message });
+        return;
+      }
+      res.status(502).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de lire le salon Google Meet.',
+      });
+    }
+  });
+
+  app.post('/api/meet/events', requireSoraAuth, async (req, res) => {
+    const token = extractWorkspaceToken(req);
+    if (!token) {
+      res.status(401).json({
+        code: 'unauthorized',
+        error: 'Connexion Google Calendar requise.',
+      });
+      return;
+    }
+    const body = req.body as {
+      summary?: string;
+      description?: string;
+      startIso?: string;
+      endIso?: string;
+      timeZone?: string;
+      attendees?: string[];
+      sendNotifications?: boolean;
+    };
+    try {
+      const event = await createScheduledMeetEvent(token, {
+        summary: String(body?.summary || ''),
+        description: body?.description,
+        startIso: String(body?.startIso || ''),
+        endIso: String(body?.endIso || ''),
+        timeZone: body?.timeZone,
+        attendees: body?.attendees,
+        sendNotifications: body?.sendNotifications,
+      });
+      res.status(201).json({ event });
+    } catch (err) {
+      if (err instanceof GoogleWorkspaceApiError) {
+        res.status(err.status).json({ code: err.code, error: err.message });
+        return;
+      }
+      res.status(502).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de planifier la réunion Google Meet.',
+      });
+    }
+  });
+
+  app.patch('/api/meet/events/:eventId', requireSoraAuth, async (req, res) => {
+    const token = extractWorkspaceToken(req);
+    if (!token) {
+      res.status(401).json({
+        code: 'unauthorized',
+        error: 'Connexion Google Calendar requise.',
+      });
+      return;
+    }
+    const body = req.body as {
+      summary?: string;
+      description?: string;
+      startIso?: string;
+      endIso?: string;
+      timeZone?: string;
+      attendees?: string[];
+      sendNotifications?: boolean;
+    };
+    try {
+      const event = await updateScheduledMeetEvent(
+        token,
+        String(req.params.eventId || ''),
+        body
+      );
+      res.json({ event });
+    } catch (err) {
+      if (err instanceof GoogleWorkspaceApiError) {
+        res.status(err.status).json({ code: err.code, error: err.message });
+        return;
+      }
+      res.status(502).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de modifier la réunion.',
+      });
+    }
+  });
+
+  app.delete('/api/meet/events/:eventId', requireSoraAuth, async (req, res) => {
+    const token = extractWorkspaceToken(req);
+    if (!token) {
+      res.status(401).json({
+        code: 'unauthorized',
+        error: 'Connexion Google Calendar requise.',
+      });
+      return;
+    }
+    try {
+      await deleteScheduledMeetEvent(token, String(req.params.eventId || ''), true);
+      res.json({ deleted: true });
+    } catch (err) {
+      if (err instanceof GoogleWorkspaceApiError) {
+        res.status(err.status).json({ code: err.code, error: err.message });
+        return;
+      }
+      res.status(502).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible d’annuler la réunion.',
+      });
+    }
   });
 
   app.post('/api/osint/inspect', requireSoraAuth, async (req, res) => {
@@ -9205,6 +9650,8 @@ async function startServer() {
                 safeSend({ type: 'academicThesis', thesis }),
               onMusicPerformance: (performance) =>
                 safeSend({ type: 'musicPerformance', performance }),
+              onMeetCard: (card) =>
+                safeSend({ type: 'meetCard', card }),
             }
           );
           if (isWebTool) {
@@ -9908,6 +10355,8 @@ async function startServer() {
                         safeSend({ type: 'academicThesis', thesis }),
                       onMusicPerformance: (performance) =>
                         safeSend({ type: 'musicPerformance', performance }),
+                      onMeetCard: (card) =>
+                        safeSend({ type: 'meetCard', card }),
                     }
                   );
                   if (isWebTool) {

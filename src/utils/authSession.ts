@@ -219,6 +219,7 @@ export function getAuthHeaders(
   }
   if (currentGmailAccessToken) {
     headers['X-Gmail-Token'] = currentGmailAccessToken;
+    headers['X-Google-Workspace-Token'] = currentGmailAccessToken;
   }
   if (gmailTokensByEmail.size > 0) {
     headers['X-Gmail-Tokens'] = JSON.stringify(getGmailTokensMap());

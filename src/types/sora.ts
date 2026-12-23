@@ -1111,6 +1111,71 @@ export interface MusicPerformance {
   createdAt: number;
 }
 
+export interface MeetAttendee {
+  email: string;
+  displayName?: string;
+  responseStatus?: 'needsAction' | 'declined' | 'tentative' | 'accepted';
+  organizer?: boolean;
+  optional?: boolean;
+}
+
+export type MeetAccessType = 'OPEN' | 'TRUSTED' | 'RESTRICTED';
+
+export interface MeetSpaceResult {
+  name: string;
+  meetingUri: string;
+  meetingCode: string;
+  accessType: MeetAccessType;
+  participantMode: 'duet' | 'group';
+  title: string;
+  createdAt: number;
+}
+
+export interface MeetScheduledEvent {
+  id: string;
+  summary: string;
+  description?: string;
+  startIso: string;
+  endIso: string;
+  timeZone?: string;
+  htmlLink?: string;
+  meetingUri?: string;
+  meetingCode?: string;
+  organizerEmail?: string;
+  attendees: MeetAttendee[];
+  participantMode: 'duet' | 'group';
+  status?: string;
+}
+
+export interface MeetScheduleDraft {
+  summary: string;
+  description?: string;
+  startIso: string;
+  endIso: string;
+  timeZone: string;
+  attendees: string[];
+  participantMode: 'duet' | 'group';
+}
+
+export interface MeetAuthPrompt {
+  reason: 'not_signed_in' | 'missing_scopes' | 'token_expired';
+  message: string;
+  pendingAction: 'create_instant_space' | 'schedule_meeting' | 'list_upcoming';
+  pendingDraft?: MeetScheduleDraft;
+  pendingTitle?: string;
+  pendingParticipantMode?: 'duet' | 'group';
+}
+
+export interface MeetChatCardPayload {
+  kind: 'space' | 'event' | 'events_list' | 'schedule_draft' | 'auth_prompt';
+  space?: MeetSpaceResult;
+  event?: MeetScheduledEvent;
+  events?: MeetScheduledEvent[];
+  draft?: MeetScheduleDraft;
+  authPrompt?: MeetAuthPrompt;
+  note?: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'sora';
@@ -1146,6 +1211,7 @@ export interface ChatMessage {
   vulnerabilityAssessment?: VulnerabilityAssessmentResult;
   academicThesis?: AcademicThesisProject;
   musicPerformance?: MusicPerformance;
+  meetCard?: MeetChatCardPayload;
   isStreaming?: boolean;
   isTranscript?: boolean;
 }

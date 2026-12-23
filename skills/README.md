@@ -68,3 +68,4 @@ tools:
 | `direction-artistique-design` | design | Direction artistique, UI/UX, branding et systèmes de design |
 | `inventaire-clonage-liens` | données-web | Inventaire préalable obligatoire et clonage contrôlé de liens |
 | `inventaire-local-appareil` | appareil | Inventaire local 100 % côté navigateur et récupération ciblée |
+| `reunions-google-meet` | collaboration | Salons Google Meet instantanés, réunions Calendar à deux ou en groupe |

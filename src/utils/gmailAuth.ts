@@ -16,7 +16,14 @@ import {
   setGmailSession,
 } from './authSession';
 
-export const GMAIL_SCOPES = ['https://www.googleapis.com/auth/gmail.readonly'];
+export const GOOGLE_WORKSPACE_SCOPES = [
+  'https://www.googleapis.com/auth/gmail.readonly',
+  'https://www.googleapis.com/auth/meetings.space.created',
+  'https://www.googleapis.com/auth/meetings.space.readonly',
+  'https://www.googleapis.com/auth/calendar.events',
+];
+
+export const GMAIL_SCOPES = GOOGLE_WORKSPACE_SCOPES;
 
 const viteEnv =
   (import.meta as { env?: Record<string, string | undefined> }).env ?? {};

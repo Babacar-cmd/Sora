@@ -31,6 +31,7 @@ const PREFERRED_ORDER: string[] = [
   'direction-artistique-design',
   'inventaire-clonage-liens',
   'inventaire-local-appareil',
+  'reunions-google-meet',
 ];
 
 const KEBAB_CASE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

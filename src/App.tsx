@@ -35,6 +35,7 @@ import {
   ShieldCheck,
   Square,
   Sun,
+  Video,
   Volume2,
   VolumeX,
   X,
@@ -71,6 +72,8 @@ import { AssetCartographyCard } from './components/AssetCartographyCard';
 import { VulnerabilityAssessmentCard } from './components/VulnerabilityAssessmentCard';
 import { AcademicThesisCard } from './components/AcademicThesisCard';
 import { MusicPerformanceCard } from './components/MusicPerformanceCard';
+import { MeetMeetingCard } from './components/MeetMeetingCard';
+import { MeetPanel } from './components/MeetPanel';
 import { MemoryPanel } from './components/MemoryPanel';
 import { OsintPanel } from './components/OsintPanel';
 import { PanelBriefingCard } from './components/PanelBriefingCard';
@@ -127,6 +130,7 @@ import {
   type AssetCartographyResult,
   type VulnerabilityAssessmentResult,
   type AcademicThesisProject,
+  type MeetChatCardPayload,
   type MusicPerformance,
   type SharedResource,
   type SocialMediaResult,
@@ -136,6 +140,7 @@ import {
 
 type ActiveView =
   | 'conversation'
+  | 'meet'
   | 'studio'
   | 'shares'
   | 'memory'
@@ -239,6 +244,7 @@ const MODE_LABELS: Record<CommunicationMode, string> = {
 
 const VIEW_LABELS: Record<ActiveView, string> = {
   conversation: 'Conversation',
+  meet: 'Réunions Meet',
   studio: 'Studio Code',
   shares: 'Partages',
   memory: 'Mémoire',
@@ -363,6 +369,7 @@ export default function App() {
   const pendingLiveVulnRef = useRef<VulnerabilityAssessmentResult | null>(null);
   const pendingLiveThesisRef = useRef<AcademicThesisProject | null>(null);
   const pendingLiveMusicRef = useRef<MusicPerformance | null>(null);
+  const pendingLiveMeetCardRef = useRef<MeetChatCardPayload | null>(null);
   const [cloningLinkMsgId, setCloningLinkMsgId] = useState<string | null>(null);
   const [linkCloneErrorByMsgId, setLinkCloneErrorByMsgId] = useState<
     Record<string, string>
@@ -666,6 +673,8 @@ export default function App() {
           pendingLiveThesisRef.current = null;
           const pendingMusic = pendingLiveMusicRef.current ?? undefined;
           pendingLiveMusicRef.current = null;
+          const pendingMeetCard = pendingLiveMeetCardRef.current ?? undefined;
+          pendingLiveMeetCardRef.current = null;
           return [
             ...prev,
             {
@@ -700,6 +709,7 @@ export default function App() {
               vulnerabilityAssessment: pendingVuln,
               academicThesis: pendingThesis,
               musicPerformance: pendingMusic,
+              meetCard: pendingMeetCard,
             },
           ];
         });
@@ -1282,6 +1292,17 @@ export default function App() {
     []
   );
 
+  const handleLiveMeetCard = useCallback((card: MeetChatCardPayload) => {
+    const currentId = liveSoraMsgIdRef.current;
+    if (currentId) {
+      setMessages((prev) =>
+        prev.map((m) => (m.id === currentId ? { ...m, meetCard: card } : m))
+      );
+      return;
+    }
+    pendingLiveMeetCardRef.current = card;
+  }, []);
+
   const recentHistory = useMemo(
     () =>
       messages
@@ -1328,6 +1349,7 @@ export default function App() {
     onVulnerabilityAssessment: handleLiveVulnAssessment,
     onAcademicThesis: handleLiveAcademicThesis,
     onMusicPerformance: handleLiveMusicPerformance,
+    onMeetCard: handleLiveMeetCard,
   });
 
   const syncedLiveContextKeyRef = useRef<string | null>(null);
@@ -2031,6 +2053,7 @@ export default function App() {
     let turnVulnAssessment: VulnerabilityAssessmentResult | undefined;
     let turnAcademicThesis: AcademicThesisProject | undefined;
     let turnMusicPerformance: MusicPerformance | undefined;
+    let turnMeetCard: MeetChatCardPayload | undefined;
 
     try {
       const response = await fetch('/api/chat', {
@@ -2109,6 +2132,7 @@ export default function App() {
             assessment?: VulnerabilityAssessmentResult;
             thesis?: AcademicThesisProject;
             performance?: MusicPerformance;
+            card?: MeetChatCardPayload;
           };
           try {
             evt = JSON.parse(jsonStr);
@@ -2417,6 +2441,15 @@ export default function App() {
                   : m
               )
             );
+          } else if (evt.type === 'meetCard' && evt.card) {
+            turnMeetCard = evt.card as MeetChatCardPayload;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === soraPlaceholderId
+                  ? { ...m, meetCard: turnMeetCard }
+                  : m
+              )
+            );
           } else if (evt.type === 'error') {
             throw new Error(evt.message || 'Erreur lors de la génération.');
           }
@@ -2463,6 +2496,7 @@ export default function App() {
                 vulnerabilityAssessment: turnVulnAssessment,
                 academicThesis: turnAcademicThesis,
                 musicPerformance: turnMusicPerformance,
+                meetCard: turnMeetCard,
                 isStreaming: false,
               }
             : m
@@ -2511,6 +2545,7 @@ export default function App() {
     pendingLiveVulnRef.current = null;
     pendingLiveThesisRef.current = null;
     pendingLiveMusicRef.current = null;
+    pendingLiveMeetCardRef.current = null;
     setLinkCloneErrorByMsgId({});
     setMessages([]);
     setPendingAttachments([]);
@@ -2647,6 +2682,17 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => selectView('meet')}
+              className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                activeView === 'meet'
+                  ? 'text-[#18181B] dark:text-[#F5F4EF] underline decoration-[#0F766E] dark:decoration-[#2DD4BF] decoration-2 underline-offset-8'
+                  : 'text-[#52525B] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-[#F5F4EF]'
+              }`}
+            >
+              Meet
+            </button>
+            <button
+              type="button"
               onClick={() => selectView('studio')}
               className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 activeView === 'studio'
@@ -2740,6 +2786,24 @@ export default function App() {
       </header>
 
       {/* Main Views */}
+      {activeView === 'meet' && (
+        <main className="flex-1">
+          <MeetPanel
+            onStartSoraVoice={() => {
+              setActiveView('conversation');
+              handleModeChange('voice');
+            }}
+            onAskSora={(promptText) => {
+              setActiveView('conversation');
+              if (mode === 'voice') {
+                setMode('mixed');
+              }
+              void handleSendText(promptText);
+            }}
+          />
+        </main>
+      )}
+
       {activeView === 'studio' && (
         <main className="flex-1">
           <CodeStudioPanel
@@ -3708,6 +3772,27 @@ export default function App() {
                                 />
                               )}
 
+                              {msg.meetCard && (
+                                <MeetMeetingCard
+                                  data={msg.meetCard}
+                                  onUpdateCard={(nextCard) => {
+                                    setMessages((prev) =>
+                                      prev.map((m) =>
+                                        m.id === msg.id
+                                          ? { ...m, meetCard: nextCard }
+                                          : m
+                                      )
+                                    );
+                                  }}
+                                  onStartSoraVoice={() => {
+                                    handleModeChange('voice');
+                                  }}
+                                  onOpenMeetPanel={() => {
+                                    selectView('meet');
+                                  }}
+                                />
+                              )}
+
                               {/* Verified Social Media Videos & Public Posts (TikTok, Instagram, Facebook, Snapchat) */}
                               {msg.socialResults && msg.socialResults.length > 0 && (
                                 <SocialResultsGrid results={msg.socialResults} />
@@ -4297,6 +4382,12 @@ export default function App() {
                     label: 'Conversation',
                     desc: 'Échanger par écrit ou à l’oral',
                     Icon: MessageCircle,
+                  },
+                  {
+                    id: 'meet' as ActiveView,
+                    label: 'Réunions Meet',
+                    desc: 'Visios Google Meet à deux ou en groupe',
+                    Icon: Video,
                   },
                   {
                     id: 'studio' as ActiveView,
