@@ -2789,6 +2789,26 @@ export default function App() {
       {activeView === 'meet' && (
         <main className="flex-1">
           <MeetPanel
+            connectionState={liveAudio.connectionState}
+            liveError={liveAudio.liveError}
+            statusNotice={liveAudio.statusNotice}
+            isSoraSpeaking={liveAudio.isSoraSpeaking}
+            micLevel={liveAudio.micLevel}
+            micEnabled={micEnabled}
+            soraVoiceEnabled={soraVoiceEnabled}
+            messages={messages}
+            onConnectLive={() => {
+              tts.stop();
+              setMicEnabled(true);
+              void liveAudio.connect();
+            }}
+            onDisconnectLive={liveAudio.disconnect}
+            onToggleMic={() => setMicEnabled((m) => !m)}
+            onToggleSoraVoice={handleToggleSoraVoice}
+            onInterruptSora={liveAudio.interruptSora}
+            onSendInMeetingMessage={(text) => {
+              void handleSendText(text);
+            }}
             onStartSoraVoice={() => {
               setActiveView('conversation');
               handleModeChange('voice');

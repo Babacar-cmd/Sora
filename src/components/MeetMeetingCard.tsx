@@ -299,7 +299,7 @@ export function MeetMeetingCard({
           )}
         </div>
         <p className="mt-3 text-[11.5px] text-[#71717A] dark:text-[#9CA3AF]">
-          Astuce : partage ce lien à tes invités ou ouvre le compagnon vocal de Sora en parallèle pour préparer tes points, prendre des notes et débriefer en direct.
+          Note : Google n’autorise pas Sora à rejoindre directement la vidéo à l’intérieur de meet.google.com. Pour te réunir face à face avec Sora (à deux ou en parallèle d’un appel Meet avec d’autres invités), clique sur « Compagnon vocal Sora » ou ouvre la salle intégrée dans l’onglet Meet.
         </p>
         {error && (
           <p className="mt-2 text-xs text-[#B91C1C] dark:text-[#FCA5A5]">{error}</p>

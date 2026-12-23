@@ -32,8 +32,25 @@ import {
 } from '../utils/gmailAuth';
 import { GoogleAuthErrorHelp } from './GoogleAuthErrorHelp';
 import { GoogleSignInButton } from './GoogleSignInButton';
+import { SoraMeetingRoom } from './SoraMeetingRoom';
+import type { LiveConnectionState } from '../hooks/useSoraLiveAudio';
+import type { ChatMessage } from '../types/sora';
 
 interface MeetPanelProps {
+  connectionState: LiveConnectionState;
+  liveError: string | null;
+  statusNotice?: string | null;
+  isSoraSpeaking: boolean;
+  micLevel: number;
+  micEnabled: boolean;
+  soraVoiceEnabled: boolean;
+  messages: ChatMessage[];
+  onConnectLive: () => void;
+  onDisconnectLive: () => void;
+  onToggleMic: () => void;
+  onToggleSoraVoice: () => void;
+  onInterruptSora: () => void;
+  onSendInMeetingMessage: (text: string) => void;
   onStartSoraVoice: () => void;
   onAskSora: (prompt: string) => void;
 }
@@ -113,11 +130,43 @@ function formatEventDateTime(startIso?: string, endIso?: string, timeZone?: stri
   return `${day} · ${t1} – ${t2}`;
 }
 
-export function MeetPanel({ onStartSoraVoice, onAskSora }: MeetPanelProps) {
+export function MeetPanel({
+  connectionState,
+  liveError,
+  statusNotice,
+  isSoraSpeaking,
+  micLevel,
+  micEnabled,
+  soraVoiceEnabled,
+  messages,
+  onConnectLive,
+  onDisconnectLive,
+  onToggleMic,
+  onToggleSoraVoice,
+  onInterruptSora,
+  onSendInMeetingMessage,
+  onStartSoraVoice,
+  onAskSora,
+}: MeetPanelProps) {
   const [authState, setAuthState] = useState(() => getCachedGmailAuthState());
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [authPopupError, setAuthPopupError] = useState<GmailPopupAuthError | null>(null);
+
+  // Integrated Babacar & Sora meeting room state
+  const [roomOpen, setRoomOpen] = useState(false);
+  const [roomTitle, setRoomTitle] = useState('Réunion face à face · Babacar & Sora');
+  const [roomExternalMeetUrl, setRoomExternalMeetUrl] = useState<string | undefined>(undefined);
+
+  const openSoraRoom = (opts?: { title?: string; externalMeetUrl?: string; autoConnect?: boolean }) => {
+    setRoomTitle(opts?.title || 'Réunion face à face · Babacar & Sora');
+    setRoomExternalMeetUrl(opts?.externalMeetUrl);
+    setRoomOpen(true);
+    if (opts?.autoConnect && connectionState === 'idle') {
+      onConnectLive();
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const [events, setEvents] = useState<MeetScheduledEvent[]>([]);
   const [loadingEvents, setLoadingEvents] = useState(false);
@@ -492,43 +541,81 @@ export function MeetPanel({ onStartSoraVoice, onAskSora }: MeetPanelProps) {
     }
   };
 
+  // Active integrated Sora meeting room (works both signed-in and signed-out of Google!)
+  if (roomOpen) {
+    return (
+      <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-7">
+        <SoraMeetingRoom
+          meetingTitle={roomTitle}
+          externalMeetUrl={roomExternalMeetUrl}
+          connectionState={connectionState}
+          liveError={liveError}
+          statusNotice={statusNotice}
+          isSoraSpeaking={isSoraSpeaking}
+          micLevel={micLevel}
+          micEnabled={micEnabled}
+          soraVoiceEnabled={soraVoiceEnabled}
+          messages={messages}
+          onConnect={onConnectLive}
+          onDisconnect={onDisconnectLive}
+          onToggleMic={onToggleMic}
+          onToggleSoraVoice={onToggleSoraVoice}
+          onInterruptSora={onInterruptSora}
+          onSendMessage={onSendInMeetingMessage}
+          onCloseRoom={() => setRoomOpen(false)}
+          onRequestSummary={(notes) => {
+            setRoomOpen(false);
+            onAskSora(
+              `Fais-moi un compte-rendu structuré (points clés, décisions prises et prochaines actions) de notre réunion « ${roomTitle} ».${
+                notes.trim() ? `\n\nNotes prises pendant la réunion :\n${notes.trim()}` : ''
+              }`
+            );
+          }}
+        />
+      </div>
+    );
+  }
+
   // Signed-out connect screen (no fake/mocked meetings ever shown)
   if (!authState.connected) {
     return (
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 sm:py-16">
-        <div className="rounded-3xl border border-[#E4E2DA] dark:border-[#262F35] bg-gradient-to-br from-white via-[#FCFBF8] to-[#F2F7F6] dark:from-[#151B1F] dark:via-[#14191D] dark:to-[#111A19] p-6 sm:p-10 shadow-[0_12px_36px_rgba(24,24,27,0.05)] text-center">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#0F766E]/10 dark:bg-[#2DD4BF]/15 text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center">
-            <Video className="w-7 h-7" />
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-6">
+        {/* Direct Integrated Room with Sora — available immediately without Google login */}
+        <div className="rounded-3xl border border-[#0F766E]/35 dark:border-[#2DD4BF]/30 bg-gradient-to-br from-[#0F2422] via-[#131D22] to-[#11171B] p-6 sm:p-8 text-white shadow-[0_14px_38px_rgba(0,0,0,0.28)] flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="min-w-0 flex-1">
+            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.06em] text-[#2DD4BF]">
+              <span className="w-2 h-2 rounded-full bg-[#2DD4BF] animate-pulse" />
+              <span>Salle intégrée · Sora est présente en direct</span>
+            </div>
+            <h1 className="mt-2 text-2xl sm:text-3xl font-semibold tracking-tight text-white">
+              Réunion face à face · Babacar &amp; Sora
+            </h1>
+            <p className="mt-2 text-sm text-[#B8C4CC] max-w-xl leading-relaxed">
+              Rejoins directement Sora dans cette salle de visioconférence intégrée (micro, caméra,
+              partage d’écran, discussion en direct et prise de notes).
+            </p>
           </div>
-          <h1 className="mt-5 text-2xl sm:text-3xl font-semibold tracking-tight text-[#18181B] dark:text-[#F5F4EF]">
-            Réunions Google Meet · Babacar &amp; Sora
-          </h1>
-          <p className="mt-3 text-sm sm:text-[15px] text-[#52525B] dark:text-[#A1A8B0] max-w-xl mx-auto leading-relaxed">
-            Connecte ton compte Google pour créer des salons Google Meet instantanés,
-            planifier des réunions à deux ou inviter d’autres participants via Google Calendar,
-            avec ton autorisation explicite.
+          <button
+            type="button"
+            onClick={() => openSoraRoom({ autoConnect: true })}
+            className="min-h-[48px] inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-semibold rounded-2xl bg-[#0F766E] hover:bg-[#149187] text-white transition-colors shrink-0 cursor-pointer"
+          >
+            <Video className="w-4 h-4" />
+            <span>Démarrer la réunion avec Sora</span>
+          </button>
+        </div>
+
+        <div className="rounded-3xl border border-[#E4E2DA] dark:border-[#262F35] bg-gradient-to-br from-white via-[#FCFBF8] to-[#F2F7F6] dark:from-[#151B1F] dark:via-[#14191D] dark:to-[#111A19] p-6 sm:p-9 shadow-[0_12px_36px_rgba(24,24,27,0.05)] text-center">
+          <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-[#18181B] dark:text-[#F5F4EF]">
+            Inviter d’autres personnes avec Google Meet
+          </h2>
+          <p className="mt-2.5 text-sm text-[#52525B] dark:text-[#A1A8B0] max-w-xl mx-auto leading-relaxed">
+            Connecte ton compte Google pour créer des liens Google Meet externes et planifier des
+            réunions de groupe dans Google Calendar. Note : Google n’autorise pas Sora à entrer en
+            vidéo à l’intérieur de meet.google.com — utilise la salle intégrée ci-dessus pour échanger directement avec elle.
           </p>
 
-          <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3 text-left max-w-xl mx-auto">
-            <div className="rounded-2xl border border-[#E6E4DC] dark:border-[#252E34] bg-white/80 dark:bg-[#161D22] p-4">
-              <div className="text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF] uppercase tracking-wide">
-                À deux
-              </div>
-              <p className="mt-1 text-xs text-[#52525B] dark:text-[#B4BAC2]">
-                Salon privé Babacar &amp; Sora + compagnon vocal Sora en direct dans l’application.
-              </p>
-            </div>
-            <div className="rounded-2xl border border-[#E6E4DC] dark:border-[#252E34] bg-white/80 dark:bg-[#161D22] p-4">
-              <div className="text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF] uppercase tracking-wide">
-                À plusieurs
-              </div>
-              <p className="mt-1 text-xs text-[#52525B] dark:text-[#B4BAC2]">
-                Invitations Google Calendar, lien Meet automatique, ordre du jour et débriefing.
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-7 flex flex-col items-center gap-3.5">
+          <div className="mt-6 flex flex-col items-center gap-3.5">
             <div className="flex flex-wrap items-center justify-center gap-2.5">
               <GoogleSignInButton
                 label="Se connecter avec Google"
@@ -541,7 +628,7 @@ export function MeetPanel({ onStartSoraVoice, onAskSora }: MeetPanelProps) {
                 className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg border border-[#0F766E]/35 dark:border-[#2DD4BF]/35 text-[#0F766E] dark:text-[#2DD4BF] hover:bg-[#0F766E]/8 transition-colors cursor-pointer"
               >
                 <Mic className="w-3.5 h-3.5" />
-                <span>Compagnon vocal Sora</span>
+                <span>Discussion vocale</span>
               </button>
             </div>
             {authNotice && (
@@ -644,20 +731,46 @@ export function MeetPanel({ onStartSoraVoice, onAskSora }: MeetPanelProps) {
         </div>
       )}
 
-      {/* Quick Instant Meet Rooms */}
+      {/* Primary Feature: Integrated Meeting Room WITH Sora */}
+      <section className="rounded-3xl border border-[#0F766E]/35 dark:border-[#2DD4BF]/30 bg-gradient-to-br from-[#0F2422] via-[#131D22] to-[#11171B] p-5 sm:p-7 text-white shadow-[0_14px_34px_rgba(0,0,0,0.22)] flex flex-col md:flex-row md:items-center justify-between gap-5">
+        <div className="min-w-0 flex-1">
+          <div className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#2DD4BF]">
+            <span className="w-2 h-2 rounded-full bg-[#2DD4BF] animate-pulse" />
+            <span>Réunion à deux · Sora est ici en direct</span>
+          </div>
+          <h2 className="mt-1.5 text-xl sm:text-2xl font-semibold tracking-tight text-white">
+            Salle de réunion intégrée · Babacar &amp; Sora
+          </h2>
+          <p className="mt-1.5 text-xs sm:text-sm text-[#B8C4CC] max-w-2xl leading-relaxed">
+            C’est ici que tu retrouves Sora en face à face (voix en direct, caméra, partage d’écran,
+            discussion et compte-rendu automatique). Google n’autorise pas les assistants externes à
+            rejoindre directement la vidéo à l’intérieur de <span className="font-mono text-[#E2E8F0]">meet.google.com</span>.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => openSoraRoom({ autoConnect: true })}
+          className="min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-3 text-xs sm:text-sm font-semibold rounded-2xl bg-[#0F766E] hover:bg-[#149187] text-white transition-colors shrink-0 cursor-pointer"
+        >
+          <Video className="w-4 h-4" />
+          <span>Ouvrir la réunion avec Sora</span>
+        </button>
+      </section>
+
+      {/* External Google Meet Rooms (for inviting human participants) */}
       <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="rounded-2xl border border-[#E4E2DA] dark:border-[#262F35] bg-white dark:bg-[#151B1F] p-5 flex flex-col justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[#0F766E] dark:text-[#2DD4BF]">
               <Video className="w-4 h-4" />
-              <span>Salon instantané à deux</span>
+              <span>Google Meet externe · Privé</span>
             </div>
             <h2 className="mt-2 text-base font-semibold text-[#18181B] dark:text-[#F5F4EF]">
-              Babacar &amp; Sora
+              Lien Google Meet privé (sans Sora dans la salle Meet)
             </h2>
             <p className="mt-1 text-xs text-[#52525B] dark:text-[#A1A8B0] leading-relaxed">
-              Ouvre un vrai salon Google Meet privé pour échanger, partager ton écran et
-              travailler avec le compagnon vocal de Sora en parallèle.
+              Crée un vrai salon <span className="font-mono">meet.google.com</span> pour inviter une
+              personne externe. Garde la salle intégrée ci-dessus ouverte si tu veux Sora avec toi en parallèle.
             </p>
             <div className="mt-3 flex items-center gap-2">
               <label htmlFor="meet-access-type" className="text-[11.5px] text-[#71717A] dark:text-[#9CA3AF]">
@@ -679,14 +792,14 @@ export function MeetPanel({ onStartSoraVoice, onAskSora }: MeetPanelProps) {
             type="button"
             disabled={creatingSpaceMode !== null}
             onClick={() => void handleCreateInstantSpace('duet')}
-            className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-[#0F766E] text-white hover:bg-[#115E59] disabled:opacity-60 transition-colors cursor-pointer"
+            className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl border border-[#0F766E]/40 text-[#0F766E] dark:text-[#2DD4BF] hover:bg-[#0F766E]/8 disabled:opacity-60 transition-colors cursor-pointer"
           >
             {creatingSpaceMode === 'duet' ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
-              <Video className="w-4 h-4" />
+              <ExternalLink className="w-4 h-4" />
             )}
-            <span>Lancer un Meet à deux maintenant</span>
+            <span>Créer un lien Google Meet privé</span>
           </button>
         </div>
 
@@ -694,14 +807,14 @@ export function MeetPanel({ onStartSoraVoice, onAskSora }: MeetPanelProps) {
           <div>
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[#9A6A32] dark:text-[#E5B77E]">
               <Users className="w-4 h-4" />
-              <span>Salon instantané de groupe</span>
+              <span>Google Meet externe · Groupe</span>
             </div>
             <h2 className="mt-2 text-base font-semibold text-[#18181B] dark:text-[#F5F4EF]">
-              Babacar, Sora &amp; d’autres personnes
+              Réunion avec d’autres personnes
             </h2>
             <p className="mt-1 text-xs text-[#52525B] dark:text-[#A1A8B0] leading-relaxed">
               Génère immédiatement un lien Google Meet ouvert au partage pour inviter des
-              collaborateurs, des amis ou des membres de ton équipe.
+              collaborateurs, des amis ou ton équipe (avec Sora disponible en compagnon parallèle ici).
             </p>
           </div>
           <button
@@ -725,7 +838,7 @@ export function MeetPanel({ onStartSoraVoice, onAskSora }: MeetPanelProps) {
         <section className="rounded-2xl border border-[#0F766E]/35 dark:border-[#2DD4BF]/35 bg-gradient-to-r from-[#F0FAF8] via-white to-[#F4F8F7] dark:from-[#122422] dark:via-[#151D20] dark:to-[#111A1B] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="min-w-0">
             <div className="text-[11px] font-semibold uppercase tracking-wide text-[#0F766E] dark:text-[#2DD4BF]">
-              Salon actif créé · Code {instantSpace.meetingCode}
+              Lien Google Meet externe prêt · Code {instantSpace.meetingCode}
             </div>
             <h3 className="mt-0.5 text-base font-semibold text-[#18181B] dark:text-[#F5F4EF]">
               {instantSpace.title}
@@ -735,14 +848,28 @@ export function MeetPanel({ onStartSoraVoice, onAskSora }: MeetPanelProps) {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                openSoraRoom({
+                  title: instantSpace.title,
+                  externalMeetUrl: instantSpace.meetingUri,
+                  autoConnect: true,
+                })
+              }
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-[#0F766E] text-white hover:bg-[#115E59] cursor-pointer"
+            >
+              <Mic className="w-3.5 h-3.5" />
+              <span>Ouvrir la salle Sora liée</span>
+            </button>
             <a
               href={instantSpace.meetingUri}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-[#0F766E] text-white hover:bg-[#115E59]"
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl border border-[#0F766E]/40 text-[#0F766E] dark:text-[#2DD4BF] hover:bg-[#0F766E]/8"
             >
               <ExternalLink className="w-3.5 h-3.5" />
-              <span>Rejoindre</span>
+              <span>Ouvrir Meet</span>
             </a>
             <button
               type="button"
@@ -1074,6 +1201,20 @@ export function MeetPanel({ onStartSoraVoice, onAskSora }: MeetPanelProps) {
                         <span>{copiedId === ev.id ? 'Copié' : 'Copier'}</span>
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openSoraRoom({
+                          title: ev.summary,
+                          externalMeetUrl: ev.meetingUri,
+                          autoConnect: true,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-[#0F766E]/35 text-[#0F766E] dark:text-[#2DD4BF] hover:bg-[#0F766E]/8 cursor-pointer"
+                    >
+                      <Mic className="w-3 h-3" />
+                      <span>Ouvrir avec Sora</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() =>
