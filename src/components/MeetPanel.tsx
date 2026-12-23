@@ -544,7 +544,7 @@ export function MeetPanel({
   // Active integrated Sora meeting room (works both signed-in and signed-out of Google!)
   if (roomOpen) {
     return (
-      <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-7">
+      <div className="max-w-[1440px] mx-auto px-2.5 sm:px-5 lg:px-6 py-2.5 sm:py-3.5">
         <SoraMeetingRoom
           meetingTitle={roomTitle}
           externalMeetUrl={roomExternalMeetUrl}

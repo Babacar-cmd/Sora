@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  ArrowDown,
   Camera,
   CameraOff,
   Check,
@@ -11,6 +12,8 @@ import {
   Mic,
   MicOff,
   MonitorUp,
+  PanelRightClose,
+  PanelRightOpen,
   PhoneCall,
   PhoneOff,
   Send,
@@ -44,7 +47,7 @@ export interface SoraMeetingRoomProps {
   onRequestSummary: (notes: string) => void;
 }
 
-const WAVE_BARS = [0.4, 0.72, 1.0, 0.68, 0.9, 0.54, 0.82];
+const WAVE_BARS = [0.38, 0.72, 1.0, 0.64, 0.92, 0.52, 0.8];
 
 function formatElapsed(sec: number): string {
   const h = Math.floor(sec / 3600);
@@ -53,6 +56,17 @@ function formatElapsed(sec: number): string {
   const mm = String(m).padStart(2, '0');
   const ss = String(s).padStart(2, '0');
   return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function formatMessageTime(ts: number): string {
+  try {
+    return new Intl.DateTimeFormat('fr-FR', {
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(ts));
+  } catch {
+    return '';
+  }
 }
 
 export function SoraMeetingRoom({
@@ -86,12 +100,14 @@ export function SoraMeetingRoom({
   const [notes, setNotes] = useState('');
   const [copiedMeet, setCopiedMeet] = useState(false);
   const [copiedNotes, setCopiedNotes] = useState(false);
+  const [showJumpBottom, setShowJumpBottom] = useState(false);
 
   const cameraStreamRef = useRef<MediaStream | null>(null);
   const cameraVideoRef = useRef<HTMLVideoElement | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
   const screenVideoRef = useRef<HTMLVideoElement | null>(null);
-  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const shouldStickBottomRef = useRef(true);
 
   const isConnected = connectionState === 'connected';
   const isConnecting = connectionState === 'connecting';
@@ -105,25 +121,52 @@ export function SoraMeetingRoom({
     return () => window.clearInterval(id);
   }, [isConnected]);
 
-  useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length, drawerTab, drawerOpen]);
+  // Keep latest text in view ONLY inside the transcript scroll container (never scrolls the page)
+  const latestMsg = messages[messages.length - 1];
+  const latestTextLen = latestMsg?.text?.length ?? 0;
 
-  // Attach camera stream to video element when ready
+  useEffect(() => {
+    const el = chatScrollRef.current;
+    if (!el || drawerTab !== 'chat' || !drawerOpen) return;
+    if (shouldStickBottomRef.current) {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+      setShowJumpBottom(false);
+    } else {
+      setShowJumpBottom(true);
+    }
+  }, [messages.length, latestTextLen, drawerTab, drawerOpen]);
+
+  const handleChatScroll = () => {
+    const el = chatScrollRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distance < 72;
+    shouldStickBottomRef.current = nearBottom;
+    if (nearBottom) {
+      setShowJumpBottom(false);
+    }
+  };
+
+  const scrollToLatest = () => {
+    const el = chatScrollRef.current;
+    if (!el) return;
+    shouldStickBottomRef.current = true;
+    setShowJumpBottom(false);
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+  };
+
   useEffect(() => {
     if (cameraOn && cameraVideoRef.current && cameraStreamRef.current) {
       cameraVideoRef.current.srcObject = cameraStreamRef.current;
     }
   }, [cameraOn, screenOn]);
 
-  // Attach screen stream to video element when ready
   useEffect(() => {
     if (screenOn && screenVideoRef.current && screenStreamRef.current) {
       screenVideoRef.current.srcObject = screenStreamRef.current;
     }
   }, [screenOn]);
 
-  // Stop local media tracks cleanly when leaving the meeting room
   useEffect(() => {
     return () => {
       if (cameraStreamRef.current) {
@@ -218,6 +261,7 @@ export function SoraMeetingRoom({
     e.preventDefault();
     const text = chatInput.trim();
     if (!text) return;
+    shouldStickBottomRef.current = true;
     setChatInput('');
     onSendMessage(text);
   };
@@ -238,33 +282,55 @@ export function SoraMeetingRoom({
   };
 
   const clampedMic = Math.min(1, Math.max(0, micLevel));
-  const recentMessages = messages.slice(-24);
+  const babacarSpeaking = isConnected && micEnabled && clampedMic > 0.12;
+  const visibleMessages = messages;
 
   return (
     <section
       aria-label="Salle de réunion intégrée Babacar et Sora"
-      className="rounded-3xl bg-[#0F1417] text-[#F4F4F1] border border-[#232D33] shadow-[0_24px_60px_rgba(0,0,0,0.45)] overflow-hidden flex flex-col min-h-[560px]"
+      className="relative rounded-[26px] bg-[#0B1013] text-[#F4F4F1] border border-white/[0.08] shadow-[0_28px_80px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.06)] overflow-hidden flex flex-col lg:h-[calc(100dvh-6.25rem)] lg:max-h-[820px] lg:min-h-[560px]"
     >
-      {/* Top Bar */}
-      <div className="px-4 sm:px-6 py-3.5 border-b border-[#1E272D] flex flex-wrap items-center justify-between gap-3 bg-[#12181C]">
+      {/* Subtle Ambient Studio Glow */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-28 -left-24 w-96 h-96 rounded-full bg-[#4F3B66]/[0.16] blur-3xl"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-24 left-1/3 w-96 h-96 rounded-full bg-[#0F766E]/[0.18] blur-3xl"
+      />
+
+      {/* Compact Top Bar */}
+      <header className="relative z-10 shrink-0 px-4 sm:px-6 h-14 sm:h-16 border-b border-white/[0.07] bg-[#0E1418]/85 backdrop-blur-xl flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <span
-            className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-              isConnected
-                ? 'bg-[#2DD4BF] animate-pulse'
-                : isConnecting
-                ? 'bg-[#FBBF24] animate-pulse'
-                : 'bg-[#525E66]'
+            className={`relative flex h-2.5 w-2.5 shrink-0 ${
+              isConnected ? 'text-[#2DD4BF]' : isConnecting ? 'text-[#FBBF24]' : 'text-[#5C6973]'
             }`}
-          />
+          >
+            {(isConnected || isConnecting) && (
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-current opacity-65" />
+            )}
+            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-current" />
+          </span>
+
           <div className="min-w-0">
-            <h2 className="text-sm sm:text-base font-semibold text-white truncate">
-              {meetingTitle}
-            </h2>
-            <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#9BA6AE]">
-              <span>
+            <div className="flex items-center gap-2 min-w-0">
+              <h2 className="text-sm sm:text-[15px] font-semibold tracking-tight text-white truncate">
+                {meetingTitle}
+              </h2>
+              {isConnected && (
+                <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums bg-[#2DD4BF]/12 text-[#2DD4BF] border border-[#2DD4BF]/25 shrink-0">
+                  {formatElapsed(elapsedSec)}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#8FA0AB]">
+              <span className="truncate">
                 {isConnected
-                  ? `Sora est en ligne · ${formatElapsed(elapsedSec)}`
+                  ? isSoraSpeaking
+                    ? 'Sora vous répond en direct…'
+                    : 'Sora est à l’écoute'
                   : isConnecting
                   ? 'Connexion en cours avec Sora…'
                   : 'Prêt à démarrer — clique sur Rejoindre avec Sora'}
@@ -276,17 +342,21 @@ export function SoraMeetingRoom({
                     href={externalMeetUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[#2DD4BF] hover:underline"
+                    className="inline-flex items-center gap-1 text-[#2DD4BF] hover:underline shrink-0"
                   >
                     <ExternalLink className="w-3 h-3" />
-                    <span>Google Meet invités</span>
+                    <span>Meet invités</span>
                   </a>
                   <button
                     type="button"
                     onClick={() => void copyText(externalMeetUrl, 'meet')}
-                    className="inline-flex items-center gap-1 text-[#CBD5E1] hover:text-white cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[#CBD5E1] hover:text-white cursor-pointer shrink-0"
                   >
-                    {copiedMeet ? <Check className="w-3 h-3 text-[#2DD4BF]" /> : <Copy className="w-3 h-3" />}
+                    {copiedMeet ? (
+                      <Check className="w-3 h-3 text-[#2DD4BF]" />
+                    ) : (
+                      <Copy className="w-3 h-3" />
+                    )}
                     <span>{copiedMeet ? 'Copié' : 'Copier'}</span>
                   </button>
                 </>
@@ -295,19 +365,35 @@ export function SoraMeetingRoom({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleLeave}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-[#CBD5E1] bg-[#1C242A] border border-[#2C3740] hover:bg-[#253038] hover:text-white transition-colors cursor-pointer"
-        >
-          <X className="w-3.5 h-3.5" />
-          <span>Fermer la salle</span>
-        </button>
-      </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setDrawerOpen((v) => !v)}
+            aria-label={drawerOpen ? 'Masquer la discussion' : 'Afficher la discussion'}
+            className="hidden lg:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium text-[#C3CFD6] bg-white/[0.04] border border-white/[0.09] hover:bg-white/[0.09] hover:text-white transition-colors cursor-pointer"
+          >
+            {drawerOpen ? (
+              <PanelRightClose className="w-3.5 h-3.5" />
+            ) : (
+              <PanelRightOpen className="w-3.5 h-3.5" />
+            )}
+            <span>{drawerOpen ? 'Plein écran' : `Discussion (${visibleMessages.length})`}</span>
+          </button>
 
-      {/* Status / Errors */}
+          <button
+            type="button"
+            onClick={handleLeave}
+            className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium text-[#D5DFE5] bg-white/[0.05] border border-white/[0.1] hover:bg-white/[0.11] hover:text-white transition-colors cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Fermer la salle</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Inline Status / Alerts */}
       {(liveError || cameraError || screenError || statusNotice) && (
-        <div className="px-4 sm:px-6 py-2 bg-[#171F24] border-b border-[#222D34] text-xs flex flex-wrap items-center gap-x-4 gap-y-1">
+        <div className="relative z-10 shrink-0 px-4 sm:px-6 py-2 bg-[#141B20]/90 border-b border-white/[0.07] text-[11.5px] flex flex-wrap items-center gap-x-4 gap-y-1">
           {liveError && <span className="text-[#FCA5A5]">{liveError}</span>}
           {cameraError && <span className="text-[#FCD34D]">{cameraError}</span>}
           {screenError && <span className="text-[#FCD34D]">{screenError}</span>}
@@ -317,12 +403,12 @@ export function SoraMeetingRoom({
         </div>
       )}
 
-      {/* Main Content Area: Stage + Collapsible Drawer */}
-      <div className="flex-1 flex flex-col lg:flex-row min-h-0">
-        {/* Video Stage */}
-        <div className="flex-1 p-3 sm:p-5 flex flex-col gap-3 min-w-0">
+      {/* Main Split Workspace — Strictly height-bounded on desktop (`min-h-0 overflow-hidden`) */}
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+        {/* Left: Video Stage (ALWAYS nicely framed & visible!) */}
+        <div className="flex-1 min-w-0 min-h-0 p-3 sm:p-4 lg:p-5 flex flex-col gap-3 overflow-hidden">
           {screenOn && (
-            <div className="relative rounded-2xl overflow-hidden bg-black border border-[#2A353D] aspect-video max-h-[340px] w-full flex items-center justify-center">
+            <div className="relative rounded-2xl overflow-hidden bg-black border border-white/[0.12] flex-[1.4] min-h-[180px] flex items-center justify-center shadow-inner">
               <video
                 ref={screenVideoRef}
                 autoPlay
@@ -330,31 +416,33 @@ export function SoraMeetingRoom({
                 playsInline
                 className="w-full h-full object-contain"
               />
-              <span className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-black/70 text-[11px] font-medium text-white backdrop-blur-sm">
+              <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-black/65 text-[11px] font-medium text-white backdrop-blur-md border border-white/10">
                 Ton écran partagé
               </span>
               <button
                 type="button"
                 onClick={stopScreenShare}
-                className="absolute bottom-3 right-3 px-3 py-1.5 rounded-lg bg-[#B91C1C] hover:bg-[#991B1B] text-white text-xs font-medium cursor-pointer"
+                className="absolute bottom-3 right-3 px-3 py-1.5 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-medium shadow-lg cursor-pointer"
               >
                 Arrêter le partage
               </button>
             </div>
           )}
 
-          {/* Participant Tiles: Babacar & Sora */}
+          {/* Babacar & Sora Video Tiles */}
           <div
-            className={`grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 ${
-              screenOn ? 'h-44 sm:h-48' : 'flex-1 min-h-[300px] sm:min-h-[360px]'
+            className={`grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 min-h-0 ${
+              screenOn
+                ? 'h-36 sm:h-40 shrink-0'
+                : 'flex-1 h-[280px] sm:h-[340px] lg:h-full'
             }`}
           >
             {/* Babacar Tile */}
             <div
-              className={`relative rounded-2xl overflow-hidden border transition-all bg-gradient-to-b from-[#2A2033] via-[#1C1A24] to-[#13171B] flex items-center justify-center ${
-                isConnected && micEnabled && clampedMic > 0.12
-                  ? 'border-[#2DD4BF] shadow-[0_0_0_2px_rgba(45,212,191,0.3)]'
-                  : 'border-[#28333B]'
+              className={`group relative rounded-[20px] overflow-hidden border transition-all duration-300 bg-[radial-gradient(circle_at_50%_35%,#3A2948_0%,#1D1B28_55%,#121519_100%)] flex items-center justify-center min-h-[160px] ${
+                babacarSpeaking
+                  ? 'border-[#2DD4BF]/80 shadow-[0_0_0_2px_rgba(45,212,191,0.32),0_18px_40px_rgba(0,0,0,0.35)]'
+                  : 'border-white/[0.08] shadow-[0_14px_34px_rgba(0,0,0,0.3)]'
               }`}
             >
               {cameraOn ? (
@@ -366,36 +454,54 @@ export function SoraMeetingRoom({
                   className="w-full h-full object-cover scale-x-[-1]"
                 />
               ) : (
-                <div className="flex flex-col items-center justify-center p-4">
+                <div className="relative flex flex-col items-center justify-center">
+                  {/* Voice-reactive aura ring */}
                   <div
-                    className={`rounded-full overflow-hidden border-2 transition-transform duration-150 ${
-                      screenOn ? 'w-20 h-20' : 'w-28 h-28 sm:w-36 sm:h-36'
-                    } ${
-                      isConnected && micEnabled && clampedMic > 0.12
-                        ? 'border-[#2DD4BF] scale-[1.03]'
-                        : 'border-white/20'
+                    aria-hidden="true"
+                    className={`absolute rounded-full bg-[#2DD4BF]/20 blur-xl transition-all duration-200 ${
+                      screenOn ? 'w-20 h-20' : 'w-32 h-32 sm:w-40 sm:h-40'
+                    } ${babacarSpeaking ? 'opacity-100 scale-110' : 'opacity-0 scale-95'}`}
+                  />
+                  <div
+                    className={`relative rounded-full p-[3px] transition-all duration-200 ${
+                      babacarSpeaking
+                        ? 'bg-gradient-to-tr from-[#2DD4BF] via-[#5EEAD4] to-[#99F6E4] scale-[1.03]'
+                        : 'bg-white/15'
                     }`}
                   >
-                    <img
-                      src={BABACAR_AVATAR_SRC}
-                      alt="Babacar Mbow"
-                      className="w-full h-full object-cover"
-                    />
+                    <div
+                      className={`rounded-full overflow-hidden bg-[#1D1A26] ${
+                        screenOn
+                          ? 'w-16 h-16 sm:w-20 sm:h-20'
+                          : 'w-24 h-24 sm:w-32 sm:h-32 xl:w-36 xl:h-36'
+                      }`}
+                    >
+                      <img
+                        src={BABACAR_AVATAR_SRC}
+                        alt="Babacar MBOW"
+                        className="w-full h-full object-cover object-top"
+                      />
+                    </div>
                   </div>
+                  {!screenOn && (
+                    <span className="mt-3 text-[11px] font-medium tracking-wide text-white/55">
+                      {cameraOn ? '' : 'Caméra désactivée'}
+                    </span>
+                  )}
                 </div>
               )}
 
-              {/* Bottom left name tag */}
-              <div className="absolute bottom-3 left-3 flex items-center gap-2 px-2.5 py-1 rounded-lg bg-black/60 backdrop-blur-sm text-xs font-medium text-white">
+              {/* Bottom left badge */}
+              <div className="absolute bottom-3 left-3 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md border border-white/10 text-[11.5px] font-medium text-white">
                 <span>Babacar MBOW</span>
               </div>
 
-              {/* Top right mic indicator */}
+              {/* Top right mic badge */}
               <div
-                className={`absolute top-3 right-3 w-7 h-7 rounded-full flex items-center justify-center ${
+                className={`absolute top-3 right-3 w-8 h-8 rounded-full flex items-center justify-center backdrop-blur-md border transition-colors ${
                   micEnabled && isConnected
-                    ? 'bg-[#0F766E]/90 text-white'
-                    : 'bg-black/60 text-[#FCA5A5]'
+                    ? 'bg-[#0F766E]/85 border-[#2DD4BF]/40 text-white'
+                    : 'bg-black/55 border-white/10 text-[#FCA5A5]'
                 }`}
               >
                 {micEnabled && isConnected ? (
@@ -408,64 +514,88 @@ export function SoraMeetingRoom({
 
             {/* Sora Live Participant Tile */}
             <div
-              className={`relative rounded-2xl overflow-hidden border transition-all bg-gradient-to-b from-[#13312E] via-[#132024] to-[#0E1418] flex flex-col items-center justify-center ${
+              className={`group relative rounded-[20px] overflow-hidden border transition-all duration-300 bg-[radial-gradient(circle_at_50%_32%,#174843_0%,#112729_56%,#0C1417_100%)] flex items-center justify-center min-h-[160px] ${
                 isSoraSpeaking
-                  ? 'border-[#2DD4BF] shadow-[0_0_0_2px_rgba(45,212,191,0.45),0_0_32px_rgba(45,212,191,0.18)]'
+                  ? 'border-[#2DD4BF] shadow-[0_0_0_2px_rgba(45,212,191,0.45),0_0_40px_rgba(45,212,191,0.22)]'
                   : isConnected
-                  ? 'border-[#214643]'
-                  : 'border-[#28333B]'
+                  ? 'border-[#2DD4BF]/30 shadow-[0_14px_34px_rgba(0,0,0,0.3)]'
+                  : 'border-white/[0.08] shadow-[0_14px_34px_rgba(0,0,0,0.3)]'
               }`}
             >
+              {/* Soft radiant background glow when active */}
               <div
                 aria-hidden="true"
-                className={`pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(45,212,191,0.16),transparent_62%)] transition-opacity duration-300 ${
-                  isSoraSpeaking ? 'opacity-100' : isConnected ? 'opacity-50' : 'opacity-15'
+                className={`pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_40%,rgba(45,212,191,0.22),transparent_64%)] transition-opacity duration-300 ${
+                  isSoraSpeaking ? 'opacity-100' : isConnected ? 'opacity-55' : 'opacity-20'
                 }`}
               />
 
-              <div
-                className={`relative z-10 rounded-full overflow-hidden border-2 transition-all duration-200 ${
-                  screenOn ? 'w-20 h-20' : 'w-28 h-28 sm:w-36 sm:h-36'
-                } ${
-                  isSoraSpeaking
-                    ? 'border-[#2DD4BF] scale-[1.04]'
-                    : isConnected
-                    ? 'border-[#2DD4BF]/50'
-                    : 'border-white/20'
-                }`}
-              >
-                <img
-                  src="/sora-dialogue.png"
-                  alt="Sora en réunion"
-                  className="w-full h-full object-cover object-top"
-                />
+              <div className="relative z-10 flex flex-col items-center justify-center">
+                <div
+                  className={`relative rounded-full p-[3px] transition-all duration-200 ${
+                    isSoraSpeaking
+                      ? 'bg-gradient-to-tr from-[#0F766E] via-[#2DD4BF] to-[#99F6E4] scale-[1.04]'
+                      : isConnected
+                      ? 'bg-[#2DD4BF]/45'
+                      : 'bg-white/15'
+                  }`}
+                >
+                  <div
+                    className={`rounded-full overflow-hidden bg-[#102022] ${
+                      screenOn
+                        ? 'w-16 h-16 sm:w-20 sm:h-20'
+                        : 'w-24 h-24 sm:w-32 sm:h-32 xl:w-36 xl:h-36'
+                    }`}
+                  >
+                    <img
+                      src="/sora-dialogue.png"
+                      alt="Sora en réunion"
+                      className="w-full h-full object-cover object-top"
+                    />
+                  </div>
+                </div>
+
+                {/* Live Voice Equalizer */}
+                {!screenOn && (
+                  <div
+                    className="mt-3.5 flex items-center justify-center gap-1 h-5"
+                    aria-hidden="true"
+                  >
+                    {WAVE_BARS.map((w, i) => (
+                      <span
+                        key={i}
+                        className={`w-1 rounded-full transition-all duration-150 ${
+                          isSoraSpeaking
+                            ? 'bg-[#2DD4BF] shadow-[0_0_8px_rgba(45,212,191,0.6)]'
+                            : isConnected
+                            ? 'bg-[#2DD4BF]/40'
+                            : 'bg-white/18'
+                        }`}
+                        style={{
+                          height: isSoraSpeaking
+                            ? `${Math.max(6, Math.round(w * 20))}px`
+                            : isConnected
+                            ? '5px'
+                            : '3px',
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
               </div>
 
-              {isConnected && (
-                <div
-                  className="relative z-10 mt-3 flex items-center gap-1 h-5"
-                  aria-hidden="true"
-                >
-                  {WAVE_BARS.map((w, i) => (
-                    <span
-                      key={i}
-                      className={`w-1 rounded-full transition-all duration-150 ${
-                        isSoraSpeaking ? 'bg-[#2DD4BF]' : 'bg-[#2DD4BF]/40'
-                      }`}
-                      style={{
-                        height: isSoraSpeaking
-                          ? `${Math.max(6, Math.round(w * 20))}px`
-                          : '4px',
-                      }}
-                    />
-                  ))}
-                </div>
-              )}
-
-              {/* Bottom left Sora name tag */}
-              <div className="absolute bottom-3 left-3 flex items-center gap-2 px-2.5 py-1 rounded-lg bg-black/60 backdrop-blur-sm text-xs font-medium text-white">
+              {/* Bottom left badge */}
+              <div className="absolute bottom-3 left-3 flex items-center gap-2 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md border border-white/10 text-[11.5px] font-medium text-white">
                 <span>Sora</span>
-                <span className="text-[10px] text-[#2DD4BF] font-semibold">
+                <span
+                  className={`text-[10px] font-semibold ${
+                    isSoraSpeaking
+                      ? 'text-[#2DD4BF]'
+                      : isConnected
+                      ? 'text-[#7CE8DA]'
+                      : 'text-[#9BA8B0]'
+                  }`}
+                >
                   {isSoraSpeaking
                     ? 'Parle…'
                     : isConnected
@@ -476,10 +606,12 @@ export function SoraMeetingRoom({
                 </span>
               </div>
 
-              {/* Top right speaker status */}
+              {/* Top right speaker badge */}
               <div
-                className={`absolute top-3 right-3 w-7 h-7 rounded-full flex items-center justify-center ${
-                  soraVoiceEnabled ? 'bg-[#0F766E]/90 text-white' : 'bg-black/60 text-[#FCA5A5]'
+                className={`absolute top-3 right-3 w-8 h-8 rounded-full flex items-center justify-center backdrop-blur-md border transition-colors ${
+                  soraVoiceEnabled
+                    ? 'bg-[#0F766E]/85 border-[#2DD4BF]/40 text-white'
+                    : 'bg-black/55 border-white/10 text-[#FCA5A5]'
                 }`}
               >
                 {soraVoiceEnabled ? (
@@ -492,106 +624,167 @@ export function SoraMeetingRoom({
           </div>
 
           {externalMeetUrl && (
-            <p className="text-[11px] text-[#8E9CA5] text-center px-2">
-              Ton appel de groupe Google Meet se déroule dans l’onglet Meet externe avec tes invités humains. Sora reste ici en direct avec toi pour co-animer, répondre et rédiger le compte-rendu.
+            <p className="shrink-0 text-[11px] text-[#8E9CA5] text-center px-2">
+              Appel Google Meet externe actif avec tes invités humains — Sora reste ici en direct pour co-animer et rédiger le compte-rendu.
             </p>
           )}
         </div>
 
-        {/* Collapsible Side Drawer (Chat & Notes) */}
+        {/* Right: Bounded, Independently Scrollable Transcript & Notes Drawer */}
         {drawerOpen && (
-          <aside className="w-full lg:w-80 xl:w-96 border-t lg:border-t-0 lg:border-l border-[#1E272D] bg-[#13191E] flex flex-col max-h-[340px] lg:max-h-none">
-            <div className="flex border-b border-[#1E272D]">
-              <button
-                type="button"
-                onClick={() => setDrawerTab('chat')}
-                className={`flex-1 py-2.5 text-xs font-medium flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
-                  drawerTab === 'chat'
-                    ? 'border-[#2DD4BF] text-white'
-                    : 'border-transparent text-[#8B98A1] hover:text-white'
-                }`}
-              >
-                <MessageSquare className="w-3.5 h-3.5" />
-                <span>Discussion</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setDrawerTab('notes')}
-                className={`flex-1 py-2.5 text-xs font-medium flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
-                  drawerTab === 'notes'
-                    ? 'border-[#2DD4BF] text-white'
-                    : 'border-transparent text-[#8B98A1] hover:text-white'
-                }`}
-              >
-                <FileText className="w-3.5 h-3.5" />
-                <span>Notes</span>
-              </button>
+          <aside className="relative w-full lg:w-[340px] xl:w-[380px] shrink-0 h-[360px] lg:h-full min-h-0 border-t lg:border-t-0 lg:border-l border-white/[0.08] bg-[#10161B]/95 backdrop-blur-md flex flex-col overflow-hidden">
+            {/* Segmented Drawer Tabs */}
+            <div className="shrink-0 px-3 pt-3 pb-2.5 border-b border-white/[0.07]">
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/[0.06]">
+                <button
+                  type="button"
+                  onClick={() => setDrawerTab('chat')}
+                  className={`py-2 px-2.5 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    drawerTab === 'chat'
+                      ? 'bg-[#17302E] text-[#5EEAD4] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] border border-[#2DD4BF]/25'
+                      : 'text-[#8FA0AB] hover:text-white border border-transparent'
+                  }`}
+                >
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  <span>Discussion</span>
+                  {visibleMessages.length > 0 && (
+                    <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] tabular-nums bg-white/[0.08] text-current">
+                      {visibleMessages.length}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDrawerTab('notes')}
+                  className={`py-2 px-2.5 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    drawerTab === 'notes'
+                      ? 'bg-[#17302E] text-[#5EEAD4] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] border border-[#2DD4BF]/25'
+                      : 'text-[#8FA0AB] hover:text-white border border-transparent'
+                  }`}
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Notes</span>
+                </button>
+              </div>
             </div>
 
             {drawerTab === 'chat' ? (
-              <div className="flex-1 flex flex-col min-h-0">
-                <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
-                  {recentMessages.length === 0 ? (
-                    <p className="text-xs text-[#7D8A94] text-center py-6">
-                      Parle au micro ou écris ici : Sora te répond en direct pendant la réunion.
-                    </p>
+              <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+                {/* Independently scrollable real-time transcript stream */}
+                <div
+                  ref={chatScrollRef}
+                  onScroll={handleChatScroll}
+                  className="flex-1 min-h-0 overflow-y-auto sora-scroll px-3.5 py-3 space-y-2.5"
+                >
+                  {visibleMessages.length === 0 ? (
+                    <div className="h-full flex flex-col items-center justify-center text-center px-5 py-8">
+                      <span className="w-10 h-10 rounded-2xl bg-[#2DD4BF]/10 border border-[#2DD4BF]/20 text-[#2DD4BF] flex items-center justify-center mb-3">
+                        <MessageSquare className="w-4 h-4" />
+                      </span>
+                      <p className="text-xs font-medium text-[#D6E0E6]">
+                        Transcription en temps réel
+                      </p>
+                      <p className="mt-1 text-[11.5px] text-[#7D8C96] leading-relaxed">
+                        Parle au micro ou écris un message ci-dessous : chaque échange avec Sora s’affiche ici en direct sans jamais agrandir l’écran.
+                      </p>
+                    </div>
                   ) : (
-                    recentMessages.map((msg) => (
-                      <div
-                        key={msg.id}
-                        className={`rounded-xl px-3 py-2 text-xs leading-relaxed ${
-                          msg.role === 'user'
-                            ? 'bg-[#1F2C33] text-[#E6F4F2] ml-4'
-                            : 'bg-[#172323] border border-[#233836] text-[#F1F5F4] mr-4'
-                        }`}
-                      >
-                        <div className="text-[10px] font-semibold uppercase tracking-wide mb-0.5 text-[#2DD4BF]">
-                          {msg.role === 'user' ? 'Babacar' : 'Sora'}
-                        </div>
-                        <div className="whitespace-pre-wrap break-words">
-                          {msg.text}
-                        </div>
-                      </div>
-                    ))
+                    visibleMessages.map((msg) => {
+                      const isSora = msg.role === 'sora';
+                      return (
+                        <article
+                          key={msg.id}
+                          className={`rounded-2xl px-3.5 py-2.5 text-[12.5px] leading-relaxed transition-colors ${
+                            isSora
+                              ? 'bg-gradient-to-br from-[#122625] to-[#101D1E] border border-[#2DD4BF]/18 text-[#EAF4F3] mr-3'
+                              : 'bg-[#1B242B] border border-white/[0.08] text-[#F1F5F9] ml-6'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <div className="flex items-center gap-1.5">
+                              {isSora && (
+                                <img
+                                  src="/sora-dialogue.png"
+                                  alt=""
+                                  aria-hidden="true"
+                                  className="w-4 h-4 rounded-full object-cover object-top ring-1 ring-[#2DD4BF]/40"
+                                />
+                              )}
+                              <span
+                                className={`text-[10.5px] font-semibold uppercase tracking-wider ${
+                                  isSora ? 'text-[#2DD4BF]' : 'text-[#9CB3C4]'
+                                }`}
+                              >
+                                {isSora ? 'Sora' : 'Babacar'}
+                              </span>
+                              {msg.isStreaming && (
+                                <span className="inline-flex items-center gap-1 text-[10px] text-[#5EEAD4]">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-[#2DD4BF] animate-pulse" />
+                                  en direct
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[10px] tabular-nums text-[#768792]">
+                              {formatMessageTime(msg.timestamp)}
+                            </span>
+                          </div>
+                          <p className="whitespace-pre-wrap break-words text-[#E5ECEB]">
+                            {msg.text}
+                          </p>
+                        </article>
+                      );
+                    })
                   )}
-                  <div ref={chatEndRef} />
                 </div>
 
+                {/* Floating jump-to-latest pill when scrolled up */}
+                {showJumpBottom && (
+                  <button
+                    type="button"
+                    onClick={scrollToLatest}
+                    className="absolute bottom-16 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#0F766E] hover:bg-[#149187] text-white text-[11px] font-medium shadow-[0_8px_22px_rgba(0,0,0,0.45)] cursor-pointer"
+                  >
+                    <ArrowDown className="w-3 h-3" />
+                    <span>Propos en direct</span>
+                  </button>
+                )}
+
+                {/* Sticky Bottom Message Composer */}
                 <form
                   onSubmit={handleSendChat}
-                  className="p-2.5 border-t border-[#1E272D] flex items-center gap-2"
+                  className="shrink-0 p-3 border-t border-white/[0.07] bg-[#0D1317]/90 flex items-center gap-2"
                 >
                   <input
                     type="text"
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
-                    placeholder="Envoyer un message à Sora…"
-                    className="flex-1 min-w-0 rounded-xl bg-[#0E1317] border border-[#27323A] px-3 py-2 text-xs text-white placeholder-[#6B7A85] focus:outline-none focus:border-[#2DD4BF]"
+                    placeholder="Écrire à Sora pendant la réunion…"
+                    className="flex-1 min-w-0 h-9 rounded-xl bg-white/[0.05] border border-white/[0.1] px-3 text-xs text-white placeholder-[#71828E] focus:outline-none focus:border-[#2DD4BF]/70 focus:bg-white/[0.07] transition-colors"
                   />
                   <button
                     type="submit"
                     disabled={!chatInput.trim()}
                     aria-label="Envoyer"
-                    className="w-8 h-8 rounded-xl bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-40 text-white flex items-center justify-center shrink-0 cursor-pointer"
+                    className="w-9 h-9 rounded-xl bg-[#0F766E] hover:bg-[#149187] disabled:opacity-35 text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
                   >
                     <Send className="w-3.5 h-3.5" />
                   </button>
                 </form>
               </div>
             ) : (
-              <div className="flex-1 flex flex-col p-3 gap-2.5 min-h-0">
+              <div className="flex-1 min-h-0 flex flex-col p-3.5 gap-3 overflow-hidden">
                 <textarea
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Prends tes notes ici pendant la réunion (décisions, actions, questions…)"
-                  className="flex-1 min-h-[140px] w-full resize-none rounded-xl bg-[#0E1317] border border-[#27323A] p-3 text-xs text-white placeholder-[#6B7A85] focus:outline-none focus:border-[#2DD4BF]"
+                  placeholder="Note ici les décisions, idées fortes et prochaines actions de la réunion…"
+                  className="flex-1 min-h-0 w-full resize-none rounded-xl bg-white/[0.04] border border-white/[0.09] p-3 text-xs leading-relaxed text-white placeholder-[#71828E] focus:outline-none focus:border-[#2DD4BF]/70 sora-scroll"
                 />
-                <div className="flex flex-wrap gap-2">
+                <div className="shrink-0 flex items-center gap-2">
                   <button
                     type="button"
                     disabled={!notes.trim()}
                     onClick={() => void copyText(notes, 'notes')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#2C3740] text-xs text-[#CBD5E1] hover:bg-[#1E272E] disabled:opacity-40 cursor-pointer"
+                    className="h-9 inline-flex items-center gap-1.5 px-3 rounded-xl border border-white/[0.1] bg-white/[0.04] text-xs text-[#CBD5E1] hover:bg-white/[0.09] disabled:opacity-40 cursor-pointer"
                   >
                     {copiedNotes ? (
                       <Check className="w-3.5 h-3.5 text-[#2DD4BF]" />
@@ -603,7 +796,7 @@ export function SoraMeetingRoom({
                   <button
                     type="button"
                     onClick={() => onRequestSummary(notes)}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-xs font-medium text-white cursor-pointer"
+                    className="flex-1 h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-xl bg-[#0F766E] hover:bg-[#149187] text-xs font-semibold text-white transition-colors cursor-pointer"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
                     <span>Compte-rendu Sora</span>
@@ -615,16 +808,16 @@ export function SoraMeetingRoom({
         )}
       </div>
 
-      {/* Bottom Floating Call Dock */}
-      <div className="px-4 py-3.5 border-t border-[#1E272D] bg-[#11161A] flex flex-wrap items-center justify-center gap-2 sm:gap-2.5">
+      {/* Pinned Floating Call Dock */}
+      <footer className="relative z-10 shrink-0 px-3 sm:px-6 py-3 border-t border-white/[0.07] bg-[#0D1317]/90 backdrop-blur-xl flex flex-wrap items-center justify-center gap-2">
         <button
           type="button"
           onClick={onToggleMic}
           title={micEnabled ? 'Couper le micro' : 'Activer le micro'}
-          className={`h-11 px-4 rounded-full inline-flex items-center gap-2 text-xs font-medium transition-colors cursor-pointer ${
+          className={`h-10 sm:h-11 px-3.5 sm:px-4 rounded-full inline-flex items-center gap-2 text-xs font-medium border transition-all cursor-pointer ${
             micEnabled
-              ? 'bg-[#212C33] text-white hover:bg-[#2B3942]'
-              : 'bg-[#7F1D1D] text-white hover:bg-[#991B1B]'
+              ? 'bg-white/[0.07] border-white/[0.1] text-white hover:bg-white/[0.13]'
+              : 'bg-[#7F1D1D]/90 border-[#EF4444]/40 text-white hover:bg-[#991B1B]'
           }`}
         >
           {micEnabled ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
@@ -635,10 +828,10 @@ export function SoraMeetingRoom({
           type="button"
           onClick={() => void toggleCamera()}
           title={cameraOn ? 'Couper la caméra' : 'Activer la caméra'}
-          className={`h-11 px-4 rounded-full inline-flex items-center gap-2 text-xs font-medium transition-colors cursor-pointer ${
+          className={`h-10 sm:h-11 px-3.5 sm:px-4 rounded-full inline-flex items-center gap-2 text-xs font-medium border transition-all cursor-pointer ${
             cameraOn
-              ? 'bg-[#0F766E] text-white hover:bg-[#115E59]'
-              : 'bg-[#212C33] text-white hover:bg-[#2B3942]'
+              ? 'bg-[#0F766E] border-[#2DD4BF]/40 text-white hover:bg-[#149187]'
+              : 'bg-white/[0.07] border-white/[0.1] text-white hover:bg-white/[0.13]'
           }`}
         >
           {cameraOn ? <Camera className="w-4 h-4" /> : <CameraOff className="w-4 h-4" />}
@@ -649,10 +842,10 @@ export function SoraMeetingRoom({
           type="button"
           onClick={() => void toggleScreenShare()}
           title={screenOn ? 'Arrêter le partage d’écran' : 'Partager mon écran'}
-          className={`h-11 px-4 rounded-full inline-flex items-center gap-2 text-xs font-medium transition-colors cursor-pointer ${
+          className={`h-10 sm:h-11 px-3.5 sm:px-4 rounded-full inline-flex items-center gap-2 text-xs font-medium border transition-all cursor-pointer ${
             screenOn
-              ? 'bg-[#0F766E] text-white hover:bg-[#115E59]'
-              : 'bg-[#212C33] text-white hover:bg-[#2B3942]'
+              ? 'bg-[#0F766E] border-[#2DD4BF]/40 text-white hover:bg-[#149187]'
+              : 'bg-white/[0.07] border-white/[0.1] text-white hover:bg-white/[0.13]'
           }`}
         >
           <MonitorUp className="w-4 h-4" />
@@ -663,10 +856,10 @@ export function SoraMeetingRoom({
           type="button"
           onClick={onToggleSoraVoice}
           title={soraVoiceEnabled ? 'Couper la voix de Sora' : 'Activer la voix de Sora'}
-          className={`h-11 px-4 rounded-full inline-flex items-center gap-2 text-xs font-medium transition-colors cursor-pointer ${
+          className={`h-10 sm:h-11 px-3.5 sm:px-4 rounded-full inline-flex items-center gap-2 text-xs font-medium border transition-all cursor-pointer ${
             soraVoiceEnabled
-              ? 'bg-[#212C33] text-white hover:bg-[#2B3942]'
-              : 'bg-[#7F1D1D] text-white hover:bg-[#991B1B]'
+              ? 'bg-white/[0.07] border-white/[0.1] text-white hover:bg-white/[0.13]'
+              : 'bg-[#7F1D1D]/90 border-[#EF4444]/40 text-white hover:bg-[#991B1B]'
           }`}
         >
           {soraVoiceEnabled ? (
@@ -682,7 +875,7 @@ export function SoraMeetingRoom({
             type="button"
             onClick={onInterruptSora}
             title="Interrompre Sora pour parler"
-            className="h-11 px-4 rounded-full inline-flex items-center gap-2 text-xs font-medium bg-[#3F321A] text-[#FCD34D] hover:bg-[#524121] cursor-pointer"
+            className="h-10 sm:h-11 px-3.5 sm:px-4 rounded-full inline-flex items-center gap-2 text-xs font-medium border border-[#FBBF24]/35 bg-[#3F321A]/85 text-[#FCD34D] hover:bg-[#524121] cursor-pointer"
           >
             <Hand className="w-4 h-4" />
             <span className="hidden sm:inline">Parler</span>
@@ -692,10 +885,10 @@ export function SoraMeetingRoom({
         <button
           type="button"
           onClick={() => setDrawerOpen((v) => !v)}
-          className={`h-11 px-4 rounded-full inline-flex items-center gap-2 text-xs font-medium transition-colors cursor-pointer ${
+          className={`h-10 sm:h-11 px-3.5 sm:px-4 rounded-full inline-flex items-center gap-2 text-xs font-medium border transition-all cursor-pointer ${
             drawerOpen
-              ? 'bg-[#1B3937] text-[#2DD4BF]'
-              : 'bg-[#212C33] text-white hover:bg-[#2B3942]'
+              ? 'bg-[#17302E] border-[#2DD4BF]/35 text-[#5EEAD4]'
+              : 'bg-white/[0.07] border-white/[0.1] text-white hover:bg-white/[0.13]'
           }`}
         >
           <MessageSquare className="w-4 h-4" />
@@ -706,7 +899,7 @@ export function SoraMeetingRoom({
           <button
             type="button"
             onClick={onDisconnect}
-            className="h-11 px-5 rounded-full inline-flex items-center gap-2 text-xs font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white transition-colors cursor-pointer"
+            className="h-10 sm:h-11 px-5 rounded-full inline-flex items-center gap-2 text-xs font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white shadow-[0_8px_22px_rgba(220,38,38,0.3)] transition-all cursor-pointer"
           >
             <PhoneOff className="w-4 h-4" />
             <span>Raccrocher</span>
@@ -715,13 +908,13 @@ export function SoraMeetingRoom({
           <button
             type="button"
             onClick={onConnect}
-            className="h-11 px-5 rounded-full inline-flex items-center gap-2 text-xs font-semibold bg-[#0F766E] hover:bg-[#115E59] text-white transition-colors cursor-pointer"
+            className="h-10 sm:h-11 px-5 rounded-full inline-flex items-center gap-2 text-xs font-semibold bg-gradient-to-b from-[#149187] to-[#0F766E] hover:from-[#16A398] hover:to-[#115E59] text-white shadow-[0_8px_22px_rgba(15,118,110,0.35)] transition-all cursor-pointer"
           >
             <PhoneCall className="w-4 h-4" />
             <span>Rejoindre avec Sora</span>
           </button>
         )}
-      </div>
+      </footer>
     </section>
   );
 }
