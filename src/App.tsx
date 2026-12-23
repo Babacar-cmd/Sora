@@ -85,7 +85,7 @@ import {
 import { SocialResultsGrid } from './components/SocialResultsGrid';
 import { SoraAvatar } from './components/SoraAvatar';
 import { VoiceStage } from './components/VoiceStage';
-import { useSoraLiveAudio } from './hooks/useSoraLiveAudio';
+import { useSoraLiveAudio, type MeetingMode } from './hooks/useSoraLiveAudio';
 import {
   getAuthHeaders,
   notifyAuthUnauthorized,
@@ -1312,9 +1312,16 @@ export default function App() {
     [messages]
   );
 
+  const [meetingMode, setMeetingMode] = useState<MeetingMode>('duet');
+  const [meetingParticipants, setMeetingParticipants] = useState<string[]>([]);
+  const [meetingTitle, setMeetingTitle] = useState<string>('');
+
   const liveAudio = useSoraLiveAudio({
     voiceName: selectedVoice,
     mode,
+    meetingMode,
+    meetingParticipants,
+    meetingTitle,
     memoryEnabled,
     memories,
     recentHistory,
@@ -2793,6 +2800,18 @@ export default function App() {
             liveError={liveAudio.liveError}
             statusNotice={liveAudio.statusNotice}
             isSoraSpeaking={liveAudio.isSoraSpeaking}
+            meetingListenState={liveAudio.meetingListenState}
+            meetingMode={meetingMode}
+            meetingParticipants={meetingParticipants}
+            onMeetingConfigChange={(nextMode, nextParticipants, nextTitle) => {
+              setMeetingMode(nextMode);
+              setMeetingParticipants(nextParticipants);
+              setMeetingTitle(nextTitle ?? '');
+              liveAudio.setMeetingConfig(nextMode, nextParticipants, nextTitle);
+            }}
+            onInviteSoraToSpeak={() => {
+              liveAudio.inviteSoraToSpeak();
+            }}
             micLevel={liveAudio.micLevel}
             micEnabled={micEnabled}
             soraVoiceEnabled={soraVoiceEnabled}
@@ -2807,13 +2826,35 @@ export default function App() {
             onToggleSoraVoice={handleToggleSoraVoice}
             onInterruptSora={liveAudio.interruptSora}
             onSendInMeetingMessage={(text) => {
-              void handleSendText(text);
+              const clean = text.trim();
+              if (!clean) return;
+              if (liveAudio.connectionState === 'connected') {
+                setMessages((prev) => [
+                  ...prev,
+                  {
+                    id: `msg-u-${Date.now()}`,
+                    role: 'user',
+                    text: clean,
+                    timestamp: Date.now(),
+                    mode,
+                  },
+                ]);
+                liveAudio.sendLiveText(clean);
+                return;
+              }
+              void handleSendText(clean);
             }}
             onStartSoraVoice={() => {
+              setMeetingMode('duet');
+              setMeetingParticipants([]);
+              liveAudio.setMeetingConfig('duet', [], '');
               setActiveView('conversation');
               handleModeChange('voice');
             }}
             onAskSora={(promptText) => {
+              setMeetingMode('duet');
+              setMeetingParticipants([]);
+              liveAudio.setMeetingConfig('duet', [], '');
               setActiveView('conversation');
               if (mode === 'voice') {
                 setMode('mixed');

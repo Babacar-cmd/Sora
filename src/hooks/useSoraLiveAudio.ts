@@ -48,6 +48,8 @@ import {
 const LIVE_VOICE_TEMPO = 0.88;
 
 export type LiveConnectionState = 'idle' | 'connecting' | 'connected' | 'error';
+export type MeetingMode = 'duet' | 'group';
+export type MeetingListenState = 'idle' | 'listening' | 'addressed' | 'speaking';
 
 export interface AudioInputDevice {
   deviceId: string;
@@ -58,6 +60,9 @@ export interface AudioInputDevice {
 interface UseSoraLiveAudioOptions {
   voiceName: string;
   mode: CommunicationMode;
+  meetingMode?: MeetingMode;
+  meetingParticipants?: string[];
+  meetingTitle?: string;
   memoryEnabled: boolean;
   memories: MemoryItem[];
   recentHistory: Array<{ role: 'user' | 'sora'; text: string }>;
@@ -340,6 +345,8 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
   const [liveError, setLiveError] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [isSoraSpeaking, setIsSoraSpeaking] = useState(false);
+  const [meetingListenState, setMeetingListenState] =
+    useState<MeetingListenState>('idle');
   const [micLevel, setMicLevel] = useState(0);
   const [audioInputs, setAudioInputs] = useState<AudioInputDevice[]>([]);
   const [selectedInputId, setSelectedInputId] = useState<string>('');
@@ -845,6 +852,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
       }
     }
     setActiveInputLabel(null);
+    setMeetingListenState('idle');
     setMicLevel(0);
   }, [clearConnectTimeout, stopPlayback, tearDownInputGraph]);
 
@@ -1029,6 +1037,9 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
             phoneSessionIds: getPhoneSessionIds(),
             voiceName: currentOpts.voiceName,
             mode: currentOpts.mode,
+            meetingMode: currentOpts.meetingMode ?? 'duet',
+            meetingParticipants: currentOpts.meetingParticipants ?? [],
+            meetingTitle: currentOpts.meetingTitle ?? '',
             memoryEnabled: currentOpts.memoryEnabled,
             memories: currentOpts.memories,
             recentHistory: currentOpts.recentHistory,
@@ -1045,6 +1056,8 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           reason?: string;
           code?: number | string;
           graceful?: boolean;
+          suppressed?: boolean;
+          state?: MeetingListenState;
           active?: boolean;
           query?: string;
           event?: MemoryMutationEvent;
@@ -1108,6 +1121,8 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           connectionStateRef.current = 'connecting';
         } else if (msg.type === 'notice' && msg.message) {
           showTransientNotice(msg.message);
+        } else if (msg.type === 'meetingListenState' && msg.state) {
+          setMeetingListenState(msg.state);
         } else if (msg.type === 'toolContinuing') {
           userSpokeForCurrentTurnRef.current = true;
         } else if (msg.type === 'searchStatus') {
@@ -1183,7 +1198,9 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
           userSpokeForCurrentTurnRef.current = false;
           setStatusNotice(null);
           callbacksRef.current.onUserTranscript('', true);
-          callbacksRef.current.onSoraTranscript('', true);
+          if (!msg.suppressed) {
+            callbacksRef.current.onSoraTranscript('', true);
+          }
           if (hangupPendingRef.current && activeSourcesRef.current.size === 0) {
             if (hangupTimerRef.current !== null) {
               window.clearTimeout(hangupTimerRef.current);
@@ -1387,6 +1404,42 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
     return true;
   }, []);
 
+  const setMeetingConfig = useCallback(
+    (
+      nextMeetingMode: MeetingMode,
+      nextParticipants?: string[],
+      nextTitle?: string
+    ) => {
+      const ws = wsRef.current;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      ws.send(
+        JSON.stringify({
+          type: 'setMeetingMode',
+          meetingMode: nextMeetingMode,
+          ...(nextParticipants !== undefined
+            ? { meetingParticipants: nextParticipants }
+            : {}),
+          ...(nextTitle !== undefined ? { meetingTitle: nextTitle } : {}),
+        })
+      );
+    },
+    []
+  );
+
+  const inviteSoraToSpeak = useCallback((customPrompt?: string) => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    userSpokeForCurrentTurnRef.current = true;
+    setMeetingListenState('addressed');
+    ws.send(
+      JSON.stringify({
+        type: 'inviteSoraToSpeak',
+        ...(customPrompt ? { text: customPrompt } : {}),
+      })
+    );
+    return true;
+  }, []);
+
   const syncContext = useCallback(
     (
       memoryEnabled: boolean,
@@ -1452,6 +1505,7 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
     liveError,
     statusNotice,
     isSoraSpeaking,
+    meetingListenState,
     micLevel,
     audioInputs,
     selectedInputId,
@@ -1460,6 +1514,8 @@ export function useSoraLiveAudio(options: UseSoraLiveAudioOptions) {
     connect,
     disconnect,
     sendLiveText,
+    setMeetingConfig,
+    inviteSoraToSpeak,
     syncContext,
     setVoice,
     stopPlayback,

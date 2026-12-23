@@ -33,7 +33,11 @@ import {
 import { GoogleAuthErrorHelp } from './GoogleAuthErrorHelp';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { SoraMeetingRoom } from './SoraMeetingRoom';
-import type { LiveConnectionState } from '../hooks/useSoraLiveAudio';
+import type {
+  LiveConnectionState,
+  MeetingListenState,
+  MeetingMode,
+} from '../hooks/useSoraLiveAudio';
 import type { ChatMessage } from '../types/sora';
 
 interface MeetPanelProps {
@@ -41,6 +45,15 @@ interface MeetPanelProps {
   liveError: string | null;
   statusNotice?: string | null;
   isSoraSpeaking: boolean;
+  meetingListenState: MeetingListenState;
+  meetingMode: MeetingMode;
+  meetingParticipants: string[];
+  onMeetingConfigChange: (
+    mode: MeetingMode,
+    participants: string[],
+    title?: string
+  ) => void;
+  onInviteSoraToSpeak: () => void;
   micLevel: number;
   micEnabled: boolean;
   soraVoiceEnabled: boolean;
@@ -135,6 +148,11 @@ export function MeetPanel({
   liveError,
   statusNotice,
   isSoraSpeaking,
+  meetingListenState,
+  meetingMode,
+  meetingParticipants,
+  onMeetingConfigChange,
+  onInviteSoraToSpeak,
   micLevel,
   micEnabled,
   soraVoiceEnabled,
@@ -158,9 +176,20 @@ export function MeetPanel({
   const [roomTitle, setRoomTitle] = useState('Réunion face à face · Babacar & Sora');
   const [roomExternalMeetUrl, setRoomExternalMeetUrl] = useState<string | undefined>(undefined);
 
-  const openSoraRoom = (opts?: { title?: string; externalMeetUrl?: string; autoConnect?: boolean }) => {
-    setRoomTitle(opts?.title || 'Réunion face à face · Babacar & Sora');
+  const openSoraRoom = (opts?: {
+    title?: string;
+    externalMeetUrl?: string;
+    autoConnect?: boolean;
+    mode?: MeetingMode;
+    participants?: string[];
+  }) => {
+    const nextTitle = opts?.title || 'Réunion face à face · Babacar & Sora';
+    const nextMode: MeetingMode =
+      opts?.mode ?? (opts?.externalMeetUrl ? 'group' : 'duet');
+    const nextParticipants = opts?.participants ?? [];
+    setRoomTitle(nextTitle);
     setRoomExternalMeetUrl(opts?.externalMeetUrl);
+    onMeetingConfigChange(nextMode, nextParticipants, nextTitle);
     setRoomOpen(true);
     if (opts?.autoConnect && connectionState === 'idle') {
       onConnectLive();
@@ -552,6 +581,13 @@ export function MeetPanel({
           liveError={liveError}
           statusNotice={statusNotice}
           isSoraSpeaking={isSoraSpeaking}
+          meetingListenState={meetingListenState}
+          meetingMode={meetingMode}
+          meetingParticipants={meetingParticipants}
+          onMeetingConfigChange={(nextMode, nextParticipants) =>
+            onMeetingConfigChange(nextMode, nextParticipants, roomTitle)
+          }
+          onInviteSoraToSpeak={onInviteSoraToSpeak}
           micLevel={micLevel}
           micEnabled={micEnabled}
           soraVoiceEnabled={soraVoiceEnabled}
@@ -562,8 +598,12 @@ export function MeetPanel({
           onToggleSoraVoice={onToggleSoraVoice}
           onInterruptSora={onInterruptSora}
           onSendMessage={onSendInMeetingMessage}
-          onCloseRoom={() => setRoomOpen(false)}
+          onCloseRoom={() => {
+            onMeetingConfigChange('duet', [], '');
+            setRoomOpen(false);
+          }}
           onRequestSummary={(notes) => {
+            onMeetingConfigChange('duet', [], '');
             setRoomOpen(false);
             onAskSora(
               `Fais-moi un compte-rendu structuré (points clés, décisions prises et prochaines actions) de notre réunion « ${roomTitle} ».${
@@ -595,14 +635,30 @@ export function MeetPanel({
               partage d’écran, discussion en direct et prise de notes).
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => openSoraRoom({ autoConnect: true })}
-            className="min-h-[48px] inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-semibold rounded-2xl bg-[#0F766E] hover:bg-[#149187] text-white transition-colors shrink-0 cursor-pointer"
-          >
-            <Video className="w-4 h-4" />
-            <span>Démarrer la réunion avec Sora</span>
-          </button>
+          <div className="flex flex-col sm:flex-row lg:flex-col gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => openSoraRoom({ autoConnect: true, mode: 'duet' })}
+              className="min-h-[48px] inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-semibold rounded-2xl bg-[#0F766E] hover:bg-[#149187] text-white transition-colors shrink-0 cursor-pointer"
+            >
+              <Video className="w-4 h-4" />
+              <span>Démarrer à deux avec Sora</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                openSoraRoom({
+                  title: 'Réunion de groupe · Écoute discrète Sora',
+                  autoConnect: true,
+                  mode: 'group',
+                })
+              }
+              className="min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-2xl border border-[#2DD4BF]/35 bg-white/[0.04] hover:bg-white/[0.1] text-[#7CE8DA] transition-colors shrink-0 cursor-pointer"
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>Mode groupe (écoute discrète)</span>
+            </button>
+          </div>
         </div>
 
         <div className="rounded-3xl border border-[#E4E2DA] dark:border-[#262F35] bg-gradient-to-br from-white via-[#FCFBF8] to-[#F2F7F6] dark:from-[#151B1F] dark:via-[#14191D] dark:to-[#111A19] p-6 sm:p-9 shadow-[0_12px_36px_rgba(24,24,27,0.05)] text-center">
@@ -747,14 +803,30 @@ export function MeetPanel({
             rejoindre directement la vidéo à l’intérieur de <span className="font-mono text-[#E2E8F0]">meet.google.com</span>.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => openSoraRoom({ autoConnect: true })}
-          className="min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-3 text-xs sm:text-sm font-semibold rounded-2xl bg-[#0F766E] hover:bg-[#149187] text-white transition-colors shrink-0 cursor-pointer"
-        >
-          <Video className="w-4 h-4" />
-          <span>Ouvrir la réunion avec Sora</span>
-        </button>
+        <div className="flex flex-col sm:flex-row lg:flex-col gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => openSoraRoom({ autoConnect: true, mode: 'duet' })}
+            className="min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-3 text-xs sm:text-sm font-semibold rounded-2xl bg-[#0F766E] hover:bg-[#149187] text-white transition-colors shrink-0 cursor-pointer"
+          >
+            <Video className="w-4 h-4" />
+            <span>Ouvrir à deux avec Sora</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              openSoraRoom({
+                title: 'Réunion de groupe · Écoute discrète Sora',
+                autoConnect: true,
+                mode: 'group',
+              })
+            }
+            className="min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold rounded-2xl border border-[#2DD4BF]/35 bg-white/[0.04] hover:bg-white/[0.1] text-[#7CE8DA] transition-colors shrink-0 cursor-pointer"
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>Mode groupe (écoute discrète)</span>
+          </button>
+        </div>
       </section>
 
       {/* External Google Meet Rooms (for inviting human participants) */}
@@ -854,6 +926,7 @@ export function MeetPanel({
                 openSoraRoom({
                   title: instantSpace.title,
                   externalMeetUrl: instantSpace.meetingUri,
+                  mode: instantSpace.participantMode === 'group' ? 'group' : 'duet',
                   autoConnect: true,
                 })
               }
@@ -1207,6 +1280,13 @@ export function MeetPanel({
                         openSoraRoom({
                           title: ev.summary,
                           externalMeetUrl: ev.meetingUri,
+                          mode:
+                            ev.participantMode === 'group' || ev.attendees.length > 0
+                              ? 'group'
+                              : 'duet',
+                          participants: ev.attendees
+                            .filter((a) => !a.organizer)
+                            .map((a) => a.displayName?.trim() || a.email.split('@')[0]),
                           autoConnect: true,
                         })
                       }

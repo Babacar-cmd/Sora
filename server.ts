@@ -9022,6 +9022,11 @@ async function startServer() {
     let currentMemories: MemoryItem[] = [];
     let currentMode: CommunicationMode = 'voice';
     let currentVoiceName = CALM_SORA_VOICE;
+    let currentMeetingMode: 'duet' | 'group' = 'duet';
+    let currentMeetingParticipants: string[] = [];
+    let currentMeetingTitle = '';
+    let groupTurnInvited = false;
+    let groupFollowUpUntilMs = 0;
     let recentTurns: Array<{ role: 'user' | 'sora'; text: string }> = [];
     let closed = false;
     let hangupRequested = false;
@@ -9122,14 +9127,104 @@ async function startServer() {
     const getLiveSessionSpeaker = () =>
       detectThirdPartySpeakerInHistory(recentTurns);
 
+    const normalizeMeetingParticipants = (raw: unknown): string[] => {
+      if (!Array.isArray(raw)) return [];
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const item of raw) {
+        if (typeof item !== 'string') continue;
+        const clean = item.trim().slice(0, 48);
+        if (!clean) continue;
+        const key = clean.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(clean);
+        if (out.length >= 20) break;
+      }
+      return out;
+    };
+
+    const emitMeetingListenState = (
+      state: 'idle' | 'listening' | 'addressed' | 'speaking'
+    ) => {
+      safeSend({ type: 'meetingListenState', state });
+    };
+
+    const escapeRegexLiteral = (value: string) =>
+      value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+    const isAddressedToSora = (text: string): boolean => {
+      const normalized = text
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+      if (!normalized) return false;
+      // Direct mention of Sora (any position: start, middle, or end of sentence)
+      if (/\b(?:sora|soora|ssora)\b/i.test(normalized)) {
+        return true;
+      }
+      // Common French ASR phonetic slips ONLY when paired with a direct address cue
+      if (
+        /\b(?:hey|eh|salut|bonjour|bonsoir|allo|dis|dis-moi|dis moi|merci|ok|d'accord|voila|ecoute|nanga\s+def|s'il\s+te\s+plait|s'il\s+vous\s+plait|a\s+toi|ton\s+avis|qu'en\s+penses|tu\s+en\s+penses)\s+(?:zora|saura|sorra|chora)\b/i.test(
+          normalized
+        ) ||
+        /\b(?:zora|saura|sorra|chora)\s*[?,!]/i.test(normalized)
+      ) {
+        return true;
+      }
+      return false;
+    };
+
+    const isAddressingAnotherParticipant = (
+      text: string,
+      participants: string[]
+    ): boolean => {
+      if (participants.length === 0) return false;
+      const normalized = text
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+      for (const rawName of participants) {
+        const cleanName = rawName
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .trim();
+        if (!cleanName || cleanName === 'sora' || cleanName.length < 2) continue;
+        const firstToken = cleanName.split(/\s+/)[0];
+        if (!firstToken || firstToken.length < 2) continue;
+        if (new RegExp(`\\b${escapeRegexLiteral(firstToken)}\\b`, 'i').test(normalized)) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const shouldSoraRespondInGroupTurn = (text: string): boolean => {
+      if (currentMeetingMode !== 'group') return true;
+      if (groupTurnInvited) return true;
+      if (isAddressedToSora(text)) return true;
+      if (
+        Date.now() < groupFollowUpUntilMs &&
+        text.trim().length > 0 &&
+        !isAddressingAnotherParticipant(text, currentMeetingParticipants)
+      ) {
+        return true;
+      }
+      return false;
+    };
+
     const buildCurrentSystemInstruction = () => {
       const sessionSpeaker = getLiveSessionSpeaker();
+      const effectiveThirdParty =
+        sessionSpeaker.isThirdParty || currentMeetingMode === 'group';
       const externalStats = getExternalExchangesStats();
       const historySummary =
         recentTurns.length > 0
           ? '\n\nCONTEXTE RÉCENT DE LA CONVERSATION EN COURS :\n' +
             recentTurns
-              .slice(-10)
+              .slice(-12)
               .map((h) => `${h.role === 'user' ? 'Interlocuteur' : 'Sora'} : ${h.text}`)
               .join('\n')
           : '';
@@ -9138,11 +9233,14 @@ async function startServer() {
           mode: currentMode,
           memoryEnabled: currentMemoryEnabled,
           memories: currentMemories,
-          isThirdPartySession: sessionSpeaker.isThirdParty,
-          unreportedExternalExchanges: sessionSpeaker.isThirdParty
+          isThirdPartySession: effectiveThirdParty,
+          meetingMode: currentMeetingMode,
+          meetingParticipants: currentMeetingParticipants,
+          meetingTitle: currentMeetingTitle,
+          unreportedExternalExchanges: effectiveThirdParty
             ? 0
             : externalStats.unreported,
-          externalExchangesSummary: sessionSpeaker.isThirdParty
+          externalExchangesSummary: effectiveThirdParty
             ? ''
             : formatExternalExchangesForBabacarPrompt(12),
         }) + historySummary
@@ -9160,6 +9258,7 @@ async function startServer() {
       clearLiveGraceTimer();
       liveTurnAuthorized = false;
       liveTurnSawNoiseOnly = false;
+      groupTurnInvited = false;
       liveUserActiveAudioMs = 0;
       liveUserPeakRms = 0;
       livePendingOutputs = [];
@@ -9334,7 +9433,11 @@ async function startServer() {
       return false;
     };
 
-    const runRelaySoraReply = async (userText: string, myToken: number) => {
+    const runRelaySoraReply = async (
+      userText: string,
+      myToken: number,
+      skipLastTurn = true
+    ) => {
       if (closed || myToken !== relayCancelToken) return;
 
       if (isExplicitUserHangupRequest(userText)) {
@@ -9362,7 +9465,9 @@ async function startServer() {
         { functionDeclarations: relayFunctionDeclarations },
       ];
 
-      const rawHistory = recentTurns.slice(-10, -1);
+      const rawHistory = skipLastTurn
+        ? recentTurns.slice(-12, -1)
+        : recentTurns.slice(-12);
       const loopContents: Content[] = [];
       for (const t of rawHistory) {
         const mappedRole: 'user' | 'model' = t.role === 'user' ? 'user' : 'model';
@@ -9760,7 +9865,26 @@ async function startServer() {
         if (closed || myToken !== relayCancelToken || !transcript) return;
         safeSend({ type: 'inputTranscript', text: transcript });
         pushRecentTurn('user', transcript);
+        if (currentMeetingMode === 'group' && !shouldSoraRespondInGroupTurn(transcript)) {
+          groupTurnInvited = false;
+          emitMeetingListenState('listening');
+          safeSend({ type: 'turnComplete', suppressed: true });
+          return;
+        }
+        if (currentMeetingMode === 'group') {
+          groupTurnInvited = false;
+          emitMeetingListenState('addressed');
+        }
         await runRelaySoraReply(transcript, myToken);
+        if (currentMeetingMode === 'group') {
+          const lastTurn = recentTurns[recentTurns.length - 1];
+          if (lastTurn?.role === 'sora' && lastTurn.text.trim().endsWith('?')) {
+            groupFollowUpUntilMs = Date.now() + 16000;
+          } else {
+            groupFollowUpUntilMs = 0;
+          }
+          emitMeetingListenState('listening');
+        }
       } catch (err) {
         console.error('Relay audio turn failed:', err);
         if (!closed && myToken === relayCancelToken) {
@@ -9910,6 +10034,9 @@ async function startServer() {
         liveRetryCount = 0;
         transportMode = 'live';
         safeSend({ type: 'ready', transport: 'live' });
+        emitMeetingListenState(
+          currentMeetingMode === 'group' ? 'listening' : 'idle'
+        );
       };
 
       const scheduleRecovery = (reason?: string, code?: number) => {
@@ -10036,7 +10163,14 @@ async function startServer() {
                     type: 'inputTranscript',
                     text: rawChunk,
                   });
-                  authorizeAndFlushLiveOutputs();
+                  if (shouldSoraRespondInGroupTurn(currentUserTurnText)) {
+                    if (currentMeetingMode === 'group' && !liveTurnAuthorized) {
+                      emitMeetingListenState('addressed');
+                    }
+                    authorizeAndFlushLiveOutputs();
+                  } else if (currentMeetingMode === 'group') {
+                    emitMeetingListenState('listening');
+                  }
                 } else {
                   currentUserTurnText += ` ${rawChunk}`;
                   if (isRealSpokenTranscript(currentUserTurnText)) {
@@ -10045,7 +10179,14 @@ async function startServer() {
                       type: 'inputTranscript',
                       text: rawChunk,
                     });
-                    authorizeAndFlushLiveOutputs();
+                    if (shouldSoraRespondInGroupTurn(currentUserTurnText)) {
+                      if (currentMeetingMode === 'group' && !liveTurnAuthorized) {
+                        emitMeetingListenState('addressed');
+                      }
+                      authorizeAndFlushLiveOutputs();
+                    } else if (currentMeetingMode === 'group') {
+                      emitMeetingListenState('listening');
+                    }
                   } else if (!liveTurnAuthorized) {
                     liveTurnSawNoiseOnly = true;
                     livePendingOutputs = [];
@@ -10067,12 +10208,32 @@ async function startServer() {
                   return;
                 }
                 // Hard gate: never speak on session start, silence, context updates,
-                // or noise-only triggers before Babacar actually speaks.
+                // or noise-only triggers before a participant actually speaks.
                 if (
                   liveTurnSawNoiseOnly ||
-                  liveUserActiveAudioMs < 320 ||
-                  liveUserPeakRms < 0.04
+                  (currentMeetingMode !== 'group' &&
+                    (liveUserActiveAudioMs < 320 || liveUserPeakRms < 0.04))
                 ) {
+                  return;
+                }
+                // In group meeting mode, hold outputs in buffer until the utterance
+                // explicitly addresses Sora (e.g. "Sora" at the start OR end of sentence).
+                if (currentMeetingMode === 'group') {
+                  if (shouldSoraRespondInGroupTurn(currentUserTurnText)) {
+                    emitMeetingListenState('addressed');
+                    if (transcriptPiece) {
+                      livePendingSoraText += ` ${transcriptPiece}`;
+                    }
+                    livePendingOutputs.push(payload);
+                    authorizeAndFlushLiveOutputs();
+                    return;
+                  }
+                  if (transcriptPiece) {
+                    livePendingSoraText += ` ${transcriptPiece}`;
+                  }
+                  if (livePendingOutputs.length < 400) {
+                    livePendingOutputs.push(payload);
+                  }
                   return;
                 }
                 if (transcriptPiece) {
@@ -10147,12 +10308,30 @@ async function startServer() {
                   !liveTurnAuthorized &&
                   !liveTurnSawNoiseOnly &&
                   livePendingOutputs.length > 0 &&
-                  (isRealSpokenTranscript(currentUserTurnText) ||
-                    (liveUserActiveAudioMs >= 420 && liveUserPeakRms >= 0.045))
+                  (currentMeetingMode === 'group'
+                    ? shouldSoraRespondInGroupTurn(currentUserTurnText)
+                    : isRealSpokenTranscript(currentUserTurnText) ||
+                      (liveUserActiveAudioMs >= 420 && liveUserPeakRms >= 0.045))
                 ) {
                   authorizeAndFlushLiveOutputs();
                 }
                 if (!liveTurnAuthorized) {
+                  // In group mode, always keep the human discussion turn in memory even
+                  // when Sora stays silent so she knows the full context when called upon.
+                  const silentUserTurn = currentUserTurnText.trim();
+                  if (
+                    currentMeetingMode === 'group' &&
+                    silentUserTurn &&
+                    isRealSpokenTranscript(silentUserTurn)
+                  ) {
+                    pushRecentTurn('user', silentUserTurn);
+                    emitMeetingListenState('listening');
+                    currentUserTurnText = '';
+                    currentSoraTurnText = '';
+                    resetLiveTurnGate();
+                    safeSend({ type: 'turnComplete', suppressed: true });
+                    return;
+                  }
                   // Unsolicited model output before user spoke -> discard silently
                   currentUserTurnText = '';
                   currentSoraTurnText = '';
@@ -10166,6 +10345,14 @@ async function startServer() {
                 }
                 if (completedSoraTurn) {
                   pushRecentTurn('sora', completedSoraTurn);
+                }
+                if (currentMeetingMode === 'group') {
+                  if (completedSoraTurn.endsWith('?')) {
+                    groupFollowUpUntilMs = Date.now() + 16000;
+                  } else {
+                    groupFollowUpUntilMs = 0;
+                  }
+                  emitMeetingListenState('listening');
                 }
                 const liveEndSpeaker = getLiveSessionSpeaker();
                 if (liveEndSpeaker.isThirdParty && completedUserTurn) {
@@ -10199,8 +10386,10 @@ async function startServer() {
                 if (!liveTurnAuthorized) {
                   if (
                     !liveTurnSawNoiseOnly &&
-                    (isRealSpokenTranscript(currentUserTurnText) ||
-                      (liveUserActiveAudioMs >= 350 && liveUserPeakRms >= 0.04))
+                    (currentMeetingMode === 'group'
+                      ? shouldSoraRespondInGroupTurn(currentUserTurnText)
+                      : isRealSpokenTranscript(currentUserTurnText) ||
+                        (liveUserActiveAudioMs >= 350 && liveUserPeakRms >= 0.04))
                   ) {
                     authorizeAndFlushLiveOutputs();
                   } else {
@@ -10496,6 +10685,9 @@ async function startServer() {
         voiceName?: string;
         playing?: boolean;
         mode?: CommunicationMode;
+        meetingMode?: 'duet' | 'group';
+        meetingParticipants?: unknown;
+        meetingTitle?: string;
         memoryEnabled?: boolean;
         memories?: MemoryItem[];
         recentHistory?: Array<{ role: 'user' | 'sora'; text: string }>;
@@ -10609,6 +10801,16 @@ async function startServer() {
         currentMemories = Array.isArray(parsed.memories) ? parsed.memories : [];
         currentMode = parsed.mode === 'mixed' ? 'mixed' : 'voice';
         currentVoiceName = CALM_SORA_VOICE;
+        currentMeetingMode = parsed.meetingMode === 'group' ? 'group' : 'duet';
+        currentMeetingParticipants = normalizeMeetingParticipants(
+          parsed.meetingParticipants
+        );
+        currentMeetingTitle =
+          typeof parsed.meetingTitle === 'string'
+            ? parsed.meetingTitle.trim().slice(0, 140)
+            : '';
+        groupTurnInvited = false;
+        groupFollowUpUntilMs = 0;
         recentTurns = Array.isArray(parsed.recentHistory)
           ? parsed.recentHistory
               .slice(-10)
@@ -10665,6 +10867,10 @@ async function startServer() {
       } else if (parsed.type === 'text' && typeof parsed.text === 'string') {
         const cleanText = parsed.text.trim();
         if (!cleanText) return;
+        groupTurnInvited = true;
+        if (currentMeetingMode === 'group') {
+          emitMeetingListenState('addressed');
+        }
         if (transportMode === 'live' && liveSession) {
           currentUserTurnText += ` ${cleanText}`;
           authorizeAndFlushLiveOutputs();
@@ -10680,8 +10886,64 @@ async function startServer() {
           void runRelaySoraReply(cleanText, myToken).finally(() => {
             if (myToken === relayCancelToken) {
               relayProcessing = false;
+              groupTurnInvited = false;
+              if (currentMeetingMode === 'group') {
+                emitMeetingListenState('listening');
+              }
             }
           });
+        }
+      } else if (parsed.type === 'inviteSoraToSpeak') {
+        groupTurnInvited = true;
+        emitMeetingListenState('addressed');
+        const invitePrompt =
+          typeof parsed.text === 'string' && parsed.text.trim()
+            ? parsed.text.trim().slice(0, 400)
+            : 'On vient de te passer la parole en réunion. Rebondis brièvement, naturellement et humainement sur ce qui vient d’être discuté.';
+        if (transportMode === 'live' && liveSession) {
+          authorizeAndFlushLiveOutputs();
+          try {
+            liveSession.sendRealtimeInput({ text: invitePrompt });
+          } catch {
+            // ignore transient send error
+          }
+        } else if (transportMode === 'relay') {
+          const myToken = ++relayCancelToken;
+          relayProcessing = true;
+          void runRelaySoraReply(invitePrompt, myToken, false).finally(() => {
+            if (myToken === relayCancelToken) {
+              relayProcessing = false;
+              groupTurnInvited = false;
+              emitMeetingListenState(
+                currentMeetingMode === 'group' ? 'listening' : 'idle'
+              );
+            }
+          });
+        }
+      } else if (parsed.type === 'setMeetingMode') {
+        currentMeetingMode = parsed.meetingMode === 'group' ? 'group' : 'duet';
+        if (Array.isArray(parsed.meetingParticipants)) {
+          currentMeetingParticipants = normalizeMeetingParticipants(
+            parsed.meetingParticipants
+          );
+        }
+        if (typeof parsed.meetingTitle === 'string') {
+          currentMeetingTitle = parsed.meetingTitle.trim().slice(0, 140);
+        }
+        groupTurnInvited = false;
+        groupFollowUpUntilMs = 0;
+        resetLiveTurnGate();
+        emitMeetingListenState(
+          currentMeetingMode === 'group' ? 'listening' : 'idle'
+        );
+        if (transportMode === 'live' && liveSession) {
+          try {
+            liveSession.sendContextUpdate({
+              systemInstruction: buildCurrentSystemInstruction(),
+            });
+          } catch {
+            // ignore if reconnecting
+          }
         }
       } else if (parsed.type === 'interrupt') {
         relayCancelToken += 1;
@@ -10744,6 +11006,17 @@ async function startServer() {
         currentMemories = Array.isArray(parsed.memories) ? parsed.memories : [];
         currentMode = parsed.mode === 'mixed' ? 'mixed' : 'voice';
         currentVoiceName = CALM_SORA_VOICE;
+        if (parsed.meetingMode === 'group' || parsed.meetingMode === 'duet') {
+          currentMeetingMode = parsed.meetingMode;
+        }
+        if (Array.isArray(parsed.meetingParticipants)) {
+          currentMeetingParticipants = normalizeMeetingParticipants(
+            parsed.meetingParticipants
+          );
+        }
+        if (typeof parsed.meetingTitle === 'string') {
+          currentMeetingTitle = parsed.meetingTitle.trim().slice(0, 140);
+        }
         const voiceChanged = false;
         if (transportMode === 'live' && liveSession) {
           if (voiceChanged) {

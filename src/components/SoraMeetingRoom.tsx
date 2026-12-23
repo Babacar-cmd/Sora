@@ -16,14 +16,21 @@ import {
   PanelRightOpen,
   PhoneCall,
   PhoneOff,
+  Plus,
   Send,
   Sparkles,
+  User,
+  Users,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { BABACAR_AVATAR_SRC } from './BabacarAvatar';
-import type { LiveConnectionState } from '../hooks/useSoraLiveAudio';
+import type {
+  LiveConnectionState,
+  MeetingListenState,
+  MeetingMode,
+} from '../hooks/useSoraLiveAudio';
 import type { ChatMessage } from '../types/sora';
 
 export interface SoraMeetingRoomProps {
@@ -33,6 +40,11 @@ export interface SoraMeetingRoomProps {
   liveError: string | null;
   statusNotice?: string | null;
   isSoraSpeaking: boolean;
+  meetingListenState?: MeetingListenState;
+  meetingMode: MeetingMode;
+  meetingParticipants: string[];
+  onMeetingConfigChange: (mode: MeetingMode, participants: string[]) => void;
+  onInviteSoraToSpeak: () => void;
   micLevel: number;
   micEnabled: boolean;
   soraVoiceEnabled: boolean;
@@ -76,6 +88,11 @@ export function SoraMeetingRoom({
   liveError,
   statusNotice,
   isSoraSpeaking,
+  meetingListenState = 'idle',
+  meetingMode,
+  meetingParticipants,
+  onMeetingConfigChange,
+  onInviteSoraToSpeak,
   micLevel,
   micEnabled,
   soraVoiceEnabled,
@@ -97,10 +114,40 @@ export function SoraMeetingRoom({
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [drawerTab, setDrawerTab] = useState<'chat' | 'notes'>('chat');
   const [chatInput, setChatInput] = useState('');
+  const [participantInput, setParticipantInput] = useState('');
   const [notes, setNotes] = useState('');
   const [copiedMeet, setCopiedMeet] = useState(false);
   const [copiedNotes, setCopiedNotes] = useState(false);
   const [showJumpBottom, setShowJumpBottom] = useState(false);
+
+  const isGroupMode = meetingMode === 'group';
+  const isAddressed = isGroupMode && meetingListenState === 'addressed' && !isSoraSpeaking;
+
+  const handleAddParticipant = () => {
+    const rawParts = participantInput
+      .split(/[,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (rawParts.length === 0) return;
+    const existingLower = new Set(meetingParticipants.map((p) => p.toLowerCase()));
+    const next = [...meetingParticipants];
+    for (const part of rawParts) {
+      if (part.toLowerCase() === 'sora') continue;
+      if (existingLower.has(part.toLowerCase())) continue;
+      existingLower.add(part.toLowerCase());
+      next.push(part.slice(0, 48));
+      if (next.length >= 20) break;
+    }
+    setParticipantInput('');
+    onMeetingConfigChange(meetingMode, next);
+  };
+
+  const handleRemoveParticipant = (name: string) => {
+    onMeetingConfigChange(
+      meetingMode,
+      meetingParticipants.filter((p) => p !== name)
+    );
+  };
 
   const cameraStreamRef = useRef<MediaStream | null>(null);
   const cameraVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -329,10 +376,18 @@ export function SoraMeetingRoom({
               <span className="truncate">
                 {isConnected
                   ? isSoraSpeaking
-                    ? 'Sora vous répond en direct…'
+                    ? isGroupMode
+                      ? 'Sora participe à la discussion…'
+                      : 'Sora vous répond en direct…'
+                    : isAddressed
+                    ? 'Sollicitée — Sora prépare sa réponse…'
+                    : isGroupMode
+                    ? 'Écoute discrète — dites « Sora » pour lui poser une question'
                     : 'Sora est à l’écoute'
                   : isConnecting
                   ? 'Connexion en cours avec Sora…'
+                  : isGroupMode
+                  ? 'Mode groupe prêt — elle restera silencieuse tant qu’on ne l’appelle pas'
                   : 'Prêt à démarrer — clique sur Rejoindre avec Sora'}
               </span>
               {externalMeetUrl && (
@@ -366,6 +421,38 @@ export function SoraMeetingRoom({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {/* Live Duet / Group Discreet Listening Switch */}
+          <div
+            role="group"
+            aria-label="Mode de participation de Sora"
+            className="hidden sm:inline-flex items-center p-0.5 rounded-lg bg-white/[0.05] border border-white/[0.09]"
+          >
+            <button
+              type="button"
+              onClick={() => onMeetingConfigChange('duet', meetingParticipants)}
+              className={`h-7 inline-flex items-center gap-1 px-2.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                !isGroupMode
+                  ? 'bg-[#17302E] text-[#5EEAD4] border border-[#2DD4BF]/30'
+                  : 'text-[#9BA8B0] hover:text-white border border-transparent'
+              }`}
+            >
+              <User className="w-3 h-3" />
+              <span>À deux</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onMeetingConfigChange('group', meetingParticipants)}
+              className={`h-7 inline-flex items-center gap-1 px-2.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                isGroupMode
+                  ? 'bg-[#17302E] text-[#5EEAD4] border border-[#2DD4BF]/30'
+                  : 'text-[#9BA8B0] hover:text-white border border-transparent'
+              }`}
+            >
+              <Users className="w-3 h-3" />
+              <span>À plusieurs</span>
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={() => setDrawerOpen((v) => !v)}
@@ -591,6 +678,8 @@ export function SoraMeetingRoom({
                   className={`text-[10px] font-semibold ${
                     isSoraSpeaking
                       ? 'text-[#2DD4BF]'
+                      : isAddressed
+                      ? 'text-[#FCD34D]'
                       : isConnected
                       ? 'text-[#7CE8DA]'
                       : 'text-[#9BA8B0]'
@@ -598,8 +687,12 @@ export function SoraMeetingRoom({
                 >
                   {isSoraSpeaking
                     ? 'Parle…'
+                    : isAddressed
+                    ? 'Sollicitée…'
                     : isConnected
-                    ? 'En direct'
+                    ? isGroupMode
+                      ? 'Écoute discrète'
+                      : 'En direct'
                     : isConnecting
                     ? 'Connexion…'
                     : 'Prête'}
@@ -670,6 +763,74 @@ export function SoraMeetingRoom({
 
             {drawerTab === 'chat' ? (
               <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+                {/* Compact Group Meeting Mode Controls inside Drawer */}
+                {isGroupMode && (
+                  <div className="shrink-0 px-3 py-2.5 border-b border-white/[0.07] bg-[#0E1818]/90 space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                      <span className="inline-flex items-center gap-1.5 font-medium text-[#5EEAD4]">
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            isSoraSpeaking
+                              ? 'bg-[#2DD4BF] animate-ping'
+                              : isAddressed
+                              ? 'bg-[#FBBF24] animate-pulse'
+                              : 'bg-[#2DD4BF]/70'
+                          }`}
+                        />
+                        <span>
+                          {isSoraSpeaking
+                            ? 'Sora s’exprime'
+                            : isAddressed
+                            ? 'Interpellée — répond…'
+                            : 'Silencieuse jusqu’à ce qu’on l’appelle'}
+                        </span>
+                      </span>
+                      <span className="text-[#7D8C96]">Dites « Sora »</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {meetingParticipants.map((name) => (
+                        <span
+                          key={name}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.08] text-[10.5px] text-[#D1DCE2]"
+                        >
+                          <span>{name}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveParticipant(name)}
+                            aria-label={`Retirer ${name}`}
+                            className="text-[#8FA0AB] hover:text-white cursor-pointer"
+                          >
+                            <X className="w-2.5 h-2.5" />
+                          </button>
+                        </span>
+                      ))}
+                      <div className="flex items-center gap-1 flex-1 min-w-[120px]">
+                        <input
+                          type="text"
+                          value={participantInput}
+                          onChange={(e) => setParticipantInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleAddParticipant();
+                            }
+                          }}
+                          placeholder="Prénom invité…"
+                          className="flex-1 min-w-0 h-6 rounded-md bg-white/[0.04] border border-white/[0.09] px-2 text-[10.5px] text-white placeholder-[#71828E] focus:outline-none focus:border-[#2DD4BF]/60"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleAddParticipant}
+                          aria-label="Ajouter ce participant"
+                          className="h-6 w-6 rounded-md bg-white/[0.06] hover:bg-white/[0.12] text-[#CBD5E1] flex items-center justify-center shrink-0 cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {/* Independently scrollable real-time transcript stream */}
                 <div
                   ref={chatScrollRef}
@@ -679,13 +840,21 @@ export function SoraMeetingRoom({
                   {visibleMessages.length === 0 ? (
                     <div className="h-full flex flex-col items-center justify-center text-center px-5 py-8">
                       <span className="w-10 h-10 rounded-2xl bg-[#2DD4BF]/10 border border-[#2DD4BF]/20 text-[#2DD4BF] flex items-center justify-center mb-3">
-                        <MessageSquare className="w-4 h-4" />
+                        {isGroupMode ? (
+                          <Users className="w-4 h-4" />
+                        ) : (
+                          <MessageSquare className="w-4 h-4" />
+                        )}
                       </span>
                       <p className="text-xs font-medium text-[#D6E0E6]">
-                        Transcription en temps réel
+                        {isGroupMode
+                          ? 'Écoute discrète de réunion activée'
+                          : 'Transcription en temps réel'}
                       </p>
                       <p className="mt-1 text-[11.5px] text-[#7D8C96] leading-relaxed">
-                        Parle au micro ou écris un message ci-dessous : chaque échange avec Sora s’affiche ici en direct sans jamais agrandir l’écran.
+                        {isGroupMode
+                          ? 'Sora suit toute la discussion en silence comme un participant humain. Elle ne parle que si on prononce « Sora », qu’on lui écrit ici, ou qu’on clique sur « Donner la parole ».'
+                          : 'Parle au micro ou écris un message ci-dessous : chaque échange avec Sora s’affiche ici en direct sans jamais agrandir l’écran.'}
                       </p>
                     </div>
                   ) : (
@@ -758,7 +927,11 @@ export function SoraMeetingRoom({
                     type="text"
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
-                    placeholder="Écrire à Sora pendant la réunion…"
+                    placeholder={
+                      isGroupMode
+                        ? 'Poser une question à Sora…'
+                        : 'Écrire à Sora pendant la réunion…'
+                    }
                     className="flex-1 min-w-0 h-9 rounded-xl bg-white/[0.05] border border-white/[0.1] px-3 text-xs text-white placeholder-[#71828E] focus:outline-none focus:border-[#2DD4BF]/70 focus:bg-white/[0.07] transition-colors"
                   />
                   <button
@@ -881,6 +1054,37 @@ export function SoraMeetingRoom({
             <span className="hidden sm:inline">Parler</span>
           </button>
         )}
+
+        {isGroupMode && isConnected && !isSoraSpeaking && (
+          <button
+            type="button"
+            onClick={onInviteSoraToSpeak}
+            title="Passer la parole à Sora maintenant"
+            className="h-10 sm:h-11 px-3.5 sm:px-4 rounded-full inline-flex items-center gap-2 text-xs font-medium border border-[#2DD4BF]/40 bg-[#13322F] text-[#5EEAD4] hover:bg-[#19423E] transition-colors cursor-pointer"
+          >
+            <Sparkles className="w-4 h-4" />
+            <span className="hidden sm:inline">Donner la parole</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() =>
+            onMeetingConfigChange(isGroupMode ? 'duet' : 'group', meetingParticipants)
+          }
+          title={
+            isGroupMode
+              ? 'Basculer en mode À deux'
+              : 'Basculer en mode À plusieurs (écoute discrète)'
+          }
+          className={`sm:hidden h-10 px-3 rounded-full inline-flex items-center gap-1.5 text-xs font-medium border transition-all cursor-pointer ${
+            isGroupMode
+              ? 'bg-[#17302E] border-[#2DD4BF]/35 text-[#5EEAD4]'
+              : 'bg-white/[0.07] border-white/[0.1] text-white'
+          }`}
+        >
+          {isGroupMode ? <Users className="w-4 h-4" /> : <User className="w-4 h-4" />}
+        </button>
 
         <button
           type="button"

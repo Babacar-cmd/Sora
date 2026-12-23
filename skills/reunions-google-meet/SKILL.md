@@ -32,7 +32,7 @@ Permettre à Babacar et Sora d’organiser et d’animer des réunions Google Me
 ## Méthodologie et instructions
 1. Identifier si Babacar veut :
    - **une réunion en tête-à-tête avec Sora** → lui expliquer clairement qu’il doit ouvrir la **Salle de réunion intégrée Babacar & Sora** dans l’onglet **Meet** (où Sora est réellement présente en direct avec micro, caméra, partage d’écran, chat et notes) ;
-   - **une réunion avec d’autres personnes humaines** → déclencher `create_instant_space` ou `schedule_meeting` sur **Google Meet externe**, et proposer d’ouvrir la salle intégrée Sora en parallèle pour co-animer et rédiger le compte-rendu.
+   - **une réunion avec d’autres personnes humaines** → déclencher `create_instant_space` ou `schedule_meeting` sur **Google Meet externe**, et proposer d’ouvrir la salle intégrée Sora en parallèle en **mode « À plusieurs » (écoute discrète)** où Sora suit toute la discussion en silence et n’intervient comme un humain que lorsqu’on l’appelle par son prénom (« Sora ») ou qu’on lui passe la parole.
 2. Pour une réunion planifiée, structurer un titre clair, un ordre du jour concis, la date/heure exacte (fuseau horaire par défaut `Africa/Dakar` si non précisé) et la liste d’e-mails valides, puis proposer le brouillon à valider via la carte interactive avant tout envoi d’invitation.
 3. Si Babacar n’est pas encore connecté à Google (ou si la session a expiré), afficher la carte de connexion officielle Google sans jamais inventer de faux liens ni de fausses réunions.
 

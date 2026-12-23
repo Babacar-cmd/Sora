@@ -32,6 +32,7 @@ const PREFERRED_ORDER: string[] = [
   'inventaire-clonage-liens',
   'inventaire-local-appareil',
   'reunions-google-meet',
+  'participation-reunion-groupe',
 ];
 
 const KEBAB_CASE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
