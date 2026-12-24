@@ -184,9 +184,16 @@ function persistSessionsToDisk(): void {
 loadSessionsFromDiskOnce();
 
 export function getAppUrl(): string {
+  const railwayDomain = process.env['RAILWAY_PUBLIC_DOMAIN']?.trim();
+  const railwayUrl = railwayDomain
+    ? /^https?:\/\//i.test(railwayDomain)
+      ? railwayDomain
+      : `https://${railwayDomain}`
+    : '';
   const raw =
     process.env['APP_URL']?.trim() ||
     process.env['RENDER_EXTERNAL_URL']?.trim() ||
+    railwayUrl ||
     'http://localhost:3000';
   return raw.replace(/\/+$/, '');
 }

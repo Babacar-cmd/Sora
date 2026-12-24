@@ -5521,9 +5521,15 @@ async function startServer() {
       const host = String(req.headers.host || '');
       const onRender =
         host.includes('onrender.com') || Boolean(process.env['RENDER']);
+      const onRailway =
+        host.includes('railway.app') ||
+        Boolean(process.env['RAILWAY_PUBLIC_DOMAIN']) ||
+        Boolean(process.env['RAILWAY_ENVIRONMENT']);
       res.status(500).json({
         error: onRender
           ? `Variables manquantes sur Render : ${missing.join(', ')}. Ajoutez-les dans dashboard.render.com → Environment (pas seulement dans AI Studio) puis redéployez.`
+          : onRailway
+          ? `Variables manquantes sur Railway : ${missing.join(', ')}. Ajoutez-les dans votre service Railway → Variables (avec APP_URL si besoin) puis redéployez.`
           : `Variables manquantes sur le serveur : ${missing.join(', ')}. Vérifiez leur orthographe exacte dans Settings > Secrets puis rechargez.`,
         callbackUrl: getRedirectUri('/auth/callback'),
       });

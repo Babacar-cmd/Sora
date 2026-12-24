@@ -69,3 +69,13 @@ tools:
 | `inventaire-clonage-liens` | données-web | Inventaire préalable obligatoire et clonage contrôlé de liens |
 | `inventaire-local-appareil` | appareil | Inventaire local 100 % côté navigateur et récupération ciblée |
 | `reunions-google-meet` | collaboration | Salons Google Meet instantanés, réunions Calendar à deux ou en groupe |
+| `participation-reunion-groupe` | collaboration | Écoute discrète en réunion de groupe et prise de parole humaine sur sollicitation |
+| `pv-reunion-actions` | collaboration | Procès-verbaux structurés, plan d’actions attribué et brouillon de mail de suivi |
+| `assistant-agenda-productivite` | productivité | Briefing matinal, détection de conflits Calendar et priorisation Eisenhower |
+| `redaction-courriers-emails` | communication | E-mails professionnels, réponses, relances et courriers officiels francophones/sénégalais |
+| `memoire-documentaire-drive` | connaissance | Recherche et synthèse documentaire sourcée (fichiers, liens, inventaire local, Drive) |
+| `gestion-projet-agile` | pilotage | Cahier des charges, MVP, user stories, sprints, roadmap et registre des risques |
+| `finance-gestion-fcfa` | finance | Devis, factures, budgets, trésorerie et business plan en FCFA / UEMOA |
+| `coaching-oratoire-negociation` | pédagogie | Simulations vocales (soutenance, entretien, pitch, négociation) et débriefings |
+| `veille-intelligente` | recherche | Veille priorisée en temps réel (cybersécurité, IA, Sénégal/Afrique, bourses, appels d’offres) |
+| `traduction-fr-wolof-en` | langues | Traduction naturelle, registres et médiation culturelle FR / Wolof / EN |

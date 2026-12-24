@@ -127,6 +127,7 @@ export function CodeStudioPanel({
   const [enableGitHubPages, setEnableGitHubPages] = useState(false);
   const [isDeploying, setIsDeploying] = useState(false);
   const [copiedCallback, setCopiedCallback] = useState(false);
+  const [showCallbackHelp, setShowCallbackHelp] = useState(false);
 
   // Clone from path, GitHub account, or local folder state
   const [cloneTab, setCloneTab] = useState<'path' | 'account'>('path');
@@ -1038,10 +1039,17 @@ export function CodeStudioPanel({
   const hasRootHtml = Boolean(
     activeProject?.files.some((f) => f.path.toLowerCase() === 'index.html')
   );
-  const displayCallbackUrl =
+  const browserCallbackUrl =
     typeof window !== 'undefined'
       ? `${window.location.origin}/auth/callback`
-      : githubStatus?.callbackUrl || '/auth/callback';
+      : '/auth/callback';
+  const serverCallbackUrl = githubStatus?.callbackUrl || browserCallbackUrl;
+  const callbackMismatch = Boolean(
+    githubStatus?.callbackUrl &&
+      typeof window !== 'undefined' &&
+      githubStatus.callbackUrl !== browserCallbackUrl
+  );
+  const displayCallbackUrl = serverCallbackUrl;
 
   return (
     <div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-8 space-y-6">
@@ -1932,20 +1940,43 @@ export function CodeStudioPanel({
                     : 'Connecter mon compte GitHub'}
                 </button>
 
-                {!githubStatus?.configured && (
+                {githubStatus?.configured && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCallbackHelp((v) => !v)}
+                    className="w-full text-[11.5px] font-medium text-[#0F766E] dark:text-[#2DD4BF] hover:underline text-left cursor-pointer"
+                  >
+                    {showCallbackHelp || callbackMismatch
+                      ? 'Masquer l’URL de callback GitHub'
+                      : 'Erreur redirect_uri ? Voir l’URL de callback exacte'}
+                  </button>
+                )}
+
+                {(!githubStatus?.configured || showCallbackHelp || callbackMismatch) && (
                   <div className="rounded-xl bg-[#FAF9F6] dark:bg-[#101518] border border-[#E4E2DA] dark:border-[#262F35] p-3.5 space-y-2 text-xs text-[#52525B] dark:text-[#A1A8B0]">
                     <p className="font-semibold text-[#18181B] dark:text-[#F5F4EF]">
-                      Configuration OAuth GitHub (une seule fois) :
+                      Configuration OAuth GitHub (URL exacte attendue) :
                     </p>
-                    <ol className="list-decimal pl-4 space-y-1">
+                    {callbackMismatch && (
+                      <p className="rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 px-2.5 py-1.5 text-[11px] text-amber-800 dark:text-amber-200">
+                        L’URL envoyée par le serveur (<code className="font-mono">{serverCallbackUrl}</code>) ne correspond pas à l’adresse actuelle (<code className="font-mono">{browserCallbackUrl}</code>). Vérifiez <code className="font-mono">APP_URL</code> sur le serveur ou ouvrez l’application sur l’URL enregistrée dans GitHub.
+                      </p>
+                    )}
+                    <ol className="list-decimal pl-4 space-y-1.5">
                       <li>
-                        Créez une OAuth App sur{' '}
-                        <span className="font-mono text-[#0F766E] dark:text-[#2DD4BF]">
+                        Ouvrez votre OAuth App sur{' '}
+                        <a
+                          href="https://github.com/settings/developers"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-mono text-[#0F766E] dark:text-[#2DD4BF] hover:underline inline-flex items-center gap-0.5"
+                        >
                           github.com/settings/developers
-                        </span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
                       </li>
                       <li>
-                        Définissez l’URL de callback exacte :
+                        Collez cette <strong>Authorization callback URL</strong> exacte (GitHub n’accepte qu’une seule URL par OAuth App) :
                         <div className="mt-1 flex items-center gap-1.5">
                           <code className="flex-1 px-2 py-1 rounded bg-white dark:bg-[#161C20] border border-[#DCDAD1] dark:border-[#2C353C] text-[11px] truncate">
                             {displayCallbackUrl}
@@ -1966,17 +1997,19 @@ export function CodeStudioPanel({
                                 // ignore
                               }
                             }}
-                            className="px-2 py-1 rounded border border-[#DCDAD1] dark:border-[#2C353C] text-[11px] cursor-pointer"
+                            className="px-2 py-1 rounded border border-[#DCDAD1] dark:border-[#2C353C] text-[11px] cursor-pointer shrink-0"
                           >
                             {copiedCallback ? 'Copié' : 'Copier'}
                           </button>
                         </div>
                       </li>
-                      <li>
-                        Ajoutez <code className="font-mono">GITHUB_CLIENT_ID</code>{' '}
-                        et <code className="font-mono">GITHUB_CLIENT_SECRET</code>{' '}
-                        dans <strong>Settings &gt; Secrets</strong>.
-                      </li>
+                      {!githubStatus?.configured && (
+                        <li>
+                          Ajoutez <code className="font-mono">GITHUB_CLIENT_ID</code>{' '}
+                          et <code className="font-mono">GITHUB_CLIENT_SECRET</code>{' '}
+                          dans <strong>Settings &gt; Secrets</strong>.
+                        </li>
+                      )}
                     </ol>
                   </div>
                 )}

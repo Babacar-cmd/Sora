@@ -33,6 +33,15 @@ const PREFERRED_ORDER: string[] = [
   'inventaire-local-appareil',
   'reunions-google-meet',
   'participation-reunion-groupe',
+  'pv-reunion-actions',
+  'assistant-agenda-productivite',
+  'redaction-courriers-emails',
+  'memoire-documentaire-drive',
+  'gestion-projet-agile',
+  'finance-gestion-fcfa',
+  'coaching-oratoire-negociation',
+  'veille-intelligente',
+  'traduction-fr-wolof-en',
 ];
 
 const KEBAB_CASE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
