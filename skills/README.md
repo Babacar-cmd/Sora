@@ -79,3 +79,13 @@ tools:
 | `coaching-oratoire-negociation` | pédagogie | Simulations vocales (soutenance, entretien, pitch, négociation) et débriefings |
 | `veille-intelligente` | recherche | Veille priorisée en temps réel (cybersécurité, IA, Sénégal/Afrique, bourses, appels d’offres) |
 | `traduction-fr-wolof-en` | langues | Traduction naturelle, registres et médiation culturelle FR / Wolof / EN |
+| `devops-cloud-deploiement` | ingénierie | Architecture cloud, Docker, CI/CD, Railway/Render/Cloud Run et diagnostic de déploiement |
+| `qa-tests-revue-code` | développement | Stratégie de tests, revue de code rigoureuse, détection de bugs et checklists de validation |
+| `automatisation-workflows` | ingénierie | Automatisation no-code/low-code, webhooks, API et orchestrations n8n/Make/Zapier |
+| `reponse-incident-crise` | cybersécurité | Triage d’incident, confinement défensif, communication de crise et post-mortem |
+| `carriere-cv-linkedin` | carrière | Optimisation CV ATS, profil LinkedIn, lettres ciblées et préparation aux entretiens |
+| `creation-contenu-linkedin-x` | communication | Stratégie éditoriale, posts LinkedIn, threads X, carrousels et scripts courts |
+| `prospection-vente-b2b` | business | Ciblage ICP, séquences de prospection, propositions commerciales et traitement d’objections |
+| `tuteur-revisions-examens` | pédagogie | Explications progressives, fiches, quiz/QCM, flashcards et plannings de révision |
+| `organisation-evenements-voyage` | logistique | Planification d’événements, webinaires, itinéraires de voyage, budgets et rétroplannings |
+| `analyse-image-verification-media` | cybersécurité | Analyse visuelle non biométrique, métadonnées (EXIF, SHA-256, C2PA) et fact-checking d’images |

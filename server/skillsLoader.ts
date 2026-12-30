@@ -42,6 +42,16 @@ const PREFERRED_ORDER: string[] = [
   'coaching-oratoire-negociation',
   'veille-intelligente',
   'traduction-fr-wolof-en',
+  'devops-cloud-deploiement',
+  'qa-tests-revue-code',
+  'automatisation-workflows',
+  'reponse-incident-crise',
+  'carriere-cv-linkedin',
+  'creation-contenu-linkedin-x',
+  'prospection-vente-b2b',
+  'tuteur-revisions-examens',
+  'organisation-evenements-voyage',
+  'analyse-image-verification-media',
 ];
 
 const KEBAB_CASE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

@@ -54,6 +54,10 @@ import {
   resolveSupportedUploadFile,
 } from './server/documentParser.ts';
 import {
+  extractImageTechnicalMetadata,
+  formatImageMetadataForPrompt,
+} from './server/imageMetadata.ts';
+import {
   generateArtDirectedImage,
   generateArtDirectedVideo,
 } from './server/mediaGenerator.ts';
@@ -5248,6 +5252,13 @@ async function buildGeminiAttachmentParts(
     if (extractedContext && extractedContext.trim().length > 0) {
       parts.push({
         text: `CONTENU EXTRAIT DU FICHIER « ${fileData.resource.title} » :\n${extractedContext}`,
+      });
+    }
+
+    if (fileData.mimeType.startsWith('image/')) {
+      const imageMeta = extractImageTechnicalMetadata(fileData.buffer, fileData.mimeType);
+      parts.push({
+        text: formatImageMetadataForPrompt(imageMeta),
       });
     }
 
