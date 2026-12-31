@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import {
   ArrowDown,
@@ -43,6 +43,18 @@ import {
 import { AboutSoraView } from './components/AboutSoraView';
 import { AccessGate } from './components/AccessGate';
 import { BABACAR_AVATAR_SRC, BabacarAvatar } from './components/BabacarAvatar';
+import {
+  AtelierCorners,
+  ChatBackdrop,
+  ChatDecorSwitcher,
+  DECOR_TOKENS,
+  DaySeparator,
+  DuoBridgeOrnament,
+  formatConversationDayLabel,
+  loadSavedChatDecor,
+  saveChatDecor,
+  type ChatDecorTheme,
+} from './components/ChatAtmosphere';
 import {
   CodeProjectCard,
   PrototypeGalleryCard,
@@ -276,6 +288,12 @@ export default function App() {
       return 'light';
     }
   });
+  const [chatDecor, setChatDecor] = useState<ChatDecorTheme>(() => loadSavedChatDecor());
+  const decorTokens = DECOR_TOKENS[chatDecor];
+  const handleChatDecorChange = useCallback((next: ChatDecorTheme) => {
+    setChatDecor(next);
+    saveChatDecor(next);
+  }, []);
   const [messages, setMessages] = useState<ChatMessage[]>(() => loadSavedMessages());
   const [inputText, setInputText] = useState('');
   const [isSending, setIsSending] = useState(false);
@@ -3109,11 +3127,12 @@ export default function App() {
           {/* Two-Column Workspace */}
           <div className="flex-1 flex min-h-0">
             {/* Primary Conversation Column */}
-            <div className="relative flex-1 flex flex-col min-w-0 min-h-0">
+            <div className="relative flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+              <ChatBackdrop decorTheme={chatDecor} isDark={theme === 'dark'} />
               <div
                 ref={scrollAreaRef}
                 onScroll={handleFeedScroll}
-                className="flex-1 overflow-y-auto sora-scroll px-3 min-[380px]:px-4 sm:px-6 lg:px-8 py-3.5 sm:py-6 lg:py-8"
+                className="relative z-10 flex-1 overflow-y-auto sora-scroll px-3 min-[380px]:px-4 sm:px-6 lg:px-8 py-3.5 sm:py-6 lg:py-8"
               >
                 <div className="max-w-3xl xl:max-w-4xl mx-auto space-y-5 sm:space-y-6">
                   {(mode === 'voice' || mode === 'mixed') && (
@@ -3161,11 +3180,18 @@ export default function App() {
                   {mode === 'text' && messages.length > 0 && (
                     <section
                       aria-label="Discussion écrite face à face entre Babacar et Sora"
-                      className="bg-gradient-to-br from-white via-white to-[#F4F8F7] dark:from-[#161B1F] dark:via-[#151A1E] dark:to-[#131C1B] border border-[#E4E2DA] dark:border-[#262F35] rounded-2xl shadow-[0_6px_22px_rgba(24,24,27,0.04)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.3)] px-3.5 py-3 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      className={`relative overflow-hidden border rounded-2xl shadow-[0_6px_22px_rgba(24,24,27,0.04)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.3)] px-3.5 py-3 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors duration-300 ${decorTokens.headerSurface}`}
                     >
+                      {chatDecor !== 'epure' && (
+                        <div
+                          aria-hidden="true"
+                          className={`pointer-events-none absolute inset-x-0 top-0 h-[2px] ${decorTokens.ribbonClass}`}
+                        />
+                      )}
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                           <BabacarAvatar size="md" facing="right" />
+                          <DuoBridgeOrnament decorTheme={chatDecor} />
                           <SoraAvatar size="md" pose="dialogue" facing="left" />
                         </div>
                         <div className="min-w-0">
@@ -3178,21 +3204,37 @@ export default function App() {
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => handleModeChange('voice')}
-                        className="w-full sm:w-auto min-h-[42px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-xl bg-[#0F766E] text-white hover:bg-[#115E59] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        <Phone className="w-3.5 h-3.5" />
-                        <span>Appel vocal</span>
-                      </button>
+                      <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                        <ChatDecorSwitcher
+                          value={chatDecor}
+                          onChange={handleChatDecorChange}
+                          compact
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleModeChange('voice')}
+                          className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-xl bg-[#0F766E] text-white hover:bg-[#115E59] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <Phone className="w-3.5 h-3.5" />
+                          <span>Appel vocal</span>
+                        </button>
+                      </div>
                     </section>
                   )}
 
                   {messages.length === 0 ? (
                     <div className="py-2 sm:py-6 sora-msg-enter">
                       {/* Sculpted Editorial Welcome Showcase */}
-                      <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-br from-white via-[#FCFBF8] to-[#F4F7F6] dark:from-[#151B1F] dark:via-[#14191D] dark:to-[#111919] border border-[#E4E2DA] dark:border-[#252D33] shadow-[0_12px_36px_rgba(24,24,27,0.05)] dark:shadow-[0_14px_38px_rgba(0,0,0,0.45)] p-4 min-[380px]:p-5 sm:p-7 lg:p-8">
+                      <div
+                        className={`relative overflow-hidden rounded-2xl sm:rounded-3xl border shadow-[0_12px_36px_rgba(24,24,27,0.05)] dark:shadow-[0_14px_38px_rgba(0,0,0,0.45)] p-4 min-[380px]:p-5 sm:p-7 lg:p-8 transition-colors duration-300 ${decorTokens.welcomeSurface}`}
+                      >
+                        {chatDecor !== 'epure' && (
+                          <div
+                            aria-hidden="true"
+                            className={`pointer-events-none absolute inset-x-0 top-0 h-[3px] ${decorTokens.ribbonClass}`}
+                          />
+                        )}
+                        <AtelierCorners decorTheme={chatDecor} />
                         <div
                           aria-hidden="true"
                           className="pointer-events-none absolute -top-20 -right-16 w-72 h-72 rounded-full bg-[#0F766E]/[0.06] dark:bg-[#2DD4BF]/[0.07] blur-3xl"
@@ -3224,16 +3266,23 @@ export default function App() {
                           </div>
 
                           <div className="min-w-0 flex-1 text-center md:text-left">
-                            <div className="flex flex-wrap items-center justify-center md:justify-start gap-x-2 gap-y-1 text-xs text-[#71717A] dark:text-[#9CA3AF]">
-                              <span className="font-semibold text-[#0F766E] dark:text-[#2DD4BF]">
-                                Conseillère analytique &amp; juridique
-                              </span>
-                              <span aria-hidden="true">·</span>
-                              <span>Français</span>
-                              <span aria-hidden="true">·</span>
-                              <span>Wolof</span>
-                              <span aria-hidden="true">·</span>
-                              <span>Anglais</span>
+                            <div className="flex flex-wrap items-center justify-center md:justify-between gap-2 text-xs text-[#71717A] dark:text-[#9CA3AF]">
+                              <div className="flex flex-wrap items-center justify-center md:justify-start gap-x-2 gap-y-1">
+                                <span className={`font-semibold ${decorTokens.accentText}`}>
+                                  Conseillère analytique &amp; juridique
+                                </span>
+                                <span aria-hidden="true">·</span>
+                                <span>Français</span>
+                                <span aria-hidden="true">·</span>
+                                <span>Wolof</span>
+                                <span aria-hidden="true">·</span>
+                                <span>Anglais</span>
+                              </div>
+                              <ChatDecorSwitcher
+                                value={chatDecor}
+                                onChange={handleChatDecorChange}
+                                compact
+                              />
                             </div>
 
                             <h1 className="mt-2.5 text-[clamp(1.45rem,4.5vw,2.3rem)] font-semibold tracking-tight leading-[1.14] text-[#18181B] dark:text-[#F5F4EF]">
@@ -3336,9 +3385,20 @@ export default function App() {
                     </div>
                   ) : (
                     <div className="space-y-4 sm:space-y-6 pb-4">
-                      {messages.map((msg) => (
+                      {messages.map((msg, idx) => {
+                        const prevMsg = idx > 0 ? messages[idx - 1] : null;
+                        const currDay = new Date(msg.timestamp).toDateString();
+                        const prevDay = prevMsg ? new Date(prevMsg.timestamp).toDateString() : null;
+                        const showDaySeparator = idx === 0 || currDay !== prevDay;
+                        const dayLabel = showDaySeparator
+                          ? formatConversationDayLabel(msg.timestamp)
+                          : '';
+                        return (
+                        <Fragment key={msg.id}>
+                          {showDaySeparator && dayLabel && (
+                            <DaySeparator label={dayLabel} decorTheme={chatDecor} />
+                          )}
                         <article
-                          key={msg.id}
                           className={`sora-msg-enter flex gap-2 min-[380px]:gap-2.5 sm:gap-3.5 ${
                             msg.role === 'user' ? 'justify-end items-start' : 'justify-start items-start'
                           }`}
@@ -3422,7 +3482,7 @@ export default function App() {
                                   </div>
                                 )}
                                 {msg.text && (
-                                  <div className="max-w-full bg-gradient-to-br from-[#232429] to-[#161619] dark:from-[#173935] dark:to-[#112A27] text-[#FAF9F6] dark:text-[#F2F7F6] dark:border dark:border-[#22534D] shadow-[0_4px_14px_rgba(24,24,27,0.13)] dark:shadow-[0_4px_16px_rgba(0,0,0,0.3)] px-3.5 sm:px-5 py-2.5 sm:py-3 rounded-2xl rounded-tr-xs">
+                                  <div className={`max-w-full px-3.5 sm:px-5 py-2.5 sm:py-3 rounded-2xl rounded-tr-xs transition-colors duration-300 ${decorTokens.userBubble}`}>
                                     <p className="text-[14.5px] sm:text-[15px] leading-relaxed whitespace-pre-wrap break-words">
                                       {msg.text}
                                     </p>
@@ -3450,8 +3510,8 @@ export default function App() {
                               </div>
                             </>
                           ) : (
-                            <div className="flex-1 min-w-0 max-w-full sm:max-w-[88%] bg-white dark:bg-[#151A1E] border border-[#E5E3DB] dark:border-[#252D33] shadow-[0_4px_18px_rgba(24,24,27,0.04)] dark:shadow-[0_6px_22px_rgba(0,0,0,0.3)] rounded-2xl rounded-tl-xs px-3.5 py-3 sm:px-6 sm:py-5">
-                              <div className="flex items-center gap-2 text-xs text-[#71717A] dark:text-[#8A9199] pb-2.5 mb-3 border-b border-[#F2F0E9] dark:border-[#222A30]">
+                            <div className={`flex-1 min-w-0 max-w-full sm:max-w-[88%] rounded-2xl rounded-tl-xs px-3.5 py-3 sm:px-6 sm:py-5 transition-colors duration-300 ${decorTokens.soraBubble}`}>
+                              <div className={`flex items-center gap-2 text-xs text-[#71717A] dark:text-[#8A9199] pb-2.5 mb-3 border-b ${decorTokens.soraHeaderBorder}`}>
                                 <span className="font-semibold text-[#0F766E] dark:text-[#2DD4BF]">
                                   Sora
                                 </span>
@@ -3961,7 +4021,9 @@ export default function App() {
                             </div>
                           )}
                         </article>
-                      ))}
+                        </Fragment>
+                        );
+                      })}
                       <div ref={messagesEndRef} />
                     </div>
                   )}
@@ -3985,7 +4047,7 @@ export default function App() {
 
               {/* Composer (Shown in Écrit & Mixte modes) */}
               {mode !== 'voice' && (
-                <div className="px-3 min-[380px]:px-4 sm:px-6 lg:px-8 pt-2.5 pb-safe sm:pb-5 bg-gradient-to-t from-[#F5F4EF] via-[#F5F4EF]/95 to-transparent dark:from-[#0E1113] dark:via-[#0E1113]/95 dark:to-transparent shrink-0">
+                <div className="relative z-10 px-3 min-[380px]:px-4 sm:px-6 lg:px-8 pt-2.5 pb-safe sm:pb-5 bg-gradient-to-t from-[#F5F4EF]/90 via-[#F5F4EF]/65 to-transparent dark:from-[#0E1113]/95 dark:via-[#0E1113]/70 dark:to-transparent shrink-0">
                   <div className="max-w-3xl xl:max-w-4xl mx-auto">
                     {chatError && (
                       <p className="mb-2 text-xs text-[#B91C1C] dark:text-[#FCA5A5]" role="alert">
@@ -4089,7 +4151,7 @@ export default function App() {
                       className={`grid grid-cols-[auto_auto_1fr_auto_auto] sm:flex sm:items-end gap-x-1 gap-y-1 sm:gap-2 rounded-2xl p-2 transition-all duration-200 ${
                         isDraggingMedia
                           ? 'bg-[#F3F8F6] dark:bg-[#142322] border border-[#0F766E] dark:border-[#2DD4BF] shadow-[0_8px_28px_rgba(15,118,110,0.14)]'
-                          : 'bg-white/95 dark:bg-[#151B1F]/95 backdrop-blur-md border border-[#DCDAD1] dark:border-[#293238] shadow-[0_8px_30px_rgba(24,24,27,0.07)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.45)] focus-within:border-[#0F766E] dark:focus-within:border-[#2DD4BF] focus-within:shadow-[0_10px_32px_rgba(15,118,110,0.12)]'
+                          : `bg-white/95 dark:bg-[#151B1F]/95 backdrop-blur-md border border-[#DCDAD1] dark:border-[#293238] shadow-[0_8px_30px_rgba(24,24,27,0.07)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.45)] ${decorTokens.composerFocus}`
                       }`}
                     >
                       <button

@@ -725,9 +725,14 @@ export function SoraMeetingRoom({
 
         {/* Right: Bounded, Independently Scrollable Transcript & Notes Drawer */}
         {drawerOpen && (
-          <aside className="relative w-full lg:w-[340px] xl:w-[380px] shrink-0 h-[360px] lg:h-full min-h-0 border-t lg:border-t-0 lg:border-l border-white/[0.08] bg-[#10161B]/95 backdrop-blur-md flex flex-col overflow-hidden">
+          <aside className="relative w-full lg:w-[340px] xl:w-[380px] shrink-0 h-[360px] lg:h-full min-h-0 border-t lg:border-t-0 lg:border-l border-white/[0.08] bg-[#0F151B]/95 backdrop-blur-md flex flex-col overflow-hidden">
+            {/* Signature Babacar & Sora woven accent ribbon */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none shrink-0 h-[2px] w-full bg-gradient-to-r from-[#60A5FA]/70 via-[#2DD4BF] to-[#D4A364]/80"
+            />
             {/* Segmented Drawer Tabs */}
-            <div className="shrink-0 px-3 pt-3 pb-2.5 border-b border-white/[0.07]">
+            <div className="relative z-10 shrink-0 px-3 pt-3 pb-2.5 border-b border-white/[0.07]">
               <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/[0.06]">
                 <button
                   type="button"
@@ -835,7 +840,7 @@ export function SoraMeetingRoom({
                 <div
                   ref={chatScrollRef}
                   onScroll={handleChatScroll}
-                  className="flex-1 min-h-0 overflow-y-auto sora-scroll px-3.5 py-3 space-y-2.5"
+                  className="flex-1 min-h-0 overflow-y-auto sora-scroll sora-motif-meeting px-3.5 py-3 space-y-2.5"
                 >
                   {visibleMessages.length === 0 ? (
                     <div className="h-full flex flex-col items-center justify-center text-center px-5 py-8">
