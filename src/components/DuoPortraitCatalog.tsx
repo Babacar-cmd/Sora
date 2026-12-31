@@ -4,12 +4,12 @@ import sunsetPortrait from '../assets/images/babacar_sora_mosquee_coat_179870613
 import studioPortrait from '../assets/images/babacar_sora_theatre_coat_1798706132056.jpg';
 import autumnPortrait from '../assets/images/babacar_sora_dakar_independance_1798705029237.jpg';
 import atayaWelcomePortrait from '../assets/images/babacar_sora_ngor_coat_1798706131429.jpg';
-import phareLaughPortrait from '../assets/images/babacar_sora_kaolack_phare_1798711689038.jpg';
-import mcnLaughPortrait from '../assets/images/babacar_sora_kaolack_mcn_1798711690499.jpg';
-import lacRoseLaughPortrait from '../assets/images/babacar_sora_kaolack_lacrose_1798711689081.jpg';
-import cathedraleLaughPortrait from '../assets/images/babacar_sora_kaolack_cathedrale_1798711690910.jpg';
-import souvenirLaughPortrait from '../assets/images/babacar_sora_kaolack_souvenir_1798711691100.jpg';
-import almadiesLaughPortrait from '../assets/images/babacar_sora_kaolack_almadies_1798711691011.jpg';
+import phareLaughPortrait from '../assets/images/babacar_sora_2teeth_phare_1798715994397.jpg';
+import mcnLaughPortrait from '../assets/images/babacar_sora_2teeth_mcn_1798716000219.jpg';
+import lacRoseLaughPortrait from '../assets/images/babacar_sora_2teeth_lacrose_1798715995727.jpg';
+import cathedraleLaughPortrait from '../assets/images/babacar_sora_2teeth_cathedrale_1798715998100.jpg';
+import souvenirLaughPortrait from '../assets/images/babacar_sora_2teeth_souvenir_1798715997477.jpg';
+import almadiesLaughPortrait from '../assets/images/babacar_sora_2teeth_almadies_1798715997887.jpg';
 
 export type DuoPortraitId =
   | 'winter-indigo'

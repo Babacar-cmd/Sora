@@ -168,29 +168,7 @@ export function AccessGate({
         unlocking ? 'sora-unlocking' : ''
       }`}
     >
-      {/* Layer 1: Full-bleed blurred atmospheric slideshow backdrop */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-        {DUO_PORTRAITS.map((slide, idx) => {
-          const isActive = idx === activeIndex;
-          if (failedIds[slide.id]) return null;
-          return (
-            <img
-              key={`bg-${slide.id}`}
-              src={slide.src}
-              alt=""
-              referrerPolicy="no-referrer"
-              onError={() =>
-                setFailedIds((prev) => ({ ...prev, [slide.id]: true }))
-              }
-              className={`absolute inset-0 w-full h-full object-cover object-center scale-110 blur-2xl transition-opacity duration-[1200ms] ease-out select-none ${
-                isActive ? 'opacity-80' : 'opacity-0'
-              }`}
-            />
-          );
-        })}
-      </div>
-
-      {/* Layer 2: Crisp full portrait directly behind the transparent form */}
+      {/* Crisp full portrait directly behind the transparent form */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden flex items-center justify-center">
         {DUO_PORTRAITS.map((slide, idx) => {
           const isActive = idx === activeIndex;
@@ -205,7 +183,7 @@ export function AccessGate({
               onError={() =>
                 setFailedIds((prev) => ({ ...prev, [slide.id]: true }))
               }
-              className={`absolute h-full w-full lg:w-auto lg:max-w-full object-cover lg:object-contain object-[50%_18%] lg:object-center sora-photo-mask-lg transition-opacity duration-[1200ms] ease-out select-none ${
+              className={`absolute h-full w-full lg:w-auto lg:max-w-full object-cover lg:object-contain object-[50%_18%] lg:object-center transition-opacity duration-[1200ms] ease-out select-none ${
                 isActive ? 'opacity-100' : 'opacity-0'
               }`}
             />
