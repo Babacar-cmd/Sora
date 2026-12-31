@@ -1,27 +1,23 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Clock,
+  ChevronLeft,
+  ChevronRight,
   Eye,
   EyeOff,
-  KeyRound,
-  Lock,
+  Pause,
+  Play,
   ShieldCheck,
-  Snowflake,
   Sparkles,
 } from 'lucide-react';
-import { BabacarAvatar } from './BabacarAvatar';
 import {
+  DUO_PORTRAITS,
   DuoAmbientParticles,
-  LOCK_SCREEN_PORTRAITS,
   getTimeOfDayMood,
   loadDuoEffectsEnabled,
   loadSelectedDuoPortrait,
-  resolveActiveLockPortrait,
   saveDuoEffectsEnabled,
   saveSelectedDuoPortrait,
-  type DuoLockSelection,
 } from './DuoPortraitCatalog';
-import { SoraAvatar } from './SoraAvatar';
 
 interface AccessGateProps {
   mode: 'loading' | 'setup' | 'login';
@@ -29,92 +25,7 @@ interface AccessGateProps {
   onRefreshStatus: () => Promise<void>;
 }
 
-/** Delicate geometric brass lattice corner ornament */
-function BrassCorner({ className = '' }: { className?: string }) {
-  return (
-    <svg
-      aria-hidden="true"
-      width="32"
-      height="32"
-      viewBox="0 0 32 32"
-      fill="none"
-      className={`pointer-events-none text-[#D4A364] ${className}`}
-    >
-      <path
-        d="M4 20 V4 H20"
-        stroke="currentColor"
-        strokeWidth="1.15"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeOpacity="0.72"
-      />
-      <path
-        d="M10 10 L15 5"
-        stroke="currentColor"
-        strokeWidth="0.9"
-        strokeLinecap="round"
-        strokeOpacity="0.45"
-      />
-      <rect
-        x="2.6"
-        y="2.6"
-        width="3.2"
-        height="3.2"
-        transform="rotate(45 4.2 4.2)"
-        fill="currentColor"
-        fillOpacity="0.85"
-      />
-    </svg>
-  );
-}
-
-/** Subtle geometric diamond emblem joining Babacar & Sora */
-function SanctuaryCrest({
-  mode,
-}: {
-  mode: 'loading' | 'setup' | 'login';
-}) {
-  return (
-    <div className="relative flex flex-col items-center justify-center shrink-0 -mt-6">
-      <div className="relative flex items-center justify-center">
-        <svg
-          aria-hidden="true"
-          width="58"
-          height="58"
-          viewBox="0 0 58 58"
-          fill="none"
-          className="absolute pointer-events-none text-[#D4A364]/45"
-        >
-          <path
-            d="M29 3 L55 29 L29 55 L3 29 Z"
-            stroke="currentColor"
-            strokeWidth="0.9"
-          />
-          <circle
-            cx="29"
-            cy="29"
-            r="21"
-            stroke="#2DD4BF"
-            strokeOpacity="0.28"
-            strokeWidth="0.8"
-            strokeDasharray="2 3"
-          />
-        </svg>
-
-        <span
-          aria-hidden="true"
-          className="relative z-10 w-10 h-10 rounded-full bg-gradient-to-br from-[#0F766E] via-[#135E63] to-[#1A3358] text-[#F5EFE2] flex items-center justify-center ring-2 ring-[#D4A364]/70 shadow-[0_8px_24px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.22)]"
-        >
-          {mode === 'setup' ? (
-            <KeyRound className="w-4 h-4 text-[#F3D59B]" />
-          ) : (
-            <Lock className="w-4 h-4 text-[#F3D59B]" />
-          )}
-        </span>
-      </div>
-    </div>
-  );
-}
+const SLIDE_DURATION_MS = 15000;
 
 function formatClockTime(date: Date): string {
   try {
@@ -151,35 +62,53 @@ export function AccessGate({
   const [submitting, setSubmitting] = useState(false);
   const [unlocking, setUnlocking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [artError, setArtError] = useState(false);
+  const [failedIds, setFailedIds] = useState<Record<string, boolean>>({});
   const [now, setNow] = useState<Date>(() => new Date());
-  const [selection, setSelection] = useState<DuoLockSelection>(() =>
-    loadSelectedDuoPortrait()
-  );
+
+  const [activeIndex, setActiveIndex] = useState<number>(() => {
+    const saved = loadSelectedDuoPortrait();
+    if (saved !== 'auto') {
+      const idx = DUO_PORTRAITS.findIndex((p) => p.id === saved);
+      if (idx >= 0) return idx;
+    }
+    return 0;
+  });
+  const [cycleKey, setCycleKey] = useState<number>(0);
+  const [isPaused, setIsPaused] = useState<boolean>(false);
   const [effectsEnabled, setEffectsEnabled] = useState<boolean>(() =>
     loadDuoEffectsEnabled()
   );
 
+  // Keep clock fresh
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 20000);
     return () => window.clearInterval(id);
   }, []);
 
-  const activePortrait = useMemo(
-    () => resolveActiveLockPortrait(selection, now),
-    [selection, now]
-  );
+  // Auto-advance full-bleed Dakar landmark slideshow every 15 seconds
+  useEffect(() => {
+    if (isPaused || unlocking) return;
+    const timer = window.setTimeout(() => {
+      setActiveIndex((prev) => (prev + 1) % DUO_PORTRAITS.length);
+      setCycleKey((k) => k + 1);
+    }, SLIDE_DURATION_MS);
+    return () => window.clearTimeout(timer);
+  }, [activeIndex, cycleKey, isPaused, unlocking]);
 
+  const activePortrait = DUO_PORTRAITS[activeIndex] || DUO_PORTRAITS[0];
   const mood = useMemo(() => getTimeOfDayMood(now), [now]);
 
-  useEffect(() => {
-    setArtError(false);
-  }, [activePortrait.id]);
-
-  const handleSelectPortrait = (next: DuoLockSelection) => {
-    setSelection(next);
-    saveSelectedDuoPortrait(next);
-  };
+  const goToSlide = useCallback((idx: number) => {
+    const normalized =
+      ((idx % DUO_PORTRAITS.length) + DUO_PORTRAITS.length) %
+      DUO_PORTRAITS.length;
+    setActiveIndex(normalized);
+    setCycleKey((k) => k + 1);
+    const chosen = DUO_PORTRAITS[normalized];
+    if (chosen && chosen.allowOnLock) {
+      saveSelectedDuoPortrait(chosen.id);
+    }
+  }, []);
 
   const handleToggleEffects = () => {
     setEffectsEnabled((prev) => {
@@ -256,472 +185,348 @@ export function AccessGate({
 
   return (
     <div
-      className={`relative min-h-[100dvh] w-full overflow-hidden bg-[#090F18] text-[#F5F2EA] flex items-center justify-center p-4 sm:p-6 lg:p-10 ${
+      className={`relative h-[100dvh] w-full overflow-hidden bg-[#080E16] text-white flex flex-col justify-between ${
         unlocking ? 'sora-unlocking' : ''
       }`}
     >
-      {/* Full-bleed atmospheric backdrop matching active portrait */}
-      {!artError && (
-        <img
-          src={activePortrait.src}
-          alt=""
-          aria-hidden="true"
-          referrerPolicy="no-referrer"
-          onError={() => setArtError(true)}
-          className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center scale-110 opacity-32 blur-xl select-none transition-opacity duration-500"
-        />
-      )}
-
-      {/* Time-of-day atmospheric lighting veil */}
-      <div
-        aria-hidden="true"
-        className={`pointer-events-none absolute inset-0 transition-all duration-700 ${mood.glowClass}`}
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_84%_82%,rgba(15,118,110,0.26)_0%,rgba(194,139,78,0.12)_35%,transparent_66%)]"
-      />
-      {/* Signature woven diamond lattice texture */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 sora-motif-indigo opacity-55"
-      />
-
-      {/* Subtle ambient snowflakes (winter) or golden motes (other portraits) */}
-      <DuoAmbientParticles
-        effect={activePortrait.effect}
-        enabled={effectsEnabled}
-      />
-
-      {/* Centerpiece Architectural Split Sanctuary Frame */}
-      <main className="relative z-10 w-full max-w-[980px] rounded-[28px] overflow-hidden border border-[#D4A364]/28 bg-[#0C141F]/88 backdrop-blur-xl shadow-[0_32px_90px_rgba(0,0,0,0.68),0_0_0_1px_rgba(255,255,255,0.05)_inset] grid grid-cols-1 lg:grid-cols-12 items-stretch">
-        {/* Top woven royal accent ribbon */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-[3px] z-30 bg-gradient-to-r from-[#3B6CB7] via-[#2DD4BF] to-[#D4A364]"
-        />
-
-        {/* Left Portrait Showcase Panel (Desktop) */}
-        <section
-          aria-label="Portrait de Babacar et Sora"
-          className="hidden lg:flex lg:col-span-6 relative min-h-[620px] overflow-hidden bg-gradient-to-br from-[#12223D] via-[#0E2B31] to-[#09121B]"
-        >
-          {!artError ? (
+      {/* Layer 1: Full-bleed blurred atmospheric slideshow backdrop */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+        {DUO_PORTRAITS.map((slide, idx) => {
+          const isActive = idx === activeIndex;
+          if (failedIds[slide.id]) return null;
+          return (
             <img
-              key={activePortrait.id}
-              src={activePortrait.src}
-              alt={activePortrait.caption}
+              key={`bg-${slide.id}`}
+              src={slide.src}
+              alt=""
               referrerPolicy="no-referrer"
-              onError={() => setArtError(true)}
-              className={`absolute inset-0 w-full h-full object-cover ${activePortrait.objectPosition} sora-msg-enter`}
+              onError={() =>
+                setFailedIds((prev) => ({ ...prev, [slide.id]: true }))
+              }
+              className={`absolute inset-0 w-full h-full object-cover object-center scale-110 blur-2xl transition-opacity duration-[1200ms] ease-out select-none ${
+                isActive ? 'opacity-80' : 'opacity-0'
+              }`}
             />
-          ) : (
-            <div className="absolute inset-0 sora-motif-indigo opacity-80" />
-          )}
+          );
+        })}
+      </div>
 
-          {/* Ambient particles inside portrait frame too */}
-          <DuoAmbientParticles
-            effect={activePortrait.effect}
-            enabled={effectsEnabled}
-          />
+      {/* Layer 2: Crisp full portrait directly behind the transparent form */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden flex items-center justify-center">
+        {DUO_PORTRAITS.map((slide, idx) => {
+          const isActive = idx === activeIndex;
+          if (failedIds[slide.id]) return null;
+          return (
+            <img
+              key={`fg-${slide.id}`}
+              src={slide.src}
+              alt={isActive ? slide.caption : ''}
+              aria-hidden={!isActive}
+              referrerPolicy="no-referrer"
+              onError={() =>
+                setFailedIds((prev) => ({ ...prev, [slide.id]: true }))
+              }
+              className={`absolute h-full w-full lg:w-auto lg:max-w-full object-cover lg:object-contain object-[50%_18%] lg:object-center sora-photo-mask-lg transition-opacity duration-[1200ms] ease-out select-none ${
+                isActive ? 'opacity-100' : 'opacity-0'
+              }`}
+            />
+          );
+        })}
+      </div>
 
-          {/* Soft bottom vignette strictly below portrait */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-52 bg-gradient-to-t from-[#070D16]/94 via-[#070D16]/58 to-transparent" />
-          <div className="pointer-events-none absolute inset-y-0 right-0 w-16 bg-gradient-to-l from-[#0C141F]/55 to-transparent" />
+      {/* Subtle golden motes drifting softly over the scene */}
+      <DuoAmbientParticles effect="gold" enabled={effectsEnabled} />
 
-          {/* Discrete effects toggle at top-left of portrait */}
+      {/* Gentle top and bottom scrims strictly for crisp text contrast (no boxes, no shadows) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/55 via-black/22 to-transparent z-[6]"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-[44vh] min-h-[250px] max-h-[360px] bg-gradient-to-t from-black/82 via-black/48 to-transparent z-[6]"
+      />
+
+      {/* Top Bar: Transparent live clock & minimal slideshow controls */}
+      <header className="relative z-10 shrink-0 w-full px-5 sm:px-8 pt-[max(1rem,env(safe-area-inset-top))] flex items-start justify-between gap-4">
+        <div className="select-none">
+          <p className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-white tabular-nums leading-none">
+            {formatClockTime(now)}
+          </p>
+          <p className="mt-1 text-xs sm:text-[13px] font-medium capitalize text-white/85 leading-none">
+            {formatClockDate(now)}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsPaused((p) => !p)}
+            aria-pressed={isPaused}
+            aria-label={
+              isPaused
+                ? 'Reprendre le défilement automatique'
+                : 'Mettre le défilement en pause'
+            }
+            title={
+              isPaused
+                ? 'Reprendre le défilement (15 s)'
+                : 'Pause du défilement (15 s)'
+            }
+            className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.18] border border-white/30 text-white inline-flex items-center justify-center transition-colors cursor-pointer"
+          >
+            {isPaused ? (
+              <Play className="w-3.5 h-3.5" />
+            ) : (
+              <Pause className="w-3.5 h-3.5" />
+            )}
+          </button>
+
           <button
             type="button"
             onClick={handleToggleEffects}
             aria-pressed={effectsEnabled}
-            title={
-              effectsEnabled
-                ? 'Masquer les flocons / lueurs'
-                : 'Afficher les flocons / lueurs'
+            aria-label={
+              effectsEnabled ? 'Masquer les lueurs' : 'Afficher les lueurs'
             }
-            className="absolute top-4 left-4 z-20 w-9 h-9 rounded-full bg-black/38 backdrop-blur-md border border-white/15 text-[#F5EFE2] hover:bg-black/58 inline-flex items-center justify-center transition-colors cursor-pointer"
+            title={
+              effectsEnabled ? 'Masquer les lueurs' : 'Afficher les lueurs'
+            }
+            className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.18] border border-white/30 text-white inline-flex items-center justify-center transition-colors cursor-pointer"
           >
-            {activePortrait.effect === 'snow' ? (
-              <Snowflake
-                className={`w-4 h-4 ${
-                  effectsEnabled ? 'text-[#BAE6FD]' : 'text-white/45'
-                }`}
-              />
-            ) : (
-              <Sparkles
-                className={`w-4 h-4 ${
-                  effectsEnabled ? 'text-[#F3D59B]' : 'text-white/45'
-                }`}
-              />
-            )}
+            <Sparkles
+              className={`w-3.5 h-3.5 ${
+                effectsEnabled ? 'text-[#F3D59B]' : 'text-white/55'
+              }`}
+            />
           </button>
+        </div>
+      </header>
 
-          {/* Subtle brass corner bottom-left */}
-          <BrassCorner className="absolute bottom-4 left-4 -rotate-90 opacity-60 z-10" />
+      {/* Open Center Space — 100% clear so Babacar & Sora's faces and landmark shine */}
+      <div className="relative z-10 flex-1 min-h-0" aria-hidden="true" />
 
-          {/* Bottom caption + One-click portrait switcher */}
-          <div className="relative z-10 mt-auto w-full px-7 pb-6">
-            <div className="flex items-end justify-between gap-3">
-              <div>
-                <p className="text-xs font-medium text-[#7CE8DA] tracking-[0.02em]">
-                  {mood.momentLabel} · {activePortrait.label}
-                </p>
-                <p className="mt-1 text-xs text-[#E6E2D8]/90">
-                  Babacar &amp; Sora · Français · Wolof · Anglais
-                </p>
-              </div>
-              <div className="text-right shrink-0">
-                <span className="block font-display text-2xl font-semibold tracking-tight text-[#FBF8F1]/95 tabular-nums leading-none">
-                  {formatClockTime(now)}
-                </span>
-                <span className="mt-1 block text-[11px] font-medium capitalize text-[#E6E2D8]/85 leading-none">
-                  {formatClockDate(now)}
-                </span>
-              </div>
-            </div>
+      {/* Bottom Transparent Lock Form & 15s Slideshow Bar */}
+      <main className="relative z-10 shrink-0 w-full max-w-[480px] mx-auto px-5 sm:px-6 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <div className="text-center">
+          <p className="text-[11.5px] font-medium text-[#F3D59B] tracking-[0.03em]">
+            {mood.greeting} · Babacar &amp; Sora
+          </p>
 
-            <div className="mt-3.5 h-px w-full bg-gradient-to-r from-[#D4A364]/65 via-[#2DD4BF]/35 to-transparent" />
+          {mode === 'loading' ? (
+            <h1 className="mt-1 font-display text-xl sm:text-[22px] font-semibold tracking-tight text-white">
+              Vérification de l’accès...
+            </h1>
+          ) : mode === 'setup' ? (
+            <>
+              <h1 className="mt-1 font-display text-xl sm:text-[22px] font-semibold tracking-tight text-white">
+                Créez votre mot de passe
+              </h1>
+              <p className="mt-0.5 text-xs text-white/80">
+                Définition unique pour sécuriser votre espace avec Sora (6 caractères min.).
+              </p>
+            </>
+          ) : (
+            <>
+              <h1 className="mt-1 font-display text-xl sm:text-[22px] font-semibold tracking-tight text-white">
+                {unlocking ? 'Bienvenue Babacar…' : 'Accès verrouillé'}
+              </h1>
+              <p className="mt-0.5 text-xs text-white/80">
+                {unlocking
+                  ? 'Ouverture de votre espace privé avec Sora.'
+                  : 'Saisissez le mot de passe de Babacar pour entrer.'}
+              </p>
+            </>
+          )}
+        </div>
 
-            {/* Compact Thumbnail Switcher */}
+        {mode !== 'loading' && (
+          <form onSubmit={handleSubmit} className="mt-3 space-y-2.5">
             <div
-              role="group"
-              aria-label="Choisir la photo de l’écran verrouillé"
-              className="mt-3.5 flex items-center gap-1.5"
+              className={
+                mode === 'setup'
+                  ? 'grid grid-cols-1 sm:grid-cols-2 gap-2.5'
+                  : 'block'
+              }
             >
-              {LOCK_SCREEN_PORTRAITS.map((item) => {
-                const active = selection === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleSelectPortrait(item.id)}
-                    title={item.label}
-                    aria-pressed={active}
-                    className={`relative h-11 w-9 rounded-lg overflow-hidden border transition-all cursor-pointer shrink-0 ${
-                      active
-                        ? 'border-[#D4A364] ring-2 ring-[#D4A364]/45 scale-105'
-                        : 'border-white/25 opacity-75 hover:opacity-100 hover:border-white/60'
-                    }`}
-                  >
-                    <img
-                      src={item.src}
-                      alt={item.shortLabel}
-                      referrerPolicy="no-referrer"
-                      className={`w-full h-full object-cover ${item.objectPosition}`}
-                    />
-                  </button>
-                );
-              })}
-
-              <button
-                type="button"
-                onClick={() => handleSelectPortrait('auto')}
-                aria-pressed={selection === 'auto'}
-                title="Changer automatiquement selon l’heure"
-                className={`ml-auto h-9 px-2.5 rounded-lg inline-flex items-center gap-1 text-[11px] font-medium border backdrop-blur-md transition-colors cursor-pointer shrink-0 ${
-                  selection === 'auto'
-                    ? 'bg-[#0F766E]/90 border-[#2DD4BF]/70 text-white'
-                    : 'bg-black/35 border-white/20 text-[#E6E2D8] hover:bg-black/55'
-                }`}
-              >
-                <Clock className="w-3 h-3" />
-                <span>Auto</span>
-              </button>
-            </div>
-          </div>
-        </section>
-
-        {/* Right Vault Access Panel */}
-        <section className="relative lg:col-span-6 p-6 sm:p-10 lg:p-11 flex flex-col justify-center bg-[radial-gradient(ellipse_at_top_right,rgba(45,212,191,0.08)_0%,rgba(12,20,31,0)_55%),radial-gradient(ellipse_at_bottom_left,rgba(212,163,100,0.08)_0%,rgba(12,20,31,0)_58%)]">
-          {/* Subtle brass corners */}
-          <BrassCorner className="absolute top-4 right-4 rotate-90 opacity-45" />
-          <BrassCorner className="absolute bottom-4 left-4 -rotate-90 opacity-40 lg:hidden" />
-
-          {/* Mobile Lock-Screen Portrait Header with Elegant Clock & Date */}
-          {!artError && (
-            <div className="lg:hidden relative -mx-6 -mt-6 sm:-mx-10 sm:-mt-10 mb-5 h-[430px] sm:h-[480px] overflow-hidden bg-[#0E1A2D]">
-              <img
-                key={activePortrait.id}
-                src={activePortrait.src}
-                alt={activePortrait.caption}
-                referrerPolicy="no-referrer"
-                onError={() => setArtError(true)}
-                className={`w-full h-full object-cover ${activePortrait.objectPosition}`}
-              />
-              <DuoAmbientParticles
-                effect={activePortrait.effect}
-                enabled={effectsEnabled}
-              />
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-48 bg-gradient-to-t from-[#0C141F] via-[#0C141F]/68 to-transparent" />
-
-              {/* Mobile Lock Screen Clock & Date centered below faces */}
-              <div className="absolute bottom-[62px] sm:bottom-[68px] inset-x-0 z-10 text-center px-4 select-none">
-                <p className="font-display text-[42px] sm:text-5xl font-semibold tracking-tight text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.68)] tabular-nums leading-none">
-                  {formatClockTime(now)}
-                </p>
-                <p className="mt-1.5 text-xs font-medium capitalize text-[#F1ECDF] drop-shadow-[0_2px_10px_rgba(0,0,0,0.72)]">
-                  {formatClockDate(now)}
-                </p>
-              </div>
-
-              {/* Mobile Portrait Switcher Row */}
-              <div className="absolute bottom-3 inset-x-0 px-4 flex items-center justify-center gap-1.5">
-                {LOCK_SCREEN_PORTRAITS.map((item) => {
-                  const active = selection === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => handleSelectPortrait(item.id)}
-                      aria-label={item.label}
-                      aria-pressed={active}
-                      className={`h-8 w-7 rounded-md overflow-hidden border transition-all cursor-pointer shrink-0 ${
-                        active
-                          ? 'border-[#D4A364] ring-2 ring-[#D4A364]/45 scale-105'
-                          : 'border-white/30 opacity-80'
-                      }`}
-                    >
-                      <img
-                        src={item.src}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                        className={`w-full h-full object-cover ${item.objectPosition}`}
-                      />
-                    </button>
-                  );
-                })}
+              <div className="relative">
+                <label htmlFor="sora-access-password" className="sr-only">
+                  {mode === 'setup'
+                    ? 'Nouveau mot de passe'
+                    : 'Mot de passe de Babacar'}
+                </label>
+                <input
+                  id="sora-access-password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete={
+                    mode === 'setup' ? 'new-password' : 'current-password'
+                  }
+                  autoFocus
+                  required
+                  minLength={mode === 'setup' ? 6 : 1}
+                  maxLength={128}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={
+                    mode === 'setup'
+                      ? 'Nouveau mot de passe'
+                      : 'Entrez le mot de passe'
+                  }
+                  className="w-full min-h-[44px] pl-3.5 pr-10 py-2 text-sm rounded-xl bg-white/[0.06] hover:bg-white/[0.1] focus:bg-white/[0.12] border border-white/40 focus:border-[#F3D59B] text-white placeholder:text-white/65 backdrop-blur-[3px] focus:outline-none transition-colors"
+                />
                 <button
                   type="button"
-                  onClick={() => handleSelectPortrait('auto')}
-                  aria-pressed={selection === 'auto'}
-                  className={`h-8 px-2 rounded-md text-[10.5px] font-medium border backdrop-blur-md cursor-pointer shrink-0 ${
-                    selection === 'auto'
-                      ? 'bg-[#0F766E]/90 border-[#2DD4BF]/70 text-white'
-                      : 'bg-black/45 border-white/25 text-white/90'
-                  }`}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={
+                    showPassword
+                      ? 'Masquer le mot de passe'
+                      : 'Afficher le mot de passe'
+                  }
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 inline-flex items-center justify-center rounded-lg text-white/75 hover:text-white cursor-pointer transition-colors"
                 >
-                  Auto
-                </button>
-                <button
-                  type="button"
-                  onClick={handleToggleEffects}
-                  aria-label="Activer ou couper les flocons et lueurs"
-                  className="h-8 w-8 rounded-md bg-black/45 border border-white/25 text-white inline-flex items-center justify-center cursor-pointer shrink-0"
-                >
-                  {activePortrait.effect === 'snow' ? (
-                    <Snowflake
-                      className={`w-3.5 h-3.5 ${
-                        effectsEnabled ? 'text-[#BAE6FD]' : 'text-white/45'
-                      }`}
-                    />
+                  {showPassword ? (
+                    <EyeOff className="w-4 h-4" />
                   ) : (
-                    <Sparkles
-                      className={`w-3.5 h-3.5 ${
-                        effectsEnabled ? 'text-[#F3D59B]' : 'text-white/45'
-                      }`}
-                    />
+                    <Eye className="w-4 h-4" />
                   )}
                 </button>
               </div>
-            </div>
-          )}
 
-          <div className="relative z-10 flex flex-col items-center text-center">
-            {/* Framed Duo Portraits facing each other */}
-            <div
-              className="relative flex items-center justify-center gap-3.5 sm:gap-5 px-5 py-3.5 rounded-2xl bg-white/[0.03] border border-[#D4A364]/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
-              aria-label="Portraits de Babacar et Sora"
-            >
-              <div className="flex flex-col items-center gap-1.5">
-                <div className="relative p-[2.5px] rounded-full bg-gradient-to-tr from-[#2B4E8A] via-[#2DD4BF]/70 to-[#D4A364] shadow-[0_10px_24px_rgba(0,0,0,0.4)]">
-                  <div className="rounded-full overflow-hidden bg-[#101A28] p-[2px]">
-                    <BabacarAvatar size="lg" facing="right" />
-                  </div>
-                </div>
-                <span className="text-xs font-medium tracking-[0.02em] text-[#E6E2D8]">
-                  Babacar
-                </span>
-              </div>
-
-              <SanctuaryCrest mode={mode} />
-
-              <div className="flex flex-col items-center gap-1.5">
-                <div className="relative p-[2.5px] rounded-full bg-gradient-to-tr from-[#0F766E] via-[#2DD4BF] to-[#D4A364] shadow-[0_10px_24px_rgba(0,0,0,0.4)]">
-                  <div className="rounded-full overflow-hidden bg-[#0E1E21] p-[2px]">
-                    <SoraAvatar size="lg" pose="dialogue" facing="left" />
-                  </div>
-                </div>
-                <span className="text-xs font-medium tracking-[0.02em] text-[#E6E2D8]">
-                  Sora
-                </span>
-              </div>
-            </div>
-
-            <div className="mt-5 flex items-center gap-2.5 text-[11px] font-medium tracking-[0.06em] text-[#E2C088]">
-              <span className="h-px w-6 bg-gradient-to-r from-transparent to-[#D4A364]/70" />
-              <span>{mood.greeting}</span>
-              <span className="h-px w-6 bg-gradient-to-l from-transparent to-[#D4A364]/70" />
-            </div>
-
-            {mode === 'loading' ? (
-              <div className="mt-3 space-y-2">
-                <h1 className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-[#FBF8F1]">
-                  Vérification de l’accès...
-                </h1>
-                <p className="text-sm text-[#A9B5C2] leading-relaxed">
-                  Un instant, nous préparons votre espace sécurisé.
-                </p>
-              </div>
-            ) : mode === 'setup' ? (
-              <>
-                <h1 className="mt-2 font-display text-2xl sm:text-[26px] font-semibold tracking-tight text-[#FBF8F1]">
-                  Créez votre mot de passe
-                </h1>
-                <p className="mt-2 text-[13.5px] text-[#B4C0CC] leading-relaxed max-w-sm">
-                  Définissez manuellement le mot de passe d’accès à votre espace
-                  de discussion avec Sora. Une fois enregistré, personne d’autre
-                  ne pourra créer de mot de passe ni entrer sans celui-ci.
-                </p>
-              </>
-            ) : (
-              <>
-                <h1 className="mt-2 font-display text-2xl sm:text-[26px] font-semibold tracking-tight text-[#FBF8F1]">
-                  {unlocking ? 'Bienvenue Babacar…' : 'Accès verrouillé'}
-                </h1>
-                <p className="mt-2 text-[13.5px] text-[#B4C0CC] leading-relaxed max-w-sm">
-                  {unlocking
-                    ? 'Ouverture de votre espace privé avec Sora.'
-                    : 'Saisissez le mot de passe défini par Babacar pour ouvrir l’espace de discussion avec Sora.'}
-                </p>
-              </>
-            )}
-          </div>
-
-          {mode !== 'loading' && (
-            <form onSubmit={handleSubmit} className="relative z-10 mt-6 space-y-4">
-              <div>
-                <label
-                  htmlFor="sora-access-password"
-                  className="block text-xs font-medium text-[#D9DFDF] mb-1.5"
-                >
-                  {mode === 'setup'
-                    ? 'Nouveau mot de passe (6 caractères min.)'
-                    : 'Mot de passe de Babacar'}
-                </label>
+              {mode === 'setup' && (
                 <div className="relative">
+                  <label htmlFor="sora-access-confirm" className="sr-only">
+                    Confirmer le mot de passe
+                  </label>
                   <input
-                    id="sora-access-password"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete={
-                      mode === 'setup' ? 'new-password' : 'current-password'
-                    }
-                    autoFocus
+                    id="sora-access-confirm"
+                    type={showConfirm ? 'text' : 'password'}
+                    autoComplete="new-password"
                     required
-                    minLength={mode === 'setup' ? 6 : 1}
+                    minLength={6}
                     maxLength={128}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder={
-                      mode === 'setup'
-                        ? 'Choisissez un mot de passe solide'
-                        : 'Entrez le mot de passe'
-                    }
-                    className="w-full min-h-[48px] pl-4 pr-11 py-2.5 text-sm rounded-xl bg-[#09101A]/90 border border-[#2A3A4E] text-[#FBF8F1] placeholder:text-[#6E8095] focus:outline-none focus:border-[#D4A364]/80 focus:shadow-[0_0_0_3px_rgba(212,163,100,0.14)] transition-all"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Confirmer le mot de passe"
+                    className="w-full min-h-[44px] pl-3.5 pr-10 py-2 text-sm rounded-xl bg-white/[0.06] hover:bg-white/[0.1] focus:bg-white/[0.12] border border-white/40 focus:border-[#F3D59B] text-white placeholder:text-white/65 backdrop-blur-[3px] focus:outline-none transition-colors"
                   />
                   <button
                     type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
+                    onClick={() => setShowConfirm((prev) => !prev)}
                     aria-label={
-                      showPassword
-                        ? 'Masquer le mot de passe'
-                        : 'Afficher le mot de passe'
+                      showConfirm
+                        ? 'Masquer la confirmation'
+                        : 'Afficher la confirmation'
                     }
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 inline-flex items-center justify-center rounded-lg text-[#8A9BB0] hover:text-[#F5EFE2] cursor-pointer transition-colors"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 inline-flex items-center justify-center rounded-lg text-white/75 hover:text-white cursor-pointer transition-colors"
                   >
-                    {showPassword ? (
+                    {showConfirm ? (
                       <EyeOff className="w-4 h-4" />
                     ) : (
                       <Eye className="w-4 h-4" />
                     )}
                   </button>
                 </div>
-              </div>
-
-              {mode === 'setup' && (
-                <div>
-                  <label
-                    htmlFor="sora-access-confirm"
-                    className="block text-xs font-medium text-[#D9DFDF] mb-1.5"
-                  >
-                    Confirmer le mot de passe
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="sora-access-confirm"
-                      type={showConfirm ? 'text' : 'password'}
-                      autoComplete="new-password"
-                      required
-                      minLength={6}
-                      maxLength={128}
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Ressaisissez votre mot de passe"
-                      className="w-full min-h-[48px] pl-4 pr-11 py-2.5 text-sm rounded-xl bg-[#09101A]/90 border border-[#2A3A4E] text-[#FBF8F1] placeholder:text-[#6E8095] focus:outline-none focus:border-[#D4A364]/80 focus:shadow-[0_0_0_3px_rgba(212,163,100,0.14)] transition-all"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowConfirm((prev) => !prev)}
-                      aria-label={
-                        showConfirm
-                          ? 'Masquer la confirmation'
-                          : 'Afficher la confirmation'
-                      }
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 inline-flex items-center justify-center rounded-lg text-[#8A9BB0] hover:text-[#F5EFE2] cursor-pointer transition-colors"
-                    >
-                      {showConfirm ? (
-                        <EyeOff className="w-4 h-4" />
-                      ) : (
-                        <Eye className="w-4 h-4" />
-                      )}
-                    </button>
-                  </div>
-                </div>
               )}
+            </div>
 
-              {error && (
-                <div
-                  role="alert"
-                  className="rounded-xl bg-[#3D151B]/80 border border-[#E06C75]/45 px-3.5 py-2.5 text-xs text-[#FFD3D6] leading-relaxed"
-                >
-                  {error}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={submitting || unlocking}
-                className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold rounded-xl bg-gradient-to-r from-[#0F766E] via-[#126C72] to-[#1A3B63] text-[#FBF8F1] border border-[#D4A364]/35 hover:border-[#D4A364]/65 hover:brightness-110 disabled:opacity-60 transition-all shadow-[0_10px_28px_rgba(15,118,110,0.32),inset_0_1px_0_rgba(255,255,255,0.18)] cursor-pointer"
+            {error && (
+              <div
+                role="alert"
+                className="rounded-xl bg-[#4A1219]/75 border border-[#F87171]/60 px-3 py-2 text-xs text-white text-center backdrop-blur-[3px]"
               >
-                <ShieldCheck className="w-4 h-4 text-[#F3D59B] shrink-0" />
-                <span>
-                  {submitting
-                    ? 'Vérification...'
-                    : unlocking
-                    ? 'Ouverture...'
-                    : mode === 'setup'
-                    ? 'Définir le mot de passe et entrer'
-                    : 'Déverrouiller l’espace'}
-                </span>
-              </button>
+                {error}
+              </div>
+            )}
 
-              <p className="text-[11px] text-center text-[#8B9BAD] leading-relaxed pt-1">
-                {mode === 'setup'
-                  ? 'Conservez bien ce mot de passe : la création est unique et définitivement verrouillée ensuite.'
-                  : 'La création d’un nouveau mot de passe est désactivée : seul le mot de passe de Babacar donne accès.'}
-              </p>
-            </form>
-          )}
-        </section>
+            <button
+              type="submit"
+              disabled={submitting || unlocking}
+              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-xl bg-white/[0.14] hover:bg-white/[0.24] border border-[#F3D59B]/80 text-white backdrop-blur-[4px] disabled:opacity-60 transition-colors cursor-pointer"
+            >
+              <ShieldCheck className="w-4 h-4 text-[#F3D59B] shrink-0" />
+              <span>
+                {submitting
+                  ? 'Vérification...'
+                  : unlocking
+                  ? 'Ouverture...'
+                  : mode === 'setup'
+                  ? 'Définir le mot de passe et entrer'
+                  : 'Déverrouiller l’espace'}
+              </span>
+            </button>
+          </form>
+        )}
+
+        {/* Slideshow Footer: Landmark caption + 15-second progress segments */}
+        <div className="mt-3.5 pt-2.5 border-t border-white/15">
+          <div className="flex items-center justify-between gap-2 text-[11px] text-white/85">
+            <span className="truncate font-medium">
+              {activePortrait.label}
+              <span className="text-white/55 font-normal">
+                {' '}
+                · {activeIndex + 1}/{DUO_PORTRAITS.length}
+              </span>
+            </span>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => goToSlide(activeIndex - 1)}
+                aria-label="Photo précédente"
+                className="w-6 h-6 rounded-full hover:bg-white/15 inline-flex items-center justify-center text-white/80 hover:text-white transition-colors cursor-pointer"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => goToSlide(activeIndex + 1)}
+                aria-label="Photo suivante"
+                className="w-6 h-6 rounded-full hover:bg-white/15 inline-flex items-center justify-center text-white/80 hover:text-white transition-colors cursor-pointer"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div
+            role="group"
+            aria-label="Photos de Dakar (défilement automatique toutes les 15 secondes)"
+            className="mt-2 flex items-center gap-1.5"
+          >
+            {DUO_PORTRAITS.map((slide, idx) => {
+              const isActive = idx === activeIndex;
+              const isDone = idx < activeIndex;
+              return (
+                <button
+                  key={`dot-${slide.id}`}
+                  type="button"
+                  onClick={() => goToSlide(idx)}
+                  aria-label={`Afficher ${slide.label}`}
+                  aria-pressed={isActive}
+                  title={slide.label}
+                  className="group relative py-1.5 flex-1 cursor-pointer"
+                >
+                  <span className="block h-[3px] w-full rounded-full bg-white/25 group-hover:bg-white/40 overflow-hidden transition-colors">
+                    {isActive ? (
+                      <span
+                        key={`${slide.id}-${cycleKey}`}
+                        className={`block h-full w-full rounded-full bg-[#F3D59B] sora-slide-progress ${
+                          isPaused || unlocking ? 'sora-slide-paused' : ''
+                        }`}
+                      />
+                    ) : (
+                      <span
+                        className={`block h-full rounded-full bg-white/75 transition-all ${
+                          isDone ? 'w-full' : 'w-0'
+                        }`}
+                      />
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </main>
     </div>
   );

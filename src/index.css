@@ -407,6 +407,31 @@ html.dark .sora-motif-lagune {
   animation: sora-unlock-fade 460ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes sora-slide-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.sora-slide-progress {
+  transform-origin: left center;
+  animation: sora-slide-progress 15s linear both;
+}
+
+.sora-slide-paused {
+  animation-play-state: paused;
+}
+
+@media (min-width: 1024px) {
+  .sora-photo-mask-lg {
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
