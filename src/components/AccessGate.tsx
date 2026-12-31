@@ -80,7 +80,7 @@ export function AccessGate({
     return () => window.clearInterval(id);
   }, []);
 
-  // Auto-advance full-bleed Dakar landmark slideshow every 15 seconds
+  // Auto-advance clean background-free portrait slideshow every 15 seconds
   useEffect(() => {
     if (isPaused || unlocking) return;
     const timer = window.setTimeout(() => {
@@ -183,7 +183,7 @@ export function AccessGate({
               onError={() =>
                 setFailedIds((prev) => ({ ...prev, [slide.id]: true }))
               }
-              className={`absolute h-full w-full lg:w-auto lg:max-w-full object-cover lg:object-contain object-[50%_18%] lg:object-center transition-opacity duration-[1200ms] ease-out select-none ${
+              className={`absolute h-full w-full lg:w-auto lg:max-w-full object-cover lg:object-contain ${slide.objectPosition} lg:object-center transition-opacity duration-[1200ms] ease-out select-none ${
                 isActive ? 'opacity-100' : 'opacity-0'
               }`}
             />

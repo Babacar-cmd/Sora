@@ -1,29 +1,17 @@
-import winterPortrait from '../assets/images/babacar_sora_dakar_renaissance_1798705024829.jpg';
-import traditionalPortrait from '../assets/images/babacar_sora_goree_coat_1798706130548.jpg';
-import sunsetPortrait from '../assets/images/babacar_sora_mosquee_coat_1798706138620.jpg';
-import studioPortrait from '../assets/images/babacar_sora_theatre_coat_1798706132056.jpg';
-import autumnPortrait from '../assets/images/babacar_sora_dakar_independance_1798705029237.jpg';
-import atayaWelcomePortrait from '../assets/images/babacar_sora_ngor_coat_1798706131429.jpg';
-import phareLaughPortrait from '../assets/images/babacar_sora_2teeth_phare_1798715994397.jpg';
-import mcnLaughPortrait from '../assets/images/babacar_sora_2teeth_mcn_1798716000219.jpg';
-import lacRoseLaughPortrait from '../assets/images/babacar_sora_2teeth_lacrose_1798715995727.jpg';
-import cathedraleLaughPortrait from '../assets/images/babacar_sora_2teeth_cathedrale_1798715998100.jpg';
-import souvenirLaughPortrait from '../assets/images/babacar_sora_2teeth_souvenir_1798715997477.jpg';
-import almadiesLaughPortrait from '../assets/images/babacar_sora_2teeth_almadies_1798715997887.jpg';
+import terracottaPortrait from '../assets/images/babacar_sora_clean_terracotta_1798722125968.jpg';
+import rosePortrait from '../assets/images/babacar_sora_clean_rose_1798722126959.jpg';
+import sagePortrait from '../assets/images/babacar_sora_clean_sage_1798722129064.jpg';
+import anthracitePortrait from '../assets/images/babacar_sora_clean_anthracite_1798722131107.jpg';
+import plumPortrait from '../assets/images/babacar_sora_clean_plum_1798722130086.jpg';
+import chocolatePortrait from '../assets/images/babacar_sora_clean_chocolate_1798722130494.jpg';
 
 export type DuoPortraitId =
-  | 'winter-indigo'
-  | 'traditional-indigo'
-  | 'dakar-sunset'
-  | 'studio-work'
-  | 'autumn-gold'
-  | 'ataya-welcome'
-  | 'phare-mamelles'
-  | 'musee-civilisations'
-  | 'lac-rose'
-  | 'cathedrale-souvenir'
-  | 'place-souvenir'
-  | 'pointe-almadies';
+  | 'terracotta'
+  | 'bois-de-rose'
+  | 'vert-sauge'
+  | 'anthracite'
+  | 'prune'
+  | 'chocolat';
 
 export type DuoLockSelection = DuoPortraitId | 'auto';
 
@@ -42,162 +30,88 @@ export interface DuoPortraitItem {
 
 export const DUO_PORTRAITS: DuoPortraitItem[] = [
   {
-    id: 'winter-indigo',
-    label: 'Monument de la Renaissance',
-    shortLabel: 'Mamelles',
-    season: 'Crépuscule · Mamelles',
-    caption: 'Babacar et Sora en manteaux indigo devant le Monument de la Renaissance Africaine.',
-    src: winterPortrait,
+    id: 'terracotta',
+    label: 'Manteaux Terracotta',
+    shortLabel: 'Terracotta',
+    season: 'Babacar (24) & Sora (22)',
+    caption: 'Babacar et Sora en manteaux terracotta assortis, sans arrière-plan.',
+    src: terracottaPortrait,
     effect: 'gold',
-    objectPosition: 'object-[50%_14%]',
-    allowOnLock: true,
-    swatch: 'from-[#173061] via-[#1B4A73] to-[#2DD4BF]',
-  },
-  {
-    id: 'phare-mamelles',
-    label: 'Phare des Mamelles',
-    shortLabel: 'Phare',
-    season: 'Rires · Terracotta',
-    caption: 'Éclats de rire et complicité en manteaux terracotta devant le Phare des Mamelles.',
-    src: phareLaughPortrait,
-    effect: 'gold',
-    objectPosition: 'object-[50%_14%]',
+    objectPosition: 'object-[50%_24%]',
     allowOnLock: true,
     swatch: 'from-[#9A3B26] via-[#B85233] to-[#E2A96B]',
   },
   {
-    id: 'autumn-gold',
-    label: 'Place de l’Indépendance',
-    shortLabel: 'Plateau',
-    season: 'Lumière dorée · Plateau',
-    caption: 'Manteaux camel et écharpes crème sur la Place de l’Indépendance baignée d’or.',
-    src: autumnPortrait,
+    id: 'bois-de-rose',
+    label: 'Manteaux Bois de rose',
+    shortLabel: 'Bois de rose',
+    season: 'Babacar (24) & Sora (22)',
+    caption: 'Babacar et Sora en manteaux bois de rose assortis, sans arrière-plan.',
+    src: rosePortrait,
     effect: 'gold',
-    objectPosition: 'object-[50%_14%]',
-    allowOnLock: true,
-    swatch: 'from-[#B47B3D] via-[#D4A364] to-[#E9D7BC]',
-  },
-  {
-    id: 'lac-rose',
-    label: 'Lac Rose (Retba)',
-    shortLabel: 'Lac Rose',
-    season: 'Rires · Bois de rose',
-    caption: 'Bonheur partagé en manteaux bois de rose au bord des eaux scintillantes du Lac Rose.',
-    src: lacRoseLaughPortrait,
-    effect: 'gold',
-    objectPosition: 'object-[50%_14%]',
+    objectPosition: 'object-[50%_20%]',
     allowOnLock: true,
     swatch: 'from-[#B57B7B] via-[#C9968F] to-[#EFE2DD]',
   },
   {
-    id: 'traditional-indigo',
-    label: 'Île de Gorée',
-    shortLabel: 'Gorée',
-    season: 'Bordeaux · Gorée',
-    caption: 'Manteaux bordeaux et écharpes assorties dans une ruelle fleurie de l’île de Gorée.',
-    src: traditionalPortrait,
+    id: 'vert-sauge',
+    label: 'Manteaux Vert sauge',
+    shortLabel: 'Vert sauge',
+    season: 'Babacar (24) & Sora (22)',
+    caption: 'Babacar et Sora en manteaux vert sauge assortis, sans arrière-plan.',
+    src: sagePortrait,
     effect: 'gold',
-    objectPosition: 'object-[50%_14%]',
-    allowOnLock: true,
-    swatch: 'from-[#5B1829] via-[#7A2238] to-[#D4A364]',
-  },
-  {
-    id: 'cathedrale-souvenir',
-    label: 'Cathédrale du Souvenir Africain',
-    shortLabel: 'Cathédrale',
-    season: 'Rires · Vert sauge',
-    caption: 'Sourires rayonnants en manteaux vert sauge sous les arches de Dakar Plateau.',
-    src: cathedraleLaughPortrait,
-    effect: 'gold',
-    objectPosition: 'object-[50%_14%]',
+    objectPosition: 'object-[50%_22%]',
     allowOnLock: true,
     swatch: 'from-[#4F5D46] via-[#6B7A5E] to-[#E4D6BC]',
   },
   {
-    id: 'dakar-sunset',
-    label: 'Mosquée de la Divinité',
-    shortLabel: 'Ouakam',
-    season: 'Ivoire · Ouakam',
-    caption: 'Manteaux ivoire et écharpes crème devant la Mosquée de la Divinité au coucher du soleil.',
-    src: sunsetPortrait,
+    id: 'anthracite',
+    label: 'Manteaux Anthracite',
+    shortLabel: 'Anthracite',
+    season: 'Babacar (24) & Sora (22)',
+    caption: 'Babacar et Sora en manteaux anthracite assortis, sans arrière-plan.',
+    src: anthracitePortrait,
     effect: 'gold',
-    objectPosition: 'object-[50%_14%]',
-    allowOnLock: true,
-    swatch: 'from-[#E2A96B] via-[#EDE6D8] to-[#C8A476]',
-  },
-  {
-    id: 'musee-civilisations',
-    label: 'Musée des Civilisations Noires',
-    shortLabel: 'MCN',
-    season: 'Rires · Anthracite',
-    caption: 'Fous rires complices en manteaux anthracite devant le Musée des Civilisations Noires.',
-    src: mcnLaughPortrait,
-    effect: 'gold',
-    objectPosition: 'object-[50%_14%]',
+    objectPosition: 'object-[50%_22%]',
     allowOnLock: true,
     swatch: 'from-[#2A3342] via-[#3B4657] to-[#D4A364]',
   },
   {
-    id: 'studio-work',
-    label: 'Grand Théâtre National',
-    shortLabel: 'Théâtre',
-    season: 'Sarcelle · Dakar Plateau',
-    caption: 'Manteaux sarcelle et écharpes assorties devant le Grand Théâtre National de Dakar.',
-    src: studioPortrait,
+    id: 'prune',
+    label: 'Manteaux Prune',
+    shortLabel: 'Prune',
+    season: 'Babacar (24) & Sora (22)',
+    caption: 'Babacar et Sora en manteaux prune assortis, sans arrière-plan.',
+    src: plumPortrait,
     effect: 'gold',
-    objectPosition: 'object-[50%_14%]',
-    allowOnLock: true,
-    swatch: 'from-[#0F4C5C] via-[#166E72] to-[#C8A476]',
-  },
-  {
-    id: 'place-souvenir',
-    label: 'Place du Souvenir Africain',
-    shortLabel: 'Corniche',
-    season: 'Rires · Prune',
-    caption: 'Éclats de rire face à l’océan en manteaux prune à la Place du Souvenir Africain.',
-    src: souvenirLaughPortrait,
-    effect: 'gold',
-    objectPosition: 'object-[50%_14%]',
+    objectPosition: 'object-[50%_24%]',
     allowOnLock: true,
     swatch: 'from-[#4C1D3D] via-[#6A2B54] to-[#E6C29F]',
   },
   {
-    id: 'ataya-welcome',
-    label: 'Baie & Île de Ngor',
-    shortLabel: 'Ngor',
-    season: 'Émeraude · Ngor',
-    caption: 'Manteaux vert émeraude autour du thé ataya face à la baie de Ngor et ses pirogues.',
-    src: atayaWelcomePortrait,
+    id: 'chocolat',
+    label: 'Manteaux Chocolat',
+    shortLabel: 'Chocolat',
+    season: 'Babacar (24) & Sora (22)',
+    caption: 'Babacar et Sora en manteaux chocolat assortis, sans arrière-plan.',
+    src: chocolatePortrait,
     effect: 'gold',
-    objectPosition: 'object-[50%_24%]',
-    allowOnLock: false,
-    swatch: 'from-[#0F4D3F] via-[#1A6B56] to-[#D4A364]',
-  },
-  {
-    id: 'pointe-almadies',
-    label: 'Pointe des Almadies',
-    shortLabel: 'Almadies',
-    season: 'Rires · Chocolat',
-    caption: 'Joie complice en manteaux chocolat devant les rochers dorés de la Pointe des Almadies.',
-    src: almadiesLaughPortrait,
-    effect: 'gold',
-    objectPosition: 'object-[50%_14%]',
+    objectPosition: 'object-[50%_22%]',
     allowOnLock: true,
     swatch: 'from-[#4A2E21] via-[#63402F] to-[#E5B883]',
   },
 ];
 
 export const LOCK_SCREEN_PORTRAITS = DUO_PORTRAITS.filter((p) => p.allowOnLock);
-export const WELCOME_ATAYA_PORTRAIT = DUO_PORTRAITS.find(
-  (p) => p.id === 'ataya-welcome'
-)!;
+export const WELCOME_ATAYA_PORTRAIT = DUO_PORTRAITS[0];
 
 const STORAGE_SELECTED_KEY = 'sora_duo_portrait_v1';
 const STORAGE_FAVORITES_KEY = 'sora_duo_favorites_v1';
 const STORAGE_EFFECTS_KEY = 'sora_duo_effects_v1';
 
 export function loadSelectedDuoPortrait(): DuoLockSelection {
-  if (typeof window === 'undefined') return 'winter-indigo';
+  if (typeof window === 'undefined') return 'terracotta';
   try {
     const raw = window.localStorage.getItem(STORAGE_SELECTED_KEY);
     if (raw === 'auto') return 'auto';
@@ -207,7 +121,7 @@ export function loadSelectedDuoPortrait(): DuoLockSelection {
   } catch {
     // ignore storage errors
   }
-  return 'winter-indigo';
+  return 'terracotta';
 }
 
 export function saveSelectedDuoPortrait(selection: DuoLockSelection): void {
@@ -220,20 +134,21 @@ export function saveSelectedDuoPortrait(selection: DuoLockSelection): void {
 }
 
 export function loadFavoriteDuoPortraits(): DuoPortraitId[] {
-  if (typeof window === 'undefined') return ['winter-indigo', 'traditional-indigo'];
+  if (typeof window === 'undefined') return ['terracotta', 'bois-de-rose'];
   try {
     const raw = window.localStorage.getItem(STORAGE_FAVORITES_KEY);
-    if (!raw) return ['winter-indigo', 'traditional-indigo'];
+    if (!raw) return ['terracotta', 'bois-de-rose'];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      return parsed.filter((id): id is DuoPortraitId =>
+      const valid = parsed.filter((id): id is DuoPortraitId =>
         DUO_PORTRAITS.some((p) => p.id === id)
       );
+      if (valid.length > 0) return valid;
     }
   } catch {
     // ignore storage errors
   }
-  return ['winter-indigo', 'traditional-indigo'];
+  return ['terracotta', 'bois-de-rose'];
 }
 
 export function saveFavoriteDuoPortraits(ids: DuoPortraitId[]): void {
@@ -276,15 +191,15 @@ export function resolveActiveLockPortrait(
   }
   const hour = date.getHours();
   if (hour >= 6 && hour < 12) {
-    return LOCK_SCREEN_PORTRAITS.find((p) => p.id === 'studio-work')!;
+    return LOCK_SCREEN_PORTRAITS.find((p) => p.id === 'vert-sauge')!;
   }
   if (hour >= 12 && hour < 18) {
-    return LOCK_SCREEN_PORTRAITS.find((p) => p.id === 'dakar-sunset')!;
+    return LOCK_SCREEN_PORTRAITS.find((p) => p.id === 'terracotta')!;
   }
   if (hour >= 18 && hour < 22) {
-    return LOCK_SCREEN_PORTRAITS.find((p) => p.id === 'traditional-indigo')!;
+    return LOCK_SCREEN_PORTRAITS.find((p) => p.id === 'prune')!;
   }
-  return LOCK_SCREEN_PORTRAITS.find((p) => p.id === 'winter-indigo')!;
+  return LOCK_SCREEN_PORTRAITS.find((p) => p.id === 'anthracite')!;
 }
 
 export interface TimeOfDayMood {

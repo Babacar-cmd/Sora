@@ -3313,7 +3313,7 @@ export default function App() {
                             />
                             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/62 via-black/22 to-transparent" />
                             <span className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-[11px] font-medium text-white/95">
-                              <span>Babacar &amp; Sora · Ataya</span>
+                              <span>Babacar &amp; Sora</span>
                               <span className="text-[#F3D59B] group-hover:translate-x-0.5 transition-transform">
                                 Album →
                               </span>
