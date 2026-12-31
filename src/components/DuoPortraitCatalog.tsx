@@ -4,6 +4,12 @@ import sunsetPortrait from '../assets/images/babacar_sora_mosquee_coat_179870613
 import studioPortrait from '../assets/images/babacar_sora_theatre_coat_1798706132056.jpg';
 import autumnPortrait from '../assets/images/babacar_sora_dakar_independance_1798705029237.jpg';
 import atayaWelcomePortrait from '../assets/images/babacar_sora_ngor_coat_1798706131429.jpg';
+import phareLaughPortrait from '../assets/images/babacar_sora_laugh_phare_1798710195413.jpg';
+import mcnLaughPortrait from '../assets/images/babacar_sora_laugh_mcn_1798710196891.jpg';
+import lacRoseLaughPortrait from '../assets/images/babacar_sora_laugh_lacrose_1798710200264.jpg';
+import cathedraleLaughPortrait from '../assets/images/babacar_sora_laugh_cathedrale_1798710199130.jpg';
+import souvenirLaughPortrait from '../assets/images/babacar_sora_laugh_souvenir_1798710200646.jpg';
+import almadiesLaughPortrait from '../assets/images/babacar_sora_laugh_almadies_1798710201125.jpg';
 
 export type DuoPortraitId =
   | 'winter-indigo'
@@ -11,7 +17,13 @@ export type DuoPortraitId =
   | 'dakar-sunset'
   | 'studio-work'
   | 'autumn-gold'
-  | 'ataya-welcome';
+  | 'ataya-welcome'
+  | 'phare-mamelles'
+  | 'musee-civilisations'
+  | 'lac-rose'
+  | 'cathedrale-souvenir'
+  | 'place-souvenir'
+  | 'pointe-almadies';
 
 export type DuoLockSelection = DuoPortraitId | 'auto';
 
@@ -100,6 +112,78 @@ export const DUO_PORTRAITS: DuoPortraitItem[] = [
     objectPosition: 'object-[50%_24%]',
     allowOnLock: false,
     swatch: 'from-[#0F4D3F] via-[#1A6B56] to-[#D4A364]',
+  },
+  {
+    id: 'phare-mamelles',
+    label: 'Phare des Mamelles',
+    shortLabel: 'Phare',
+    season: 'Rires · Terracotta',
+    caption: 'Éclats de rire et complicité en manteaux terracotta devant le Phare des Mamelles.',
+    src: phareLaughPortrait,
+    effect: 'gold',
+    objectPosition: 'object-[50%_14%]',
+    allowOnLock: true,
+    swatch: 'from-[#9A3B26] via-[#B85233] to-[#E2A96B]',
+  },
+  {
+    id: 'musee-civilisations',
+    label: 'Musée des Civilisations Noires',
+    shortLabel: 'MCN',
+    season: 'Rires · Anthracite',
+    caption: 'Fous rires complices en manteaux anthracite devant le Musée des Civilisations Noires.',
+    src: mcnLaughPortrait,
+    effect: 'gold',
+    objectPosition: 'object-[50%_14%]',
+    allowOnLock: true,
+    swatch: 'from-[#2A3342] via-[#3B4657] to-[#D4A364]',
+  },
+  {
+    id: 'lac-rose',
+    label: 'Lac Rose (Retba)',
+    shortLabel: 'Lac Rose',
+    season: 'Rires · Bois de rose',
+    caption: 'Bonheur partagé en manteaux bois de rose au bord des eaux scintillantes du Lac Rose.',
+    src: lacRoseLaughPortrait,
+    effect: 'gold',
+    objectPosition: 'object-[50%_14%]',
+    allowOnLock: true,
+    swatch: 'from-[#B57B7B] via-[#C9968F] to-[#EFE2DD]',
+  },
+  {
+    id: 'cathedrale-souvenir',
+    label: 'Cathédrale du Souvenir Africain',
+    shortLabel: 'Cathédrale',
+    season: 'Rires · Vert sauge',
+    caption: 'Sourires rayonnants en manteaux vert sauge sous les arches de Dakar Plateau.',
+    src: cathedraleLaughPortrait,
+    effect: 'gold',
+    objectPosition: 'object-[50%_14%]',
+    allowOnLock: true,
+    swatch: 'from-[#4F5D46] via-[#6B7A5E] to-[#E4D6BC]',
+  },
+  {
+    id: 'place-souvenir',
+    label: 'Place du Souvenir Africain',
+    shortLabel: 'Corniche',
+    season: 'Rires · Prune',
+    caption: 'Éclats de rire face à l’océan en manteaux prune à la Place du Souvenir Africain.',
+    src: souvenirLaughPortrait,
+    effect: 'gold',
+    objectPosition: 'object-[50%_14%]',
+    allowOnLock: true,
+    swatch: 'from-[#4C1D3D] via-[#6A2B54] to-[#E6C29F]',
+  },
+  {
+    id: 'pointe-almadies',
+    label: 'Pointe des Almadies',
+    shortLabel: 'Almadies',
+    season: 'Rires · Chocolat',
+    caption: 'Joie complice en manteaux chocolat devant les rochers dorés de la Pointe des Almadies.',
+    src: almadiesLaughPortrait,
+    effect: 'gold',
+    objectPosition: 'object-[50%_14%]',
+    allowOnLock: true,
+    swatch: 'from-[#4A2E21] via-[#63402F] to-[#E5B883]',
   },
 ];
 

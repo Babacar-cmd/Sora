@@ -491,7 +491,7 @@ export function AccessGate({
           <div
             role="group"
             aria-label="Photos de Dakar (défilement automatique toutes les 15 secondes)"
-            className="mt-2 flex items-center gap-1.5"
+            className="mt-2 flex items-center gap-1"
           >
             {DUO_PORTRAITS.map((slide, idx) => {
               const isActive = idx === activeIndex;
