@@ -1,9 +1,9 @@
-import winterPortrait from '../assets/images/babacar_sora_winter_master_1798681440538.jpg';
-import traditionalPortrait from '../assets/images/babacar_sora_traditional_master_1798681442394.jpg';
-import sunsetPortrait from '../assets/images/babacar_sora_dakar_master_1798681444688.jpg';
-import studioPortrait from '../assets/images/babacar_sora_studio_master_1798681444660.jpg';
-import autumnPortrait from '../assets/images/babacar_sora_autumn_slim_1798681125145.jpg';
-import atayaWelcomePortrait from '../assets/images/babacar_sora_ataya_master_1798681444600.jpg';
+import winterPortrait from '../assets/images/babacar_sora_dakar_renaissance_1798705024829.jpg';
+import traditionalPortrait from '../assets/images/babacar_sora_dakar_goree_1798705026121.jpg';
+import sunsetPortrait from '../assets/images/babacar_sora_dakar_mosquee_1798705027553.jpg';
+import studioPortrait from '../assets/images/babacar_sora_dakar_theatre_1798705029746.jpg';
+import autumnPortrait from '../assets/images/babacar_sora_dakar_independance_1798705029237.jpg';
+import atayaWelcomePortrait from '../assets/images/babacar_sora_dakar_ngor_1798705034008.jpg';
 
 export type DuoPortraitId =
   | 'winter-indigo'
@@ -31,73 +31,73 @@ export interface DuoPortraitItem {
 export const DUO_PORTRAITS: DuoPortraitItem[] = [
   {
     id: 'winter-indigo',
-    label: 'Hiver indigo',
-    shortLabel: 'Hiver',
-    season: 'Hiver',
-    caption: 'Babacar et Sora en manteaux d’hiver indigo assortis, au crépuscule.',
+    label: 'Monument de la Renaissance',
+    shortLabel: 'Mamelles',
+    season: 'Crépuscule · Mamelles',
+    caption: 'Babacar et Sora en manteaux indigo devant le Monument de la Renaissance Africaine.',
     src: winterPortrait,
-    effect: 'snow',
-    objectPosition: 'object-[50%_10%]',
+    effect: 'gold',
+    objectPosition: 'object-[50%_14%]',
     allowOnLock: true,
     swatch: 'from-[#173061] via-[#1B4A73] to-[#2DD4BF]',
   },
   {
     id: 'traditional-indigo',
-    label: 'Traditionnel indigo & or',
-    shortLabel: 'Indigo',
-    season: 'Fête & tradition',
-    caption: 'Tenues sénégalaises tissées indigo assorties, lumière dorée.',
+    label: 'Île de Gorée',
+    shortLabel: 'Gorée',
+    season: 'Tradition · Gorée',
+    caption: 'Tenues sénégalaises indigo assorties dans une ruelle fleurie de l’île de Gorée.',
     src: traditionalPortrait,
     effect: 'gold',
-    objectPosition: 'object-[50%_10%]',
+    objectPosition: 'object-[50%_14%]',
     allowOnLock: true,
     swatch: 'from-[#1E3A8A] via-[#0F2C6B] to-[#D4A364]',
   },
   {
     id: 'dakar-sunset',
-    label: 'Coucher de soleil à Dakar',
-    shortLabel: 'Dakar',
-    season: 'Été & bord de mer',
-    caption: 'Tenues en lin ivoire et sarcelle face à l’Atlantique doré.',
+    label: 'Mosquée de la Divinité',
+    shortLabel: 'Ouakam',
+    season: 'Coucher de soleil · Ouakam',
+    caption: 'Tenues en lin ivoire et sarcelle devant la Mosquée de la Divinité face à l’océan.',
     src: sunsetPortrait,
     effect: 'gold',
-    objectPosition: 'object-[50%_10%]',
+    objectPosition: 'object-[50%_14%]',
     allowOnLock: true,
     swatch: 'from-[#E2A96B] via-[#0F766E] to-[#E9DFC9]',
   },
   {
     id: 'studio-work',
-    label: 'Atelier & projets',
-    shortLabel: 'Atelier',
-    season: 'Travail & étude',
-    caption: 'Blazers sarcelle assortis dans un studio lumineux et serein.',
+    label: 'Grand Théâtre National',
+    shortLabel: 'Théâtre',
+    season: 'Matin · Dakar Plateau',
+    caption: 'Blazers sarcelle assortis sur l’esplanade du Grand Théâtre National de Dakar.',
     src: studioPortrait,
     effect: 'gold',
-    objectPosition: 'object-[50%_10%]',
+    objectPosition: 'object-[50%_14%]',
     allowOnLock: true,
     swatch: 'from-[#0F555E] via-[#166E72] to-[#C8A476]',
   },
   {
     id: 'autumn-gold',
-    label: 'Automne doré',
-    shortLabel: 'Automne',
-    season: 'Automne',
-    caption: 'Manteaux camel et écharpes crème dans une allée dorée.',
+    label: 'Place de l’Indépendance',
+    shortLabel: 'Plateau',
+    season: 'Lumière dorée · Plateau',
+    caption: 'Manteaux camel et écharpes crème sur la Place de l’Indépendance baignée d’or.',
     src: autumnPortrait,
     effect: 'gold',
-    objectPosition: 'object-[50%_10%]',
+    objectPosition: 'object-[50%_14%]',
     allowOnLock: true,
     swatch: 'from-[#B47B3D] via-[#D4A364] to-[#E9D7BC]',
   },
   {
     id: 'ataya-welcome',
-    label: 'Moment ataya',
-    shortLabel: 'Ataya',
-    season: 'Accueil du salon',
-    caption: 'Échange chaleureux autour du thé sénégalais dans le salon clair.',
+    label: 'Baie & Île de Ngor',
+    shortLabel: 'Ngor',
+    season: 'Accueil · Ngor',
+    caption: 'Moment ataya face à la baie de Ngor, son île et les pirogues colorées.',
     src: atayaWelcomePortrait,
     effect: 'gold',
-    objectPosition: 'object-[50%_28%]',
+    objectPosition: 'object-[50%_24%]',
     allowOnLock: false,
     swatch: 'from-[#EFE8D8] via-[#1E3A8A] to-[#C28B4E]',
   },
