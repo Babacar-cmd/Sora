@@ -1,7 +1,26 @@
-import { FormEvent, useState } from 'react';
-import { Eye, EyeOff, KeyRound, Lock, ShieldCheck } from 'lucide-react';
-import winterPortrait from '../assets/images/babacar_sora_winter_embrace_1798679100509.jpg';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
+import {
+  Clock,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  ShieldCheck,
+  Snowflake,
+  Sparkles,
+} from 'lucide-react';
 import { BabacarAvatar } from './BabacarAvatar';
+import {
+  DuoAmbientParticles,
+  LOCK_SCREEN_PORTRAITS,
+  getTimeOfDayMood,
+  loadDuoEffectsEnabled,
+  loadSelectedDuoPortrait,
+  resolveActiveLockPortrait,
+  saveDuoEffectsEnabled,
+  saveSelectedDuoPortrait,
+  type DuoLockSelection,
+} from './DuoPortraitCatalog';
 import { SoraAvatar } from './SoraAvatar';
 
 interface AccessGateProps {
@@ -58,7 +77,6 @@ function SanctuaryCrest({
   return (
     <div className="relative flex flex-col items-center justify-center shrink-0 -mt-6">
       <div className="relative flex items-center justify-center">
-        {/* Fine concentric brass/teal arcs */}
         <svg
           aria-hidden="true"
           width="58"
@@ -98,6 +116,29 @@ function SanctuaryCrest({
   );
 }
 
+function formatClockTime(date: Date): string {
+  try {
+    return new Intl.DateTimeFormat('fr-FR', {
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(date);
+  } catch {
+    return '';
+  }
+}
+
+function formatClockDate(date: Date): string {
+  try {
+    return new Intl.DateTimeFormat('fr-FR', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+    }).format(date);
+  } catch {
+    return '';
+  }
+}
+
 export function AccessGate({
   mode,
   onAuthenticated,
@@ -108,12 +149,49 @@ export function AccessGate({
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [unlocking, setUnlocking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [artError, setArtError] = useState(false);
+  const [now, setNow] = useState<Date>(() => new Date());
+  const [selection, setSelection] = useState<DuoLockSelection>(() =>
+    loadSelectedDuoPortrait()
+  );
+  const [effectsEnabled, setEffectsEnabled] = useState<boolean>(() =>
+    loadDuoEffectsEnabled()
+  );
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 20000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const activePortrait = useMemo(
+    () => resolveActiveLockPortrait(selection, now),
+    [selection, now]
+  );
+
+  const mood = useMemo(() => getTimeOfDayMood(now), [now]);
+
+  useEffect(() => {
+    setArtError(false);
+  }, [activePortrait.id]);
+
+  const handleSelectPortrait = (next: DuoLockSelection) => {
+    setSelection(next);
+    saveSelectedDuoPortrait(next);
+  };
+
+  const handleToggleEffects = () => {
+    setEffectsEnabled((prev) => {
+      const next = !prev;
+      saveDuoEffectsEnabled(next);
+      return next;
+    });
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (submitting || mode === 'loading') return;
+    if (submitting || unlocking || mode === 'loading') return;
 
     setError(null);
 
@@ -154,7 +232,6 @@ export function AccessGate({
               ? 'Impossible de créer le mot de passe.'
               : 'Mot de passe incorrect.')
         );
-        // If another request already defined the password, switch smoothly to login view
         if (res.status === 403 || res.status === 409) {
           setPassword('');
           setConfirmPassword('');
@@ -165,7 +242,11 @@ export function AccessGate({
 
       setPassword('');
       setConfirmPassword('');
-      onAuthenticated(data.token);
+      setUnlocking(true);
+      const token = data.token;
+      window.setTimeout(() => {
+        onAuthenticated(token);
+      }, 420);
     } catch {
       setError('Erreur réseau. Vérifiez votre connexion puis réessayez.');
     } finally {
@@ -174,37 +255,47 @@ export function AccessGate({
   };
 
   return (
-    <div className="relative min-h-[100dvh] w-full overflow-hidden bg-[#090F18] text-[#F5F2EA] flex items-center justify-center p-4 sm:p-6 lg:p-10">
-      {/* Full-bleed atmospheric backdrop */}
+    <div
+      className={`relative min-h-[100dvh] w-full overflow-hidden bg-[#090F18] text-[#F5F2EA] flex items-center justify-center p-4 sm:p-6 lg:p-10 ${
+        unlocking ? 'sora-unlocking' : ''
+      }`}
+    >
+      {/* Full-bleed atmospheric backdrop matching active portrait */}
       {!artError && (
         <img
-          src={winterPortrait}
+          src={activePortrait.src}
           alt=""
           aria-hidden="true"
           referrerPolicy="no-referrer"
           onError={() => setArtError(true)}
-          className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center scale-110 opacity-32 blur-xl select-none"
+          className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center scale-110 opacity-32 blur-xl select-none transition-opacity duration-500"
         />
       )}
 
-      {/* Deep indigo / lagoon teal twilight veil over backdrop */}
+      {/* Time-of-day atmospheric lighting veil */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_22%_18%,rgba(30,58,95,0.68)_0%,rgba(9,15,24,0.88)_56%,rgba(5,10,16,0.96)_100%)]"
+        className={`pointer-events-none absolute inset-0 transition-all duration-700 ${mood.glowClass}`}
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_84%_82%,rgba(15,118,110,0.28)_0%,rgba(194,139,78,0.12)_35%,transparent_66%)]"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_84%_82%,rgba(15,118,110,0.26)_0%,rgba(194,139,78,0.12)_35%,transparent_66%)]"
       />
       {/* Signature woven diamond lattice texture */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 sora-motif-indigo opacity-60"
+        className="pointer-events-none absolute inset-0 sora-motif-indigo opacity-55"
+      />
+
+      {/* Subtle ambient snowflakes (winter) or golden motes (other portraits) */}
+      <DuoAmbientParticles
+        effect={activePortrait.effect}
+        enabled={effectsEnabled}
       />
 
       {/* Centerpiece Architectural Split Sanctuary Frame */}
-      <main className="relative z-10 w-full max-w-[960px] rounded-[28px] overflow-hidden border border-[#D4A364]/28 bg-[#0C141F]/88 backdrop-blur-xl shadow-[0_32px_90px_rgba(0,0,0,0.68),0_0_0_1px_rgba(255,255,255,0.05)_inset] grid grid-cols-1 lg:grid-cols-12 items-stretch">
-        {/* Top woven royal accent ribbon (indigo -> lagoon teal -> brushed gold) */}
+      <main className="relative z-10 w-full max-w-[980px] rounded-[28px] overflow-hidden border border-[#D4A364]/28 bg-[#0C141F]/88 backdrop-blur-xl shadow-[0_32px_90px_rgba(0,0,0,0.68),0_0_0_1px_rgba(255,255,255,0.05)_inset] grid grid-cols-1 lg:grid-cols-12 items-stretch">
+        {/* Top woven royal accent ribbon */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 top-0 h-[3px] z-30 bg-gradient-to-r from-[#3B6CB7] via-[#2DD4BF] to-[#D4A364]"
@@ -213,68 +304,235 @@ export function AccessGate({
         {/* Left Portrait Showcase Panel (Desktop) */}
         <section
           aria-label="Portrait de Babacar et Sora"
-          className="hidden lg:flex lg:col-span-6 relative min-h-[600px] overflow-hidden bg-gradient-to-br from-[#12223D] via-[#0E2B31] to-[#09121B]"
+          className="hidden lg:flex lg:col-span-6 relative min-h-[620px] overflow-hidden bg-gradient-to-br from-[#12223D] via-[#0E2B31] to-[#09121B]"
         >
           {!artError ? (
             <img
-              src={winterPortrait}
-              alt="Babacar et Sora debout en habits d’hiver indigo assortis, s’enlaçant avec un sourire doux"
+              key={activePortrait.id}
+              src={activePortrait.src}
+              alt={activePortrait.caption}
               referrerPolicy="no-referrer"
               onError={() => setArtError(true)}
-              className="absolute inset-0 w-full h-full object-cover object-[50%_18%]"
+              className={`absolute inset-0 w-full h-full object-cover ${activePortrait.objectPosition} sora-msg-enter`}
             />
           ) : (
             <div className="absolute inset-0 sora-motif-indigo opacity-80" />
           )}
 
-          {/* Soft bottom vignette strictly below the portrait for gentle caption legibility */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-[#070D16]/90 via-[#070D16]/42 to-transparent" />
+          {/* Ambient particles inside portrait frame too */}
+          <DuoAmbientParticles
+            effect={activePortrait.effect}
+            enabled={effectsEnabled}
+          />
+
+          {/* Soft bottom vignette strictly below portrait */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-52 bg-gradient-to-t from-[#070D16]/94 via-[#070D16]/58 to-transparent" />
           <div className="pointer-events-none absolute inset-y-0 right-0 w-16 bg-gradient-to-l from-[#0C141F]/55 to-transparent" />
 
-          {/* Subtle brass bottom corners only (clean open sky above their heads) */}
-          <BrassCorner className="absolute bottom-4 left-4 -rotate-90 opacity-65" />
+          {/* Discrete effects toggle at top-left of portrait */}
+          <button
+            type="button"
+            onClick={handleToggleEffects}
+            aria-pressed={effectsEnabled}
+            title={
+              effectsEnabled
+                ? 'Masquer les flocons / lueurs'
+                : 'Afficher les flocons / lueurs'
+            }
+            className="absolute top-4 left-4 z-20 w-9 h-9 rounded-full bg-black/38 backdrop-blur-md border border-white/15 text-[#F5EFE2] hover:bg-black/58 inline-flex items-center justify-center transition-colors cursor-pointer"
+          >
+            {activePortrait.effect === 'snow' ? (
+              <Snowflake
+                className={`w-4 h-4 ${
+                  effectsEnabled ? 'text-[#BAE6FD]' : 'text-white/45'
+                }`}
+              />
+            ) : (
+              <Sparkles
+                className={`w-4 h-4 ${
+                  effectsEnabled ? 'text-[#F3D59B]' : 'text-white/45'
+                }`}
+              />
+            )}
+          </button>
 
-          <div className="relative z-10 mt-auto w-full px-8 pb-7">
-            <div className="flex items-center gap-2 text-xs text-[#E8D5B0]/95 font-medium tracking-[0.02em]">
-              <span>Babacar &amp; Sora</span>
-              <span aria-hidden="true">·</span>
-              <span className="text-[#7CE8DA]">Français</span>
-              <span aria-hidden="true">·</span>
-              <span className="text-[#7CE8DA]">Wolof</span>
-              <span aria-hidden="true">·</span>
-              <span className="text-[#7CE8DA]">Anglais</span>
+          {/* Subtle brass corner bottom-left */}
+          <BrassCorner className="absolute bottom-4 left-4 -rotate-90 opacity-60 z-10" />
+
+          {/* Bottom caption + One-click portrait switcher */}
+          <div className="relative z-10 mt-auto w-full px-7 pb-6">
+            <div className="flex items-end justify-between gap-3">
+              <div>
+                <p className="text-xs font-medium text-[#7CE8DA] tracking-[0.02em]">
+                  {mood.momentLabel} · {activePortrait.label}
+                </p>
+                <p className="mt-1 text-xs text-[#E6E2D8]/90">
+                  Babacar &amp; Sora · Français · Wolof · Anglais
+                </p>
+              </div>
+              <div className="text-right shrink-0">
+                <span className="block font-display text-2xl font-semibold tracking-tight text-[#FBF8F1]/95 tabular-nums leading-none">
+                  {formatClockTime(now)}
+                </span>
+                <span className="mt-1 block text-[11px] font-medium capitalize text-[#E6E2D8]/85 leading-none">
+                  {formatClockDate(now)}
+                </span>
+              </div>
             </div>
-            <div className="mt-2 h-px w-20 bg-gradient-to-r from-[#D4A364] via-[#2DD4BF]/70 to-transparent" />
+
+            <div className="mt-3.5 h-px w-full bg-gradient-to-r from-[#D4A364]/65 via-[#2DD4BF]/35 to-transparent" />
+
+            {/* Compact Thumbnail Switcher */}
+            <div
+              role="group"
+              aria-label="Choisir la photo de l’écran verrouillé"
+              className="mt-3.5 flex items-center gap-1.5"
+            >
+              {LOCK_SCREEN_PORTRAITS.map((item) => {
+                const active = selection === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectPortrait(item.id)}
+                    title={item.label}
+                    aria-pressed={active}
+                    className={`relative h-11 w-9 rounded-lg overflow-hidden border transition-all cursor-pointer shrink-0 ${
+                      active
+                        ? 'border-[#D4A364] ring-2 ring-[#D4A364]/45 scale-105'
+                        : 'border-white/25 opacity-75 hover:opacity-100 hover:border-white/60'
+                    }`}
+                  >
+                    <img
+                      src={item.src}
+                      alt={item.shortLabel}
+                      referrerPolicy="no-referrer"
+                      className={`w-full h-full object-cover ${item.objectPosition}`}
+                    />
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => handleSelectPortrait('auto')}
+                aria-pressed={selection === 'auto'}
+                title="Changer automatiquement selon l’heure"
+                className={`ml-auto h-9 px-2.5 rounded-lg inline-flex items-center gap-1 text-[11px] font-medium border backdrop-blur-md transition-colors cursor-pointer shrink-0 ${
+                  selection === 'auto'
+                    ? 'bg-[#0F766E]/90 border-[#2DD4BF]/70 text-white'
+                    : 'bg-black/35 border-white/20 text-[#E6E2D8] hover:bg-black/55'
+                }`}
+              >
+                <Clock className="w-3 h-3" />
+                <span>Auto</span>
+              </button>
+            </div>
           </div>
         </section>
 
         {/* Right Vault Access Panel */}
         <section className="relative lg:col-span-6 p-6 sm:p-10 lg:p-11 flex flex-col justify-center bg-[radial-gradient(ellipse_at_top_right,rgba(45,212,191,0.08)_0%,rgba(12,20,31,0)_55%),radial-gradient(ellipse_at_bottom_left,rgba(212,163,100,0.08)_0%,rgba(12,20,31,0)_58%)]">
-          {/* Subtle brass corners on right frame */}
+          {/* Subtle brass corners */}
           <BrassCorner className="absolute top-4 right-4 rotate-90 opacity-45" />
           <BrassCorner className="absolute bottom-4 left-4 -rotate-90 opacity-40 lg:hidden" />
 
-          {/* Mobile Portrait Header */}
+          {/* Mobile Lock-Screen Portrait Header with Elegant Clock & Date */}
           {!artError && (
-            <div className="lg:hidden relative -mx-6 -mt-6 sm:-mx-10 sm:-mt-10 mb-6 h-72 sm:h-80 overflow-hidden bg-[#0E1A2D]">
+            <div className="lg:hidden relative -mx-6 -mt-6 sm:-mx-10 sm:-mt-10 mb-5 h-[430px] sm:h-[480px] overflow-hidden bg-[#0E1A2D]">
               <img
-                src={winterPortrait}
-                alt="Babacar et Sora debout en habits d’hiver indigo assortis, s’enlaçant avec un sourire doux"
+                key={activePortrait.id}
+                src={activePortrait.src}
+                alt={activePortrait.caption}
                 referrerPolicy="no-referrer"
                 onError={() => setArtError(true)}
-                className="w-full h-full object-cover object-[50%_18%]"
+                className={`w-full h-full object-cover ${activePortrait.objectPosition}`}
               />
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#0C141F] via-[#0C141F]/50 to-transparent" />
+              <DuoAmbientParticles
+                effect={activePortrait.effect}
+                enabled={effectsEnabled}
+              />
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-48 bg-gradient-to-t from-[#0C141F] via-[#0C141F]/68 to-transparent" />
+
+              {/* Mobile Lock Screen Clock & Date centered below faces */}
+              <div className="absolute bottom-[62px] sm:bottom-[68px] inset-x-0 z-10 text-center px-4 select-none">
+                <p className="font-display text-[42px] sm:text-5xl font-semibold tracking-tight text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.68)] tabular-nums leading-none">
+                  {formatClockTime(now)}
+                </p>
+                <p className="mt-1.5 text-xs font-medium capitalize text-[#F1ECDF] drop-shadow-[0_2px_10px_rgba(0,0,0,0.72)]">
+                  {formatClockDate(now)}
+                </p>
+              </div>
+
+              {/* Mobile Portrait Switcher Row */}
+              <div className="absolute bottom-3 inset-x-0 px-4 flex items-center justify-center gap-1.5">
+                {LOCK_SCREEN_PORTRAITS.map((item) => {
+                  const active = selection === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleSelectPortrait(item.id)}
+                      aria-label={item.label}
+                      aria-pressed={active}
+                      className={`h-8 w-7 rounded-md overflow-hidden border transition-all cursor-pointer shrink-0 ${
+                        active
+                          ? 'border-[#D4A364] ring-2 ring-[#D4A364]/45 scale-105'
+                          : 'border-white/30 opacity-80'
+                      }`}
+                    >
+                      <img
+                        src={item.src}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className={`w-full h-full object-cover ${item.objectPosition}`}
+                      />
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => handleSelectPortrait('auto')}
+                  aria-pressed={selection === 'auto'}
+                  className={`h-8 px-2 rounded-md text-[10.5px] font-medium border backdrop-blur-md cursor-pointer shrink-0 ${
+                    selection === 'auto'
+                      ? 'bg-[#0F766E]/90 border-[#2DD4BF]/70 text-white'
+                      : 'bg-black/45 border-white/25 text-white/90'
+                  }`}
+                >
+                  Auto
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleEffects}
+                  aria-label="Activer ou couper les flocons et lueurs"
+                  className="h-8 w-8 rounded-md bg-black/45 border border-white/25 text-white inline-flex items-center justify-center cursor-pointer shrink-0"
+                >
+                  {activePortrait.effect === 'snow' ? (
+                    <Snowflake
+                      className={`w-3.5 h-3.5 ${
+                        effectsEnabled ? 'text-[#BAE6FD]' : 'text-white/45'
+                      }`}
+                    />
+                  ) : (
+                    <Sparkles
+                      className={`w-3.5 h-3.5 ${
+                        effectsEnabled ? 'text-[#F3D59B]' : 'text-white/45'
+                      }`}
+                    />
+                  )}
+                </button>
+              </div>
             </div>
           )}
 
           <div className="relative z-10 flex flex-col items-center text-center">
             {/* Framed Duo Portraits facing each other */}
             <div
-              className="relative flex items-center justify-center gap-3.5 sm:gap-5 px-5 py-4 rounded-2xl bg-white/[0.03] border border-[#D4A364]/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
+              className="relative flex items-center justify-center gap-3.5 sm:gap-5 px-5 py-3.5 rounded-2xl bg-white/[0.03] border border-[#D4A364]/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
               aria-label="Portraits de Babacar et Sora"
             >
-              <div className="flex flex-col items-center gap-2">
+              <div className="flex flex-col items-center gap-1.5">
                 <div className="relative p-[2.5px] rounded-full bg-gradient-to-tr from-[#2B4E8A] via-[#2DD4BF]/70 to-[#D4A364] shadow-[0_10px_24px_rgba(0,0,0,0.4)]">
                   <div className="rounded-full overflow-hidden bg-[#101A28] p-[2px]">
                     <BabacarAvatar size="lg" facing="right" />
@@ -287,7 +545,7 @@ export function AccessGate({
 
               <SanctuaryCrest mode={mode} />
 
-              <div className="flex flex-col items-center gap-2">
+              <div className="flex flex-col items-center gap-1.5">
                 <div className="relative p-[2.5px] rounded-full bg-gradient-to-tr from-[#0F766E] via-[#2DD4BF] to-[#D4A364] shadow-[0_10px_24px_rgba(0,0,0,0.4)]">
                   <div className="rounded-full overflow-hidden bg-[#0E1E21] p-[2px]">
                     <SoraAvatar size="lg" pose="dialogue" facing="left" />
@@ -299,9 +557,9 @@ export function AccessGate({
               </div>
             </div>
 
-            <div className="mt-6 flex items-center gap-2.5 text-[11px] font-medium tracking-[0.06em] text-[#E2C088]">
+            <div className="mt-5 flex items-center gap-2.5 text-[11px] font-medium tracking-[0.06em] text-[#E2C088]">
               <span className="h-px w-6 bg-gradient-to-r from-transparent to-[#D4A364]/70" />
-              <span>Espace privé · Babacar &amp; Sora</span>
+              <span>{mood.greeting}</span>
               <span className="h-px w-6 bg-gradient-to-l from-transparent to-[#D4A364]/70" />
             </div>
 
@@ -316,7 +574,7 @@ export function AccessGate({
               </div>
             ) : mode === 'setup' ? (
               <>
-                <h1 className="mt-2.5 font-display text-2xl sm:text-[26px] font-semibold tracking-tight text-[#FBF8F1]">
+                <h1 className="mt-2 font-display text-2xl sm:text-[26px] font-semibold tracking-tight text-[#FBF8F1]">
                   Créez votre mot de passe
                 </h1>
                 <p className="mt-2 text-[13.5px] text-[#B4C0CC] leading-relaxed max-w-sm">
@@ -327,19 +585,20 @@ export function AccessGate({
               </>
             ) : (
               <>
-                <h1 className="mt-2.5 font-display text-2xl sm:text-[26px] font-semibold tracking-tight text-[#FBF8F1]">
-                  Accès verrouillé
+                <h1 className="mt-2 font-display text-2xl sm:text-[26px] font-semibold tracking-tight text-[#FBF8F1]">
+                  {unlocking ? 'Bienvenue Babacar…' : 'Accès verrouillé'}
                 </h1>
                 <p className="mt-2 text-[13.5px] text-[#B4C0CC] leading-relaxed max-w-sm">
-                  Saisissez le mot de passe défini par Babacar pour ouvrir
-                  l’espace de discussion avec Sora.
+                  {unlocking
+                    ? 'Ouverture de votre espace privé avec Sora.'
+                    : 'Saisissez le mot de passe défini par Babacar pour ouvrir l’espace de discussion avec Sora.'}
                 </p>
               </>
             )}
           </div>
 
           {mode !== 'loading' && (
-            <form onSubmit={handleSubmit} className="relative z-10 mt-7 space-y-4">
+            <form onSubmit={handleSubmit} className="relative z-10 mt-6 space-y-4">
               <div>
                 <label
                   htmlFor="sora-access-password"
@@ -440,13 +699,15 @@ export function AccessGate({
 
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || unlocking}
                 className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold rounded-xl bg-gradient-to-r from-[#0F766E] via-[#126C72] to-[#1A3B63] text-[#FBF8F1] border border-[#D4A364]/35 hover:border-[#D4A364]/65 hover:brightness-110 disabled:opacity-60 transition-all shadow-[0_10px_28px_rgba(15,118,110,0.32),inset_0_1px_0_rgba(255,255,255,0.18)] cursor-pointer"
               >
                 <ShieldCheck className="w-4 h-4 text-[#F3D59B] shrink-0" />
                 <span>
                   {submitting
                     ? 'Vérification...'
+                    : unlocking
+                    ? 'Ouverture...'
                     : mode === 'setup'
                     ? 'Définir le mot de passe et entrer'
                     : 'Déverrouiller l’espace'}

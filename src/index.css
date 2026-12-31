@@ -346,6 +346,67 @@ html.dark .sora-motif-lagune {
   background-repeat: repeat;
 }
 
+/* Delicate compositor-only ambient snowfall & golden motes for Babacar & Sora portraits */
+@keyframes sora-snow-fall {
+  0% {
+    transform: translate3d(0, -8vh, 0) scale(0.85);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.72;
+  }
+  88% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(26px, 108vh, 0) scale(1);
+    opacity: 0;
+  }
+}
+
+@keyframes sora-mote-drift {
+  0% {
+    transform: translate3d(0, 6vh, 0) scale(0.75);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.6;
+  }
+  75% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translate3d(-22px, -32vh, 0) scale(1.1);
+    opacity: 0;
+  }
+}
+
+@keyframes sora-unlock-fade {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.035);
+    filter: blur(4px);
+  }
+}
+
+.sora-snow-flake {
+  animation: sora-snow-fall linear infinite;
+  will-change: transform, opacity;
+}
+
+.sora-gold-mote {
+  animation: sora-mote-drift ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.sora-unlocking {
+  animation: sora-unlock-fade 460ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

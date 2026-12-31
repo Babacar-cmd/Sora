@@ -1,0 +1,315 @@
+import winterPortrait from '../assets/images/babacar_sora_winter_master_1798681440538.jpg';
+import traditionalPortrait from '../assets/images/babacar_sora_traditional_master_1798681442394.jpg';
+import sunsetPortrait from '../assets/images/babacar_sora_dakar_master_1798681444688.jpg';
+import studioPortrait from '../assets/images/babacar_sora_studio_master_1798681444660.jpg';
+import autumnPortrait from '../assets/images/babacar_sora_autumn_slim_1798681125145.jpg';
+import atayaWelcomePortrait from '../assets/images/babacar_sora_ataya_master_1798681444600.jpg';
+
+export type DuoPortraitId =
+  | 'winter-indigo'
+  | 'traditional-indigo'
+  | 'dakar-sunset'
+  | 'studio-work'
+  | 'autumn-gold'
+  | 'ataya-welcome';
+
+export type DuoLockSelection = DuoPortraitId | 'auto';
+
+export interface DuoPortraitItem {
+  id: DuoPortraitId;
+  label: string;
+  shortLabel: string;
+  season: string;
+  caption: string;
+  src: string;
+  effect: 'snow' | 'gold';
+  objectPosition: string;
+  allowOnLock: boolean;
+  swatch: string;
+}
+
+export const DUO_PORTRAITS: DuoPortraitItem[] = [
+  {
+    id: 'winter-indigo',
+    label: 'Hiver indigo',
+    shortLabel: 'Hiver',
+    season: 'Hiver',
+    caption: 'Babacar et Sora en manteaux d’hiver indigo assortis, au crépuscule.',
+    src: winterPortrait,
+    effect: 'snow',
+    objectPosition: 'object-[50%_10%]',
+    allowOnLock: true,
+    swatch: 'from-[#173061] via-[#1B4A73] to-[#2DD4BF]',
+  },
+  {
+    id: 'traditional-indigo',
+    label: 'Traditionnel indigo & or',
+    shortLabel: 'Indigo',
+    season: 'Fête & tradition',
+    caption: 'Tenues sénégalaises tissées indigo assorties, lumière dorée.',
+    src: traditionalPortrait,
+    effect: 'gold',
+    objectPosition: 'object-[50%_10%]',
+    allowOnLock: true,
+    swatch: 'from-[#1E3A8A] via-[#0F2C6B] to-[#D4A364]',
+  },
+  {
+    id: 'dakar-sunset',
+    label: 'Coucher de soleil à Dakar',
+    shortLabel: 'Dakar',
+    season: 'Été & bord de mer',
+    caption: 'Tenues en lin ivoire et sarcelle face à l’Atlantique doré.',
+    src: sunsetPortrait,
+    effect: 'gold',
+    objectPosition: 'object-[50%_10%]',
+    allowOnLock: true,
+    swatch: 'from-[#E2A96B] via-[#0F766E] to-[#E9DFC9]',
+  },
+  {
+    id: 'studio-work',
+    label: 'Atelier & projets',
+    shortLabel: 'Atelier',
+    season: 'Travail & étude',
+    caption: 'Blazers sarcelle assortis dans un studio lumineux et serein.',
+    src: studioPortrait,
+    effect: 'gold',
+    objectPosition: 'object-[50%_10%]',
+    allowOnLock: true,
+    swatch: 'from-[#0F555E] via-[#166E72] to-[#C8A476]',
+  },
+  {
+    id: 'autumn-gold',
+    label: 'Automne doré',
+    shortLabel: 'Automne',
+    season: 'Automne',
+    caption: 'Manteaux camel et écharpes crème dans une allée dorée.',
+    src: autumnPortrait,
+    effect: 'gold',
+    objectPosition: 'object-[50%_10%]',
+    allowOnLock: true,
+    swatch: 'from-[#B47B3D] via-[#D4A364] to-[#E9D7BC]',
+  },
+  {
+    id: 'ataya-welcome',
+    label: 'Moment ataya',
+    shortLabel: 'Ataya',
+    season: 'Accueil du salon',
+    caption: 'Échange chaleureux autour du thé sénégalais dans le salon clair.',
+    src: atayaWelcomePortrait,
+    effect: 'gold',
+    objectPosition: 'object-[50%_28%]',
+    allowOnLock: false,
+    swatch: 'from-[#EFE8D8] via-[#1E3A8A] to-[#C28B4E]',
+  },
+];
+
+export const LOCK_SCREEN_PORTRAITS = DUO_PORTRAITS.filter((p) => p.allowOnLock);
+export const WELCOME_ATAYA_PORTRAIT = DUO_PORTRAITS.find(
+  (p) => p.id === 'ataya-welcome'
+)!;
+
+const STORAGE_SELECTED_KEY = 'sora_duo_portrait_v1';
+const STORAGE_FAVORITES_KEY = 'sora_duo_favorites_v1';
+const STORAGE_EFFECTS_KEY = 'sora_duo_effects_v1';
+
+export function loadSelectedDuoPortrait(): DuoLockSelection {
+  if (typeof window === 'undefined') return 'winter-indigo';
+  try {
+    const raw = window.localStorage.getItem(STORAGE_SELECTED_KEY);
+    if (raw === 'auto') return 'auto';
+    if (LOCK_SCREEN_PORTRAITS.some((p) => p.id === raw)) {
+      return raw as DuoPortraitId;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'winter-indigo';
+}
+
+export function saveSelectedDuoPortrait(selection: DuoLockSelection): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(STORAGE_SELECTED_KEY, selection);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadFavoriteDuoPortraits(): DuoPortraitId[] {
+  if (typeof window === 'undefined') return ['winter-indigo', 'traditional-indigo'];
+  try {
+    const raw = window.localStorage.getItem(STORAGE_FAVORITES_KEY);
+    if (!raw) return ['winter-indigo', 'traditional-indigo'];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.filter((id): id is DuoPortraitId =>
+        DUO_PORTRAITS.some((p) => p.id === id)
+      );
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return ['winter-indigo', 'traditional-indigo'];
+}
+
+export function saveFavoriteDuoPortraits(ids: DuoPortraitId[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(STORAGE_FAVORITES_KEY, JSON.stringify(ids));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadDuoEffectsEnabled(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_EFFECTS_KEY);
+    return raw === null ? true : raw === 'true';
+  } catch {
+    return true;
+  }
+}
+
+export function saveDuoEffectsEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(STORAGE_EFFECTS_KEY, String(enabled));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function resolveActiveLockPortrait(
+  selection: DuoLockSelection,
+  date: Date = new Date()
+): DuoPortraitItem {
+  if (selection !== 'auto') {
+    return (
+      LOCK_SCREEN_PORTRAITS.find((p) => p.id === selection) ||
+      LOCK_SCREEN_PORTRAITS[0]
+    );
+  }
+  const hour = date.getHours();
+  if (hour >= 6 && hour < 12) {
+    return LOCK_SCREEN_PORTRAITS.find((p) => p.id === 'studio-work')!;
+  }
+  if (hour >= 12 && hour < 18) {
+    return LOCK_SCREEN_PORTRAITS.find((p) => p.id === 'dakar-sunset')!;
+  }
+  if (hour >= 18 && hour < 22) {
+    return LOCK_SCREEN_PORTRAITS.find((p) => p.id === 'traditional-indigo')!;
+  }
+  return LOCK_SCREEN_PORTRAITS.find((p) => p.id === 'winter-indigo')!;
+}
+
+export interface TimeOfDayMood {
+  greeting: string;
+  welcomeHeadline: string;
+  momentLabel: string;
+  glowClass: string;
+}
+
+export function getTimeOfDayMood(date: Date = new Date()): TimeOfDayMood {
+  const hour = date.getHours();
+  if (hour >= 5 && hour < 12) {
+    return {
+      greeting: 'Bonjour Babacar',
+      welcomeHeadline: 'Bonjour Babacar, ravie de te retrouver !',
+      momentLabel: 'Matin lumineux',
+      glowClass:
+        'bg-[radial-gradient(ellipse_at_22%_18%,rgba(212,163,100,0.22)_0%,rgba(14,32,52,0.82)_54%,rgba(7,13,22,0.94)_100%)]',
+    };
+  }
+  if (hour >= 12 && hour < 18) {
+    return {
+      greeting: 'Bon après-midi Babacar',
+      welcomeHeadline: 'Bon après-midi Babacar, prête à t’écouter !',
+      momentLabel: 'Après-midi serein',
+      glowClass:
+        'bg-[radial-gradient(ellipse_at_22%_18%,rgba(15,118,110,0.26)_0%,rgba(11,24,38,0.84)_55%,rgba(6,12,20,0.95)_100%)]',
+    };
+  }
+  if (hour >= 18 && hour < 22) {
+    return {
+      greeting: 'Douce soirée Babacar',
+      welcomeHeadline: 'Douce soirée Babacar, ravie de te retrouver !',
+      momentLabel: 'Soirée dorée',
+      glowClass:
+        'bg-[radial-gradient(ellipse_at_22%_18%,rgba(194,139,78,0.26)_0%,rgba(18,30,52,0.86)_56%,rgba(7,11,18,0.96)_100%)]',
+    };
+  }
+  return {
+    greeting: 'Douce nuit Babacar',
+    welcomeHeadline: 'Bonsoir Babacar, je reste à ton écoute !',
+    momentLabel: 'Nuit paisible',
+    glowClass:
+      'bg-[radial-gradient(ellipse_at_22%_18%,rgba(30,58,95,0.58)_0%,rgba(9,15,24,0.9)_56%,rgba(5,10,16,0.97)_100%)]',
+  };
+}
+
+const SNOW_PARTICLES = [
+  'left-[6%] w-1.5 h-1.5 [animation-duration:13s] [animation-delay:-2s]',
+  'left-[14%] w-1 h-1 [animation-duration:17s] [animation-delay:-8s]',
+  'left-[23%] w-2 h-2 [animation-duration:15s] [animation-delay:-4s]',
+  'left-[32%] w-1 h-1 [animation-duration:19s] [animation-delay:-11s]',
+  'left-[41%] w-1.5 h-1.5 [animation-duration:14s] [animation-delay:-6s]',
+  'left-[52%] w-1 h-1 [animation-duration:18s] [animation-delay:-1s]',
+  'left-[61%] w-2 h-2 [animation-duration:16s] [animation-delay:-9s]',
+  'left-[70%] w-1 h-1 [animation-duration:21s] [animation-delay:-5s]',
+  'left-[79%] w-1.5 h-1.5 [animation-duration:14.5s] [animation-delay:-12s]',
+  'left-[87%] w-1 h-1 [animation-duration:16.5s] [animation-delay:-3s]',
+  'left-[94%] w-1.5 h-1.5 [animation-duration:18.5s] [animation-delay:-7s]',
+  'left-[48%] w-1.5 h-1.5 [animation-duration:20s] [animation-delay:-14s]',
+];
+
+const GOLD_MOTES = [
+  'left-[10%] bottom-[8%] w-1.5 h-1.5 [animation-duration:12s] [animation-delay:-1s]',
+  'left-[22%] bottom-[16%] w-1 h-1 [animation-duration:15s] [animation-delay:-5s]',
+  'left-[36%] bottom-[10%] w-2 h-2 [animation-duration:14s] [animation-delay:-3s]',
+  'left-[49%] bottom-[14%] w-1 h-1 [animation-duration:16s] [animation-delay:-8s]',
+  'left-[63%] bottom-[9%] w-1.5 h-1.5 [animation-duration:13s] [animation-delay:-2s]',
+  'left-[75%] bottom-[18%] w-1 h-1 [animation-duration:17s] [animation-delay:-7s]',
+  'left-[86%] bottom-[12%] w-1.5 h-1.5 [animation-duration:14.5s] [animation-delay:-4s]',
+  'left-[92%] bottom-[22%] w-1 h-1 [animation-duration:16.5s] [animation-delay:-10s]',
+];
+
+export function DuoAmbientParticles({
+  effect,
+  enabled,
+}: {
+  effect: 'snow' | 'gold';
+  enabled: boolean;
+}) {
+  if (!enabled) return null;
+
+  if (effect === 'snow') {
+    return (
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 overflow-hidden z-[5]"
+      >
+        {SNOW_PARTICLES.map((cls, i) => (
+          <span
+            key={i}
+            className={`absolute top-0 rounded-full bg-white/80 shadow-[0_0_6px_rgba(255,255,255,0.65)] sora-snow-flake ${cls}`}
+          />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 overflow-hidden z-[5]"
+    >
+      {GOLD_MOTES.map((cls, i) => (
+        <span
+          key={i}
+          className={`absolute rounded-full bg-[#F3D59B]/75 shadow-[0_0_10px_rgba(212,163,100,0.55)] sora-gold-mote ${cls}`}
+        />
+      ))}
+    </div>
+  );
+}

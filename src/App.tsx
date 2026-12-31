@@ -55,6 +55,19 @@ import {
   saveChatDecor,
   type ChatDecorTheme,
 } from './components/ChatAtmosphere';
+import { DuoAlbumModal } from './components/DuoAlbumModal';
+import {
+  WELCOME_ATAYA_PORTRAIT,
+  getTimeOfDayMood,
+  loadDuoEffectsEnabled,
+  loadFavoriteDuoPortraits,
+  loadSelectedDuoPortrait,
+  saveDuoEffectsEnabled,
+  saveFavoriteDuoPortraits,
+  saveSelectedDuoPortrait,
+  type DuoLockSelection,
+  type DuoPortraitId,
+} from './components/DuoPortraitCatalog';
 import {
   CodeProjectCard,
   PrototypeGalleryCard,
@@ -293,6 +306,37 @@ export default function App() {
   const handleChatDecorChange = useCallback((next: ChatDecorTheme) => {
     setChatDecor(next);
     saveChatDecor(next);
+  }, []);
+  const [albumOpen, setAlbumOpen] = useState(false);
+  const [selectedLockPortrait, setSelectedLockPortrait] = useState<DuoLockSelection>(() =>
+    loadSelectedDuoPortrait()
+  );
+  const [favoritePortraits, setFavoritePortraits] = useState<DuoPortraitId[]>(() =>
+    loadFavoriteDuoPortraits()
+  );
+  const [duoEffectsEnabled, setDuoEffectsEnabled] = useState<boolean>(() =>
+    loadDuoEffectsEnabled()
+  );
+  const timeMood = useMemo(() => getTimeOfDayMood(), []);
+  const handleSelectLockPortrait = useCallback((next: DuoLockSelection) => {
+    setSelectedLockPortrait(next);
+    saveSelectedDuoPortrait(next);
+  }, []);
+  const handleToggleFavoritePortrait = useCallback((id: DuoPortraitId) => {
+    setFavoritePortraits((prev) => {
+      const next = prev.includes(id)
+        ? prev.filter((item) => item !== id)
+        : [...prev, id];
+      saveFavoriteDuoPortraits(next);
+      return next;
+    });
+  }, []);
+  const handleToggleDuoEffects = useCallback(() => {
+    setDuoEffectsEnabled((prev) => {
+      const next = !prev;
+      saveDuoEffectsEnabled(next);
+      return next;
+    });
   }, []);
   const [messages, setMessages] = useState<ChatMessage[]>(() => loadSavedMessages());
   const [inputText, setInputText] = useState('');
@@ -3204,12 +3248,21 @@ export default function App() {
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                      <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0">
                         <ChatDecorSwitcher
                           value={chatDecor}
                           onChange={handleChatDecorChange}
                           compact
                         />
+                        <button
+                          type="button"
+                          onClick={() => setAlbumOpen(true)}
+                          title="Ouvrir l’album privé de Babacar et Sora"
+                          className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl bg-white/85 dark:bg-[#19212A] border border-[#DDD7CA] dark:border-[#2B3746] text-[#18181B] dark:text-[#E5EAF0] hover:border-[#C28B4E]/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <ImageIcon className="w-3.5 h-3.5 text-[#C28B4E] dark:text-[#D4A364]" />
+                          <span className="hidden min-[420px]:inline">Album</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleModeChange('voice')}
@@ -3245,31 +3298,33 @@ export default function App() {
                         />
 
                         <div className="relative z-10 flex flex-col md:flex-row md:items-center gap-5 sm:gap-7 lg:gap-8">
-                          {/* Face-to-Face Duo Studio Portrait (Babacar facing right ↔ Sora facing left) */}
-                          <div className="relative w-full max-w-[235px] sm:max-w-[260px] md:w-64 lg:w-72 aspect-[4/2.9] rounded-2xl overflow-hidden bg-gradient-to-b from-[#E5EFEA] via-[#EBE6D8] to-[#DDD5C4] dark:from-[#1A2625] dark:via-[#161D20] dark:to-[#111619] border border-[#DFDBD0] dark:border-[#283238] shrink-0 mx-auto md:mx-0 shadow-[0_10px_28px_rgba(24,24,27,0.08),inset_0_1px_0_rgba(255,255,255,0.7)] dark:shadow-[0_12px_30px_rgba(0,0,0,0.4)] grid grid-cols-2 items-end px-2 pt-2">
-                            <div
-                              aria-hidden="true"
-                              className="pointer-events-none absolute inset-x-4 top-4 h-24 rounded-full bg-[#0F766E]/15 dark:bg-[#2DD4BF]/15 blur-2xl"
-                            />
+                          {/* Cozy Duo Ataya Welcome Portrait (clickable to open private album) */}
+                          <button
+                            type="button"
+                            onClick={() => setAlbumOpen(true)}
+                            aria-label="Ouvrir l’album privé des portraits de Babacar et Sora"
+                            className="group relative w-full max-w-[290px] sm:max-w-[320px] md:w-72 lg:w-80 aspect-[4/3] rounded-2xl overflow-hidden bg-gradient-to-b from-[#E5EFEA] via-[#EBE6D8] to-[#DDD5C4] dark:from-[#1A2625] dark:via-[#161D20] dark:to-[#111619] border border-[#D8CBB3] dark:border-[#2C3644] shrink-0 mx-auto md:mx-0 shadow-[0_12px_32px_rgba(24,24,27,0.1)] dark:shadow-[0_14px_34px_rgba(0,0,0,0.45)] cursor-pointer text-left"
+                          >
                             <img
-                              src={BABACAR_AVATAR_SRC}
-                              alt="Portrait de Babacar Mbow face à Sora"
+                              src={WELCOME_ATAYA_PORTRAIT.src}
+                              alt={WELCOME_ATAYA_PORTRAIT.caption}
                               referrerPolicy="no-referrer"
-                              className="relative z-10 w-full h-full object-contain object-bottom select-none drop-shadow-[0_10px_18px_rgba(24,24,27,0.12)]"
+                              className="w-full h-full object-cover object-[50%_26%] group-hover:scale-[1.03] transition-transform duration-300 select-none"
                             />
-                            <img
-                              src="/sora-dialogue.png"
-                              alt="Portrait de Sora face à Babacar"
-                              referrerPolicy="no-referrer"
-                              className="relative z-10 w-full h-full object-contain object-bottom select-none drop-shadow-[0_10px_18px_rgba(24,24,27,0.12)]"
-                            />
-                          </div>
+                            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/62 via-black/22 to-transparent" />
+                            <span className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-[11px] font-medium text-white/95">
+                              <span>Babacar &amp; Sora · Ataya</span>
+                              <span className="text-[#F3D59B] group-hover:translate-x-0.5 transition-transform">
+                                Album →
+                              </span>
+                            </span>
+                          </button>
 
                           <div className="min-w-0 flex-1 text-center md:text-left">
                             <div className="flex flex-wrap items-center justify-center md:justify-between gap-2 text-xs text-[#71717A] dark:text-[#9CA3AF]">
                               <div className="flex flex-wrap items-center justify-center md:justify-start gap-x-2 gap-y-1">
                                 <span className={`font-semibold ${decorTokens.accentText}`}>
-                                  Conseillère analytique &amp; juridique
+                                  {timeMood.momentLabel}
                                 </span>
                                 <span aria-hidden="true">·</span>
                                 <span>Français</span>
@@ -3278,15 +3333,26 @@ export default function App() {
                                 <span aria-hidden="true">·</span>
                                 <span>Anglais</span>
                               </div>
-                              <ChatDecorSwitcher
-                                value={chatDecor}
-                                onChange={handleChatDecorChange}
-                                compact
-                              />
+                              <div className="flex items-center gap-1.5">
+                                <ChatDecorSwitcher
+                                  value={chatDecor}
+                                  onChange={handleChatDecorChange}
+                                  compact
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setAlbumOpen(true)}
+                                  title="Ouvrir l’album privé de Babacar et Sora"
+                                  className="h-[29px] px-2.5 rounded-lg inline-flex items-center gap-1 text-[11px] font-medium bg-[#F2F1EC]/90 dark:bg-[#101518]/85 border border-[#E2DFD6] dark:border-[#242E35] text-[#4B4F56] dark:text-[#B8C2CC] hover:border-[#C28B4E]/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                                >
+                                  <ImageIcon className="w-3 h-3 text-[#C28B4E] dark:text-[#D4A364]" />
+                                  <span className="hidden sm:inline">Album</span>
+                                </button>
+                              </div>
                             </div>
 
                             <h1 className="mt-2.5 text-[clamp(1.45rem,4.5vw,2.3rem)] font-semibold tracking-tight leading-[1.14] text-[#18181B] dark:text-[#F5F4EF]">
-                              Bonjour Babacar, ravie de te retrouver !
+                              {timeMood.welcomeHeadline}
                             </h1>
 
                             <p className="mt-2.5 sm:mt-3 text-sm sm:text-[15px] text-[#4B4B53] dark:text-[#B4BAC2] leading-relaxed max-w-xl mx-auto md:mx-0">
@@ -3482,7 +3548,13 @@ export default function App() {
                                   </div>
                                 )}
                                 {msg.text && (
-                                  <div className={`max-w-full px-3.5 sm:px-5 py-2.5 sm:py-3 rounded-2xl rounded-tr-xs transition-colors duration-300 ${decorTokens.userBubble}`}>
+                                  <div
+                                    className={`max-w-full px-3.5 sm:px-5 py-2.5 sm:py-3 rounded-2xl rounded-tr-xs transition-colors duration-300 ${decorTokens.userBubble} ${
+                                      msg.isTranscript
+                                        ? 'ring-1 ring-[#D4A364]/45 dark:ring-[#D4A364]/35'
+                                        : ''
+                                    }`}
+                                  >
                                     <p className="text-[14.5px] sm:text-[15px] leading-relaxed whitespace-pre-wrap break-words">
                                       {msg.text}
                                     </p>
@@ -3510,7 +3582,13 @@ export default function App() {
                               </div>
                             </>
                           ) : (
-                            <div className={`flex-1 min-w-0 max-w-full sm:max-w-[88%] rounded-2xl rounded-tl-xs px-3.5 py-3 sm:px-6 sm:py-5 transition-colors duration-300 ${decorTokens.soraBubble}`}>
+                            <div
+                              className={`flex-1 min-w-0 max-w-full sm:max-w-[88%] rounded-2xl rounded-tl-xs px-3.5 py-3 sm:px-6 sm:py-5 transition-colors duration-300 ${decorTokens.soraBubble} ${
+                                msg.isTranscript
+                                  ? 'ring-1 ring-[#D4A364]/38 dark:ring-[#2DD4BF]/28'
+                                  : ''
+                              }`}
+                            >
                               <div className={`flex items-center gap-2 text-xs text-[#71717A] dark:text-[#8A9199] pb-2.5 mb-3 border-b ${decorTokens.soraHeaderBorder}`}>
                                 <span className="font-semibold text-[#0F766E] dark:text-[#2DD4BF]">
                                   Sora
@@ -4833,6 +4911,17 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <DuoAlbumModal
+        open={albumOpen}
+        onClose={() => setAlbumOpen(false)}
+        selectedLockPortrait={selectedLockPortrait}
+        onSelectLockPortrait={handleSelectLockPortrait}
+        favorites={favoritePortraits}
+        onToggleFavorite={handleToggleFavoritePortrait}
+        effectsEnabled={duoEffectsEnabled}
+        onToggleEffects={handleToggleDuoEffects}
+      />
     </div>
   );
 }
