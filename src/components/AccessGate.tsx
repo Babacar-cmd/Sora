@@ -1,7 +1,5 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import {
-  ChevronLeft,
-  ChevronRight,
   Eye,
   EyeOff,
   Pause,
@@ -12,11 +10,9 @@ import {
 import {
   DUO_PORTRAITS,
   DuoAmbientParticles,
-  getTimeOfDayMood,
   loadDuoEffectsEnabled,
   loadSelectedDuoPortrait,
   saveDuoEffectsEnabled,
-  saveSelectedDuoPortrait,
 } from './DuoPortraitCatalog';
 
 interface AccessGateProps {
@@ -73,7 +69,6 @@ export function AccessGate({
     }
     return 0;
   });
-  const [cycleKey, setCycleKey] = useState<number>(0);
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [effectsEnabled, setEffectsEnabled] = useState<boolean>(() =>
     loadDuoEffectsEnabled()
@@ -90,25 +85,9 @@ export function AccessGate({
     if (isPaused || unlocking) return;
     const timer = window.setTimeout(() => {
       setActiveIndex((prev) => (prev + 1) % DUO_PORTRAITS.length);
-      setCycleKey((k) => k + 1);
     }, SLIDE_DURATION_MS);
     return () => window.clearTimeout(timer);
-  }, [activeIndex, cycleKey, isPaused, unlocking]);
-
-  const activePortrait = DUO_PORTRAITS[activeIndex] || DUO_PORTRAITS[0];
-  const mood = useMemo(() => getTimeOfDayMood(now), [now]);
-
-  const goToSlide = useCallback((idx: number) => {
-    const normalized =
-      ((idx % DUO_PORTRAITS.length) + DUO_PORTRAITS.length) %
-      DUO_PORTRAITS.length;
-    setActiveIndex(normalized);
-    setCycleKey((k) => k + 1);
-    const chosen = DUO_PORTRAITS[normalized];
-    if (chosen && chosen.allowOnLock) {
-      saveSelectedDuoPortrait(chosen.id);
-    }
-  }, []);
+  }, [activeIndex, isPaused, unlocking]);
 
   const handleToggleEffects = () => {
     setEffectsEnabled((prev) => {
@@ -306,12 +285,9 @@ export function AccessGate({
       {/* Open Center Space — 100% clear so Babacar & Sora's faces and landmark shine */}
       <div className="relative z-10 flex-1 min-h-0" aria-hidden="true" />
 
-      {/* Bottom Transparent Lock Form & 15s Slideshow Bar */}
-      <main className="relative z-10 shrink-0 w-full max-w-[480px] mx-auto px-5 sm:px-6 pb-[max(1rem,env(safe-area-inset-bottom))]">
+      {/* Bottom Transparent Lock Form */}
+      <main className="relative z-10 shrink-0 w-full max-w-[480px] mx-auto px-5 sm:px-6 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
         <div className="text-center">
-          <p className="text-[11.5px] font-medium text-[#F3D59B] tracking-[0.03em]">
-            {mood.greeting} · Babacar &amp; Sora
-          </p>
 
           {mode === 'loading' ? (
             <h1 className="mt-1 font-display text-xl sm:text-[22px] font-semibold tracking-tight text-white">
@@ -456,77 +432,6 @@ export function AccessGate({
             </button>
           </form>
         )}
-
-        {/* Slideshow Footer: Landmark caption + 15-second progress segments */}
-        <div className="mt-3.5 pt-2.5 border-t border-white/15">
-          <div className="flex items-center justify-between gap-2 text-[11px] text-white/85">
-            <span className="truncate font-medium">
-              {activePortrait.label}
-              <span className="text-white/55 font-normal">
-                {' '}
-                · {activeIndex + 1}/{DUO_PORTRAITS.length}
-              </span>
-            </span>
-
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => goToSlide(activeIndex - 1)}
-                aria-label="Photo précédente"
-                className="w-6 h-6 rounded-full hover:bg-white/15 inline-flex items-center justify-center text-white/80 hover:text-white transition-colors cursor-pointer"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => goToSlide(activeIndex + 1)}
-                aria-label="Photo suivante"
-                className="w-6 h-6 rounded-full hover:bg-white/15 inline-flex items-center justify-center text-white/80 hover:text-white transition-colors cursor-pointer"
-              >
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-
-          <div
-            role="group"
-            aria-label="Photos de Dakar (défilement automatique toutes les 15 secondes)"
-            className="mt-2 flex items-center gap-1"
-          >
-            {DUO_PORTRAITS.map((slide, idx) => {
-              const isActive = idx === activeIndex;
-              const isDone = idx < activeIndex;
-              return (
-                <button
-                  key={`dot-${slide.id}`}
-                  type="button"
-                  onClick={() => goToSlide(idx)}
-                  aria-label={`Afficher ${slide.label}`}
-                  aria-pressed={isActive}
-                  title={slide.label}
-                  className="group relative py-1.5 flex-1 cursor-pointer"
-                >
-                  <span className="block h-[3px] w-full rounded-full bg-white/25 group-hover:bg-white/40 overflow-hidden transition-colors">
-                    {isActive ? (
-                      <span
-                        key={`${slide.id}-${cycleKey}`}
-                        className={`block h-full w-full rounded-full bg-[#F3D59B] sora-slide-progress ${
-                          isPaused || unlocking ? 'sora-slide-paused' : ''
-                        }`}
-                      />
-                    ) : (
-                      <span
-                        className={`block h-full rounded-full bg-white/75 transition-all ${
-                          isDone ? 'w-full' : 'w-0'
-                        }`}
-                      />
-                    )}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
       </main>
     </div>
   );
