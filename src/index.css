@@ -425,13 +425,6 @@ html.dark .sora-motif-lagune {
   animation-play-state: paused;
 }
 
-@media (min-width: 1024px) {
-  .sora-photo-mask-lg {
-    -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%);
-    mask-image: linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

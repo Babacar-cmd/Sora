@@ -57,7 +57,7 @@ import {
 } from './components/ChatAtmosphere';
 import { DuoAlbumModal } from './components/DuoAlbumModal';
 import {
-  WELCOME_ATAYA_PORTRAIT,
+  DUO_PORTRAITS,
   getTimeOfDayMood,
   loadDuoEffectsEnabled,
   loadFavoriteDuoPortraits,
@@ -317,6 +317,7 @@ export default function App() {
   const [duoEffectsEnabled, setDuoEffectsEnabled] = useState<boolean>(() =>
     loadDuoEffectsEnabled()
   );
+  const [welcomePortraitIdx, setWelcomePortraitIdx] = useState(0);
   const timeMood = useMemo(() => getTimeOfDayMood(), []);
   const handleSelectLockPortrait = useCallback((next: DuoLockSelection) => {
     setSelectedLockPortrait(next);
@@ -339,6 +340,19 @@ export default function App() {
     });
   }, []);
   const [messages, setMessages] = useState<ChatMessage[]>(() => loadSavedMessages());
+  useEffect(() => {
+    if (
+      activeView !== 'conversation' ||
+      messages.length > 0 ||
+      authGateState !== 'unlocked'
+    ) {
+      return;
+    }
+    const id = window.setInterval(() => {
+      setWelcomePortraitIdx((prev) => (prev + 1) % DUO_PORTRAITS.length);
+    }, 15000);
+    return () => window.clearInterval(id);
+  }, [activeView, messages.length, authGateState]);
   const [inputText, setInputText] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
@@ -3173,10 +3187,66 @@ export default function App() {
             {/* Primary Conversation Column */}
             <div className="relative flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
               <ChatBackdrop decorTheme={chatDecor} isDark={theme === 'dark'} />
+
+              {/* Pinned compact face-to-face bar while chatting */}
+              {mode === 'text' && messages.length > 0 && (
+                <section
+                  aria-label="Discussion écrite face à face entre Babacar et Sora"
+                  className={`relative z-20 shrink-0 border-b px-3 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-2.5 backdrop-blur-md transition-colors duration-300 ${decorTokens.headerSurface}`}
+                >
+                  {chatDecor !== 'epure' && (
+                    <div
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute inset-x-0 top-0 h-[2px] ${decorTokens.ribbonClass}`}
+                    />
+                  )}
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-1 shrink-0">
+                      <BabacarAvatar size="sm" facing="right" />
+                      <DuoBridgeOrnament decorTheme={chatDecor} />
+                      <SoraAvatar size="sm" pose="dialogue" facing="left" />
+                    </div>
+                    <div className="min-w-0">
+                      <h2 className="text-sm font-semibold text-[#18181B] dark:text-[#F5F4EF] truncate leading-tight">
+                        Babacar &amp; Sora
+                      </h2>
+                      <p className="text-[11px] text-[#52525B] dark:text-[#9CA3AF] truncate leading-tight">
+                        Échange écrit · vocal disponible
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                    <ChatDecorSwitcher
+                      value={chatDecor}
+                      onChange={handleChatDecorChange}
+                      compact
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setAlbumOpen(true)}
+                      title="Ouvrir l’album privé de Babacar et Sora"
+                      className="min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg bg-white/85 dark:bg-[#19212A] border border-[#DDD7CA] dark:border-[#2B3746] text-[#18181B] dark:text-[#E5EAF0] hover:border-[#C28B4E]/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5 text-[#C28B4E] dark:text-[#D4A364]" />
+                      <span className="hidden min-[440px]:inline">Album</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleModeChange('voice')}
+                      className="min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg bg-[#0F766E] text-white hover:bg-[#115E59] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Appel vocal</span>
+                    </button>
+                  </div>
+                </section>
+              )}
+
               <div
                 ref={scrollAreaRef}
                 onScroll={handleFeedScroll}
-                className="relative z-10 flex-1 overflow-y-auto sora-scroll px-3 min-[380px]:px-4 sm:px-6 lg:px-8 py-3.5 sm:py-6 lg:py-8"
+                className="relative z-10 flex-1 overflow-y-auto sora-scroll px-3 min-[380px]:px-4 sm:px-6 lg:px-8 py-4 sm:py-6 lg:py-8"
               >
                 <div className="max-w-3xl xl:max-w-4xl mx-auto space-y-5 sm:space-y-6">
                   {(mode === 'voice' || mode === 'mixed') && (
@@ -3221,107 +3291,56 @@ export default function App() {
                     />
                   )}
 
-                  {mode === 'text' && messages.length > 0 && (
-                    <section
-                      aria-label="Discussion écrite face à face entre Babacar et Sora"
-                      className={`relative overflow-hidden border rounded-2xl shadow-[0_6px_22px_rgba(24,24,27,0.04)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.3)] px-3.5 py-3 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors duration-300 ${decorTokens.headerSurface}`}
-                    >
-                      {chatDecor !== 'epure' && (
-                        <div
-                          aria-hidden="true"
-                          className={`pointer-events-none absolute inset-x-0 top-0 h-[2px] ${decorTokens.ribbonClass}`}
-                        />
-                      )}
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-                          <BabacarAvatar size="md" facing="right" />
-                          <DuoBridgeOrnament decorTheme={chatDecor} />
-                          <SoraAvatar size="md" pose="dialogue" facing="left" />
-                        </div>
-                        <div className="min-w-0">
-                          <h2 className="text-sm sm:text-[15px] font-semibold text-[#18181B] dark:text-[#F5F4EF] truncate">
-                            Discussion écrite · Babacar &amp; Sora
-                          </h2>
-                          <p className="text-xs text-[#52525B] dark:text-[#A1A8B0] line-clamp-1 sm:truncate">
-                            Échange direct en texte — passez en vocal à tout moment
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0">
-                        <ChatDecorSwitcher
-                          value={chatDecor}
-                          onChange={handleChatDecorChange}
-                          compact
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setAlbumOpen(true)}
-                          title="Ouvrir l’album privé de Babacar et Sora"
-                          className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl bg-white/85 dark:bg-[#19212A] border border-[#DDD7CA] dark:border-[#2B3746] text-[#18181B] dark:text-[#E5EAF0] hover:border-[#C28B4E]/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                        >
-                          <ImageIcon className="w-3.5 h-3.5 text-[#C28B4E] dark:text-[#D4A364]" />
-                          <span className="hidden min-[420px]:inline">Album</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleModeChange('voice')}
-                          className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-xl bg-[#0F766E] text-white hover:bg-[#115E59] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                        >
-                          <Phone className="w-3.5 h-3.5" />
-                          <span>Appel vocal</span>
-                        </button>
-                      </div>
-                    </section>
-                  )}
-
                   {messages.length === 0 ? (
-                    <div className="py-2 sm:py-6 sora-msg-enter">
+                    <div className="py-1 sm:py-4 sora-msg-enter">
                       {/* Sculpted Editorial Welcome Showcase */}
                       <div
-                        className={`relative overflow-hidden rounded-2xl sm:rounded-3xl border shadow-[0_12px_36px_rgba(24,24,27,0.05)] dark:shadow-[0_14px_38px_rgba(0,0,0,0.45)] p-4 min-[380px]:p-5 sm:p-7 lg:p-8 transition-colors duration-300 ${decorTokens.welcomeSurface}`}
+                        className={`relative overflow-hidden rounded-2xl sm:rounded-3xl border p-4 min-[380px]:p-5 sm:p-7 lg:p-8 transition-colors duration-300 ${decorTokens.welcomeSurface}`}
                       >
                         {chatDecor !== 'epure' && (
                           <div
                             aria-hidden="true"
-                            className={`pointer-events-none absolute inset-x-0 top-0 h-[3px] ${decorTokens.ribbonClass}`}
+                            className={`pointer-events-none absolute inset-x-0 top-0 h-[2px] ${decorTokens.ribbonClass}`}
                           />
                         )}
                         <AtelierCorners decorTheme={chatDecor} />
-                        <div
-                          aria-hidden="true"
-                          className="pointer-events-none absolute -top-20 -right-16 w-72 h-72 rounded-full bg-[#0F766E]/[0.06] dark:bg-[#2DD4BF]/[0.07] blur-3xl"
-                        />
-                        <div
-                          aria-hidden="true"
-                          className="pointer-events-none absolute -bottom-24 left-12 w-64 h-64 rounded-full bg-[#C28B4E]/[0.07] dark:bg-[#C28B4E]/[0.05] blur-3xl"
-                        />
 
-                        <div className="relative z-10 flex flex-col md:flex-row md:items-center gap-5 sm:gap-7 lg:gap-8">
-                          {/* Cozy Duo Ataya Welcome Portrait (clickable to open private album) */}
+                        <div className="relative z-10 flex flex-col md:flex-row md:items-center gap-5 sm:gap-7 lg:gap-9">
+                          {/* Seamless #080E16 Studio Portrait Showcase (auto-rotates every 15s) */}
                           <button
                             type="button"
                             onClick={() => setAlbumOpen(true)}
                             aria-label="Ouvrir l’album privé des portraits de Babacar et Sora"
-                            className="group relative w-full max-w-[290px] sm:max-w-[320px] md:w-72 lg:w-80 aspect-[4/3] rounded-2xl overflow-hidden bg-gradient-to-b from-[#E5EFEA] via-[#EBE6D8] to-[#DDD5C4] dark:from-[#1A2625] dark:via-[#161D20] dark:to-[#111619] border border-[#D8CBB3] dark:border-[#2C3644] shrink-0 mx-auto md:mx-0 shadow-[0_12px_32px_rgba(24,24,27,0.1)] dark:shadow-[0_14px_34px_rgba(0,0,0,0.45)] cursor-pointer text-left"
+                            className="group relative w-[205px] min-[380px]:w-[224px] sm:w-[238px] md:w-[226px] lg:w-[248px] aspect-[3/4] rounded-2xl overflow-hidden bg-[#080E16] border border-[#1E293B]/60 dark:border-[#2B3746] shrink-0 mx-auto md:mx-0 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] dark:focus-visible:ring-[#2DD4BF]"
                           >
-                            <img
-                              src={WELCOME_ATAYA_PORTRAIT.src}
-                              alt={WELCOME_ATAYA_PORTRAIT.caption}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover object-[50%_26%] group-hover:scale-[1.03] transition-transform duration-300 select-none"
-                            />
-                            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/62 via-black/22 to-transparent" />
-                            <span className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-[11px] font-medium text-white/95">
-                              <span>Babacar &amp; Sora</span>
-                              <span className="text-[#F3D59B] group-hover:translate-x-0.5 transition-transform">
+                            {DUO_PORTRAITS.map((portrait, idx) => {
+                              const isCurrent = idx === welcomePortraitIdx;
+                              return (
+                                <img
+                                  key={portrait.id}
+                                  src={portrait.src}
+                                  alt={isCurrent ? portrait.caption : ''}
+                                  aria-hidden={!isCurrent}
+                                  referrerPolicy="no-referrer"
+                                  className={`absolute inset-0 w-full h-full object-cover object-center group-hover:scale-[1.025] transition-all duration-[900ms] ease-out select-none ${
+                                    isCurrent ? 'opacity-100' : 'opacity-0'
+                                  }`}
+                                />
+                              );
+                            })}
+                            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/80 via-black/35 to-transparent" />
+                            <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between gap-2 text-[11px] font-medium text-white/95">
+                              <span className="truncate">
+                                {DUO_PORTRAITS[welcomePortraitIdx].shortLabel}
+                              </span>
+                              <span className="text-[#F3D59B] group-hover:translate-x-0.5 transition-transform whitespace-nowrap shrink-0">
                                 Album →
                               </span>
-                            </span>
+                            </div>
                           </button>
 
                           <div className="min-w-0 flex-1 text-center md:text-left">
-                            <div className="flex flex-wrap items-center justify-center md:justify-between gap-2 text-xs text-[#71717A] dark:text-[#9CA3AF]">
+                            <div className="flex flex-wrap items-center justify-center md:justify-between gap-2 text-xs text-[#6E7278] dark:text-[#9CA3AF]">
                               <div className="flex flex-wrap items-center justify-center md:justify-start gap-x-2 gap-y-1">
                                 <span className={`font-semibold ${decorTokens.accentText}`}>
                                   {timeMood.momentLabel}
@@ -3351,19 +3370,19 @@ export default function App() {
                               </div>
                             </div>
 
-                            <h1 className="mt-2.5 text-[clamp(1.45rem,4.5vw,2.3rem)] font-semibold tracking-tight leading-[1.14] text-[#18181B] dark:text-[#F5F4EF]">
+                            <h1 className="mt-3 text-[clamp(1.45rem,4vw,2.25rem)] font-semibold tracking-tight leading-[1.16] text-[#18181B] dark:text-[#F5F4EF]">
                               {timeMood.welcomeHeadline}
                             </h1>
 
-                            <p className="mt-2.5 sm:mt-3 text-sm sm:text-[15px] text-[#4B4B53] dark:text-[#B4BAC2] leading-relaxed max-w-xl mx-auto md:mx-0">
-                              Je suis Sora, toujours heureuse d’échanger avec toi avec le sourire et une vraie écoute. Comment tu te sens aujourd’hui ? Choisis l’un des sujets que je te propose ci-dessous, ou lance librement ce qui te passe par la tête !
+                            <p className="mt-3 text-sm sm:text-[15px] text-[#4B4B53] dark:text-[#B4BAC2] leading-relaxed max-w-xl mx-auto md:mx-0">
+                              Je suis Sora, toujours prête à échanger avec toi avec calme, humour et vraie écoute. Choisis un sujet ci-dessous ou écris directement ce que tu as en tête.
                             </p>
 
                             <div className="mt-5 sm:mt-6 flex flex-col min-[420px]:flex-row flex-wrap items-stretch min-[420px]:items-center justify-center md:justify-start gap-2.5 sm:gap-3">
                               <button
                                 type="button"
                                 onClick={() => handleModeChange('voice')}
-                                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl bg-gradient-to-b from-[#117E75] to-[#0D665F] text-white hover:from-[#0F766E] hover:to-[#0B554F] transition-all whitespace-nowrap shrink-0 shadow-[0_4px_14px_rgba(15,118,110,0.24)] cursor-pointer"
+                                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl bg-[#0F766E] text-white hover:bg-[#115E59] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E]/50"
                               >
                                 <Phone className="w-3.5 h-3.5 shrink-0" />
                                 <span>Démarrer en mode vocal</span>
@@ -3372,20 +3391,20 @@ export default function App() {
                               <button
                                 type="button"
                                 onClick={() => chatFileInputRef.current?.click()}
-                                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4.5 py-2.5 text-xs font-medium rounded-xl bg-white dark:bg-[#1B2227] text-[#18181B] dark:text-[#F1F0EA] border border-[#DCDAD1] dark:border-[#2C353C] hover:border-[#0F766E]/45 dark:hover:border-[#2DD4BF]/50 hover:bg-[#FAF9F6] dark:hover:bg-[#222A30] transition-all whitespace-nowrap shrink-0 shadow-[0_1px_3px_rgba(24,24,27,0.04)] cursor-pointer"
+                                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium rounded-xl bg-white dark:bg-[#192026] text-[#18181B] dark:text-[#F1F0EA] border border-[#DCDAD1] dark:border-[#2C353C] hover:border-[#0F766E]/50 dark:hover:border-[#2DD4BF]/50 hover:bg-[#FAF9F6] dark:hover:bg-[#202830] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E]/40"
                               >
                                 <Paperclip className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF] shrink-0" />
-                                <span>Joindre un fichier ou média</span>
+                                <span>Joindre un fichier</span>
                               </button>
                             </div>
                           </div>
                         </div>
                       </div>
 
-                      <div className="mt-6 sm:mt-8">
-                        <div className="flex flex-wrap items-center justify-between gap-2 mb-3 sm:mb-3.5 px-1">
-                          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[#71717A] dark:text-[#9CA3AF]">
-                            Sujets de discussion proposés par Sora
+                      <div className="mt-6 sm:mt-7">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-3 px-0.5">
+                          <p className="text-xs font-semibold text-[#52525B] dark:text-[#A1A8B0]">
+                            Sujets proposés par Sora
                           </p>
                           <button
                             type="button"
@@ -3401,7 +3420,7 @@ export default function App() {
                           </button>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           {DISCUSSION_TOPIC_SETS[topicSetIndex].map((item) => {
                             const IconComp =
                               item.icon === 'presentation'
@@ -3411,14 +3430,6 @@ export default function App() {
                                 : item.icon === 'scale'
                                 ? Scale
                                 : MessageCircle;
-                            const iconTone =
-                              item.icon === 'presentation'
-                                ? 'bg-[#FEF6EC] text-[#B45309] dark:bg-[#2A2013] dark:text-[#FBBF24]'
-                                : item.icon === 'layers'
-                                ? 'bg-[#EEF4FC] text-[#1D4ED8] dark:bg-[#142033] dark:text-[#60A5FA]'
-                                : item.icon === 'scale'
-                                ? 'bg-[#F2F7F4] text-[#15803D] dark:bg-[#12261B] dark:text-[#4ADE80]'
-                                : 'bg-[#EEF7F6] text-[#0F766E] dark:bg-[#122624] dark:text-[#2DD4BF]';
                             return (
                               <button
                                 key={item.prompt}
@@ -3429,18 +3440,16 @@ export default function App() {
                                   }
                                   void handleSendText(item.prompt);
                                 }}
-                                className="group text-left p-4 sm:p-5 bg-white/95 dark:bg-[#151B1F] border border-[#E5E3DB] dark:border-[#252E34] rounded-2xl hover:border-[#0F766E]/55 dark:hover:border-[#2DD4BF]/50 hover:bg-white dark:hover:bg-[#192025] hover:shadow-[0_10px_28px_rgba(24,24,27,0.06)] dark:hover:shadow-[0_10px_28px_rgba(0,0,0,0.35)] hover:-translate-y-0.5 transition-all duration-200 cursor-pointer flex flex-col justify-between gap-3"
+                                className="group text-left p-4 sm:p-5 bg-white/95 dark:bg-[#141A1F] border border-[#E5E3DB] dark:border-[#242D35] rounded-2xl hover:border-[#0F766E]/55 dark:hover:border-[#2DD4BF]/50 hover:bg-white dark:hover:bg-[#182026] transition-all duration-150 cursor-pointer flex flex-col justify-between gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E]/40"
                               >
                                 <div className="flex items-center justify-between gap-2">
-                                  <span className="inline-flex items-center gap-2.5 text-xs font-semibold text-[#18181B] dark:text-[#F5F4EF] min-w-0">
-                                    <span className={`w-8 h-8 rounded-xl inline-flex items-center justify-center shrink-0 ${iconTone}`}>
-                                      <IconComp className="w-4 h-4" />
-                                    </span>
+                                  <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#18181B] dark:text-[#F5F4EF] min-w-0">
+                                    <IconComp className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF] shrink-0" />
                                     <span className="truncate">{item.kicker}</span>
                                   </span>
                                   <ArrowUpRight className="w-4 h-4 text-[#A1A1AA] dark:text-[#64748B] group-hover:text-[#0F766E] dark:group-hover:text-[#2DD4BF] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
                                 </div>
-                                <p className="text-[13.5px] sm:text-sm text-[#3F3F46] dark:text-[#A1A8B0] group-hover:text-[#18181B] dark:group-hover:text-[#F1F0EA] leading-relaxed transition-colors">
+                                <p className="text-[13.5px] sm:text-sm text-[#4B4B53] dark:text-[#A5ADB6] group-hover:text-[#18181B] dark:group-hover:text-[#F1F0EA] leading-relaxed transition-colors">
                                   {item.prompt}
                                 </p>
                               </button>
@@ -3450,28 +3459,44 @@ export default function App() {
                       </div>
                     </div>
                   ) : (
-                    <div className="space-y-4 sm:space-y-6 pb-4">
+                    <div className="pb-4">
                       {messages.map((msg, idx) => {
                         const prevMsg = idx > 0 ? messages[idx - 1] : null;
+                        const nextMsg = idx < messages.length - 1 ? messages[idx + 1] : null;
                         const currDay = new Date(msg.timestamp).toDateString();
                         const prevDay = prevMsg ? new Date(prevMsg.timestamp).toDateString() : null;
+                        const nextDay = nextMsg ? new Date(nextMsg.timestamp).toDateString() : null;
                         const showDaySeparator = idx === 0 || currDay !== prevDay;
+                        const isSameSenderAsPrev =
+                          Boolean(prevMsg) && prevMsg!.role === msg.role && !showDaySeparator;
+                        const isSameSenderAsNext =
+                          Boolean(nextMsg) && nextMsg!.role === msg.role && nextDay === currDay;
                         const dayLabel = showDaySeparator
                           ? formatConversationDayLabel(msg.timestamp)
                           : '';
                         return (
                         <Fragment key={msg.id}>
                           {showDaySeparator && dayLabel && (
-                            <DaySeparator label={dayLabel} decorTheme={chatDecor} />
+                            <div className={idx === 0 ? 'mb-4' : 'mt-6 mb-4'}>
+                              <DaySeparator label={dayLabel} decorTheme={chatDecor} />
+                            </div>
                           )}
                         <article
-                          className={`sora-msg-enter flex gap-2 min-[380px]:gap-2.5 sm:gap-3.5 ${
+                          className={`group/msg sora-msg-enter flex gap-2 min-[380px]:gap-2.5 sm:gap-3.5 ${
+                            idx === 0 || showDaySeparator
+                              ? ''
+                              : isSameSenderAsPrev
+                              ? 'mt-1.5 sm:mt-2'
+                              : 'mt-4 sm:mt-5'
+                          } ${
                             msg.role === 'user' ? 'justify-end items-start' : 'justify-start items-start'
                           }`}
                         >
                           {msg.role === 'sora' && (
-                            <div className="pt-1 shrink-0">
-                              <SoraAvatar size="sm" pose="dialogue" facing="right" />
+                            <div className="pt-1 w-8 shrink-0">
+                              {!isSameSenderAsPrev && (
+                                <SoraAvatar size="sm" pose="dialogue" facing="right" />
+                              )}
                             </div>
                           )}
 
@@ -3549,7 +3574,9 @@ export default function App() {
                                 )}
                                 {msg.text && (
                                   <div
-                                    className={`max-w-full px-3.5 sm:px-5 py-2.5 sm:py-3 rounded-2xl rounded-tr-xs transition-colors duration-300 ${decorTokens.userBubble} ${
+                                    className={`max-w-full px-3.5 sm:px-5 py-2.5 sm:py-3 rounded-2xl ${
+                                      isSameSenderAsPrev ? 'rounded-tr-md' : 'rounded-tr-xs'
+                                    } transition-colors duration-300 ${decorTokens.userBubble} ${
                                       msg.isTranscript
                                         ? 'ring-1 ring-[#D4A364]/45 dark:ring-[#D4A364]/35'
                                         : ''
@@ -3560,25 +3587,45 @@ export default function App() {
                                     </p>
                                   </div>
                                 )}
-                                <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[#71717A] dark:text-[#8A9199] px-1">
-                                  <span>Babacar</span>
-                                  <span aria-hidden="true">·</span>
-                                  <span className="tabular-nums">
-                                    {new Intl.DateTimeFormat('fr-FR', {
-                                      hour: '2-digit',
-                                      minute: '2-digit',
-                                    }).format(new Date(msg.timestamp))}
-                                  </span>
-                                  {msg.isTranscript && (
-                                    <>
-                                      <span aria-hidden="true">·</span>
-                                      <span>Vocal</span>
-                                    </>
-                                  )}
-                                </div>
+                                {!isSameSenderAsNext && (
+                                  <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[#71717A] dark:text-[#8A9199] px-1">
+                                    <span>Babacar</span>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="tabular-nums">
+                                      {new Intl.DateTimeFormat('fr-FR', {
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                      }).format(new Date(msg.timestamp))}
+                                    </span>
+                                    {msg.isTranscript && (
+                                      <>
+                                        <span aria-hidden="true">·</span>
+                                        <span>Vocal</span>
+                                      </>
+                                    )}
+                                    {msg.text && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void handleCopyMessage(msg.id, msg.text)
+                                        }
+                                        aria-label="Copier ce message"
+                                        className="ml-1 inline-flex items-center gap-1 text-[#71717A] dark:text-[#8A9199] hover:text-[#18181B] dark:hover:text-[#F1F0EA] sm:opacity-0 sm:group-hover/msg:opacity-100 sm:focus-visible:opacity-100 transition-opacity cursor-pointer"
+                                      >
+                                        {copiedId === msg.id ? (
+                                          <Check className="w-3 h-3 text-[#0F766E] dark:text-[#2DD4BF]" />
+                                        ) : (
+                                          <Copy className="w-3 h-3" />
+                                        )}
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
                               </div>
-                              <div className="pt-1 shrink-0">
-                                <BabacarAvatar size="sm" facing="left" />
+                              <div className="pt-1 w-8 shrink-0">
+                                {!isSameSenderAsPrev && (
+                                  <BabacarAvatar size="sm" facing="left" />
+                                )}
                               </div>
                             </>
                           ) : (
@@ -4260,7 +4307,7 @@ export default function App() {
                         }`}
                       >
                         <Globe className="w-4 h-4 shrink-0" />
-                        <span>Web</span>
+                        <span>{webSearchEnabled ? 'Web actif' : 'Web'}</span>
                       </button>
 
                       <textarea
@@ -4271,14 +4318,12 @@ export default function App() {
                         onKeyDown={handleKeyDown}
                         placeholder={
                           isDraggingMedia
-                            ? 'Déposez Word, PowerPoint, PDF, Excel, ZIP, image ou vidéo ici...'
+                            ? 'Dépose tes fichiers ou médias ici...'
                             : isUploadingMedia
                             ? 'Analyse et envoi du fichier en cours...'
                             : mode === 'mixed'
-                            ? 'Écris, partage un fichier (Word, PPT, PDF, Excel, ZIP) ou demande une image/vidéo...'
-                            : webSearchEnabled
-                            ? 'Écris à Sora, partage Word/PPT/PDF/Excel/ZIP, ou demande une image/vidéo...'
-                            : 'Écris à Sora, joins un fichier ou demande une création visuelle...'
+                            ? 'Écris un message à Sora ou parle au micro...'
+                            : 'Écris un message à Sora...'
                         }
                         className="row-start-1 col-span-5 sm:row-auto sm:col-auto w-full sm:w-auto sm:flex-1 min-w-0 resize-none px-2 py-1.5 sm:py-2 text-base sm:text-[15px] text-[#18181B] dark:text-[#F1F0EA] placeholder:text-[#71717A] dark:placeholder:text-[#7E8790] bg-transparent focus:outline-none max-h-32 sm:max-h-40 leading-relaxed"
                       />
@@ -4310,13 +4355,11 @@ export default function App() {
                     </form>
 
                     <div className="mt-1.5 hidden sm:flex items-center justify-between px-1 text-[11px] text-[#71717A] dark:text-[#8A9199]">
-                      <span>
-                        Glisse un fichier Word, PowerPoint, PDF, Excel, ZIP, image ou vidéo pour l’analyser
-                      </span>
+                      <span>PDF, Word, PowerPoint, Excel, ZIP, images ou vidéos</span>
                       <span>
                         {mode === 'mixed'
                           ? 'Écrit et voix synchronisés'
-                          : 'Mode écrit'}
+                          : 'Entrée pour envoyer · Maj + Entrée pour une ligne'}
                       </span>
                     </div>
                   </div>

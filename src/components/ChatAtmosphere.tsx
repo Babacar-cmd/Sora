@@ -82,88 +82,88 @@ interface DecorStyleTokens {
 export const DECOR_TOKENS: Record<ChatDecorTheme, DecorStyleTokens> = {
   indigo: {
     headerSurface:
-      'bg-gradient-to-br from-white via-[#F9FAFC] to-[#F1F6F6] dark:from-[#131922] dark:via-[#141A21] dark:to-[#111C1D] border-[#D8DFE8] dark:border-[#24303F]',
+      'bg-[#F9FAFC]/95 dark:bg-[#11171F]/95 border-[#D8DFE8] dark:border-[#222E3C]',
     welcomeSurface:
-      'bg-gradient-to-br from-white via-[#FBFCFE] to-[#F1F6F6] dark:from-[#131922] dark:via-[#141A21] dark:to-[#101A1B] border-[#D8DFE8] dark:border-[#253140]',
+      'bg-gradient-to-br from-white via-[#FAFBFD] to-[#F2F6F7] dark:from-[#121820] dark:via-[#131921] dark:to-[#10191C] border-[#DCE2EA] dark:border-[#232F3E]',
     ribbonClass:
       'bg-gradient-to-r from-[#1E3A5F] via-[#0F766E] to-[#C28B4E] dark:from-[#60A5FA]/80 dark:via-[#2DD4BF] dark:to-[#D4A364]',
     accentText: 'text-[#1E3A5F] dark:text-[#93C5FD]',
     ornamentColor: 'text-[#C28B4E] dark:text-[#D4A364]',
     userBubble:
-      'bg-gradient-to-br from-[#1C2F52] via-[#172846] to-[#13213A] dark:from-[#182B47] dark:via-[#14243B] dark:to-[#112030] text-[#F8FAFC] border border-[#243B64] dark:border-[#2B466E] shadow-[0_6px_18px_rgba(19,33,58,0.2)] dark:shadow-[0_6px_20px_rgba(0,0,0,0.35)]',
+      'bg-gradient-to-br from-[#1C2F52] to-[#15243E] dark:from-[#1A2E4B] dark:to-[#14253D] text-[#F8FAFC] border border-[#243B64]/80 dark:border-[#2B466E]/80',
     soraBubble:
-      'bg-white/95 dark:bg-[#131A20]/95 backdrop-blur-sm border border-[#DFE4EA] dark:border-[#24303A] shadow-[0_6px_22px_rgba(24,36,54,0.05)] dark:shadow-[0_8px_26px_rgba(0,0,0,0.32)]',
-    soraHeaderBorder: 'border-[#ECEFF3] dark:border-[#212C35]',
+      'bg-white/95 dark:bg-[#141B22]/95 border border-[#E2E6EC] dark:border-[#232F39]',
+    soraHeaderBorder: 'border-[#EEF1F5] dark:border-[#1F2A33]',
     composerFocus:
-      'focus-within:border-[#1E3A5F]/65 dark:focus-within:border-[#2DD4BF]/70 focus-within:shadow-[0_10px_32px_rgba(30,58,95,0.12)] dark:focus-within:shadow-[0_10px_32px_rgba(45,212,191,0.12)]',
-    dayDividerLine: 'from-transparent via-[#CBD5E1] to-transparent dark:via-[#2D3B4B]',
+      'focus-within:border-[#1E3A5F]/65 dark:focus-within:border-[#2DD4BF]/70 focus-within:ring-2 focus-within:ring-[#1E3A5F]/10 dark:focus-within:ring-[#2DD4BF]/12',
+    dayDividerLine: 'from-transparent via-[#CBD5E1] to-transparent dark:via-[#2A3747]',
     ambientTop:
-      'bg-[radial-gradient(ellipse_at_top_left,_rgba(30,58,95,0.11)_0%,_transparent_56%)] dark:bg-[radial-gradient(ellipse_at_top_left,_rgba(59,130,246,0.12)_0%,_transparent_56%)]',
+      'bg-[radial-gradient(ellipse_at_top_left,_rgba(30,58,95,0.08)_0%,_transparent_56%)] dark:bg-[radial-gradient(ellipse_at_top_left,_rgba(59,130,246,0.09)_0%,_transparent_56%)]',
     ambientBottom:
-      'bg-[radial-gradient(ellipse_at_bottom_right,_rgba(15,118,110,0.11)_0%,_rgba(194,139,78,0.06)_36%,_transparent_68%)] dark:bg-[radial-gradient(ellipse_at_bottom_right,_rgba(45,212,191,0.10)_0%,_rgba(212,163,100,0.05)_36%,_transparent_68%)]',
+      'bg-[radial-gradient(ellipse_at_bottom_right,_rgba(15,118,110,0.08)_0%,_rgba(194,139,78,0.04)_38%,_transparent_68%)] dark:bg-[radial-gradient(ellipse_at_bottom_right,_rgba(45,212,191,0.08)_0%,_rgba(212,163,100,0.04)_38%,_transparent_68%)]',
     motifClass: 'sora-motif-indigo',
   },
   teranga: {
     headerSurface:
-      'bg-gradient-to-br from-[#FFFDF9] via-[#FAF6EE] to-[#F3F5F2] dark:from-[#1B1814] dark:via-[#191613] dark:to-[#131A19] border-[#E5DAC6] dark:border-[#332B21]',
+      'bg-[#FBF8F1]/95 dark:bg-[#171411]/95 border-[#E5DAC6] dark:border-[#30281F]',
     welcomeSurface:
-      'bg-gradient-to-br from-[#FFFDF9] via-[#FBF6ED] to-[#F2F5F2] dark:from-[#1C1814] dark:via-[#191612] dark:to-[#121918] border-[#E5DAC6] dark:border-[#342B22]',
+      'bg-gradient-to-br from-[#FFFDF9] via-[#FBF6ED] to-[#F3F5F2] dark:from-[#1A1612] dark:via-[#171411] dark:to-[#121817] border-[#E5DAC6] dark:border-[#322920]',
     ribbonClass:
       'bg-gradient-to-r from-[#B47B3D] via-[#D4A364] to-[#0F766E] dark:from-[#D4A364] dark:via-[#E8C18A] dark:to-[#2DD4BF]',
     accentText: 'text-[#9A6324] dark:text-[#E2B574]',
     ornamentColor: 'text-[#B47B3D] dark:text-[#D4A364]',
     userBubble:
-      'bg-gradient-to-br from-[#3C2F24] via-[#31261D] to-[#261E17] dark:from-[#3D2E1E] dark:via-[#302418] dark:to-[#261D14] text-[#FCF8F1] border border-[#4D3D2E] dark:border-[#5C452C] shadow-[0_6px_18px_rgba(49,38,29,0.2)] dark:shadow-[0_6px_20px_rgba(0,0,0,0.35)]',
+      'bg-gradient-to-br from-[#3C2F24] to-[#2B221B] dark:from-[#3D2E1E] dark:to-[#2A2016] text-[#FCF8F1] border border-[#4D3D2E]/80 dark:border-[#5C452C]/80',
     soraBubble:
-      'bg-[#FFFDF9]/95 dark:bg-[#181614]/95 backdrop-blur-sm border border-[#E8DEC9] dark:border-[#302820] shadow-[0_6px_22px_rgba(92,69,44,0.06)] dark:shadow-[0_8px_26px_rgba(0,0,0,0.32)]',
-    soraHeaderBorder: 'border-[#EFE7D7] dark:border-[#2C251E]',
+      'bg-[#FFFDF9]/95 dark:bg-[#181614]/95 border border-[#E8DEC9] dark:border-[#2E2720]',
+    soraHeaderBorder: 'border-[#F0E8D8] dark:border-[#29221C]',
     composerFocus:
-      'focus-within:border-[#B47B3D]/70 dark:focus-within:border-[#D4A364]/70 focus-within:shadow-[0_10px_32px_rgba(180,123,61,0.14)]',
-    dayDividerLine: 'from-transparent via-[#DECBA9] to-transparent dark:via-[#3F3325]',
+      'focus-within:border-[#B47B3D]/70 dark:focus-within:border-[#D4A364]/70 focus-within:ring-2 focus-within:ring-[#B47B3D]/12 dark:focus-within:ring-[#D4A364]/14',
+    dayDividerLine: 'from-transparent via-[#DECBA9] to-transparent dark:via-[#3C3023]',
     ambientTop:
-      'bg-[radial-gradient(ellipse_at_top_left,_rgba(194,139,78,0.13)_0%,_transparent_56%)] dark:bg-[radial-gradient(ellipse_at_top_left,_rgba(212,163,100,0.12)_0%,_transparent_56%)]',
+      'bg-[radial-gradient(ellipse_at_top_left,_rgba(194,139,78,0.1)_0%,_transparent_56%)] dark:bg-[radial-gradient(ellipse_at_top_left,_rgba(212,163,100,0.09)_0%,_transparent_56%)]',
     ambientBottom:
-      'bg-[radial-gradient(ellipse_at_bottom_right,_rgba(15,118,110,0.09)_0%,_transparent_64%)] dark:bg-[radial-gradient(ellipse_at_bottom_right,_rgba(45,212,191,0.09)_0%,_transparent_64%)]',
+      'bg-[radial-gradient(ellipse_at_bottom_right,_rgba(15,118,110,0.07)_0%,_transparent_64%)] dark:bg-[radial-gradient(ellipse_at_bottom_right,_rgba(45,212,191,0.07)_0%,_transparent_64%)]',
     motifClass: 'sora-motif-teranga',
   },
   lagune: {
     headerSurface:
-      'bg-gradient-to-br from-[#F9FEFD] via-[#F2F9F8] to-[#EEF5FA] dark:from-[#0F1B1D] dark:via-[#111D20] dark:to-[#101922] border-[#CBE1DF] dark:border-[#1E363A]',
+      'bg-[#F4FAF9]/95 dark:bg-[#0E181A]/95 border-[#CBE1DF] dark:border-[#1D3337]',
     welcomeSurface:
-      'bg-gradient-to-br from-[#FAFEFE] via-[#F1F8F7] to-[#EEF4F9] dark:from-[#0E1A1C] dark:via-[#101D20] dark:to-[#0F1922] border-[#CBE1DF] dark:border-[#1E363A]',
+      'bg-gradient-to-br from-[#FAFEFE] via-[#F2F8F7] to-[#EEF4F9] dark:from-[#0E191B] dark:via-[#101C1F] dark:to-[#0F1821] border-[#CBE1DF] dark:border-[#1E3539]',
     ribbonClass:
       'bg-gradient-to-r from-[#0F766E] via-[#1D6A8A] to-[#5EEAD4] dark:from-[#2DD4BF] dark:via-[#38BDF8] dark:to-[#0F766E]',
     accentText: 'text-[#0F766E] dark:text-[#5EEAD4]',
     ornamentColor: 'text-[#0F766E] dark:text-[#2DD4BF]',
     userBubble:
-      'bg-gradient-to-br from-[#0D5B58] via-[#0B4B4D] to-[#0E3F52] dark:from-[#114140] dark:via-[#0F363B] dark:to-[#0E2F3D] text-[#F2FBFA] border border-[#146F6B] dark:border-[#1E5C5E] shadow-[0_6px_18px_rgba(11,75,77,0.22)] dark:shadow-[0_6px_20px_rgba(0,0,0,0.38)]',
+      'bg-gradient-to-br from-[#0D5B58] to-[#0B464B] dark:from-[#124544] dark:to-[#0E363B] text-[#F2FBFA] border border-[#146F6B]/80 dark:border-[#1E5C5E]/80',
     soraBubble:
-      'bg-white/94 dark:bg-[#111A1D]/95 backdrop-blur-sm border border-[#D4E6E4] dark:border-[#1F3438] shadow-[0_6px_22px_rgba(15,118,110,0.06)] dark:shadow-[0_8px_26px_rgba(0,0,0,0.35)]',
-    soraHeaderBorder: 'border-[#E3EFEE] dark:border-[#1D2F33]',
+      'bg-white/95 dark:bg-[#111A1D]/95 border border-[#D4E6E4] dark:border-[#1E3236]',
+    soraHeaderBorder: 'border-[#E5F0EF] dark:border-[#1C2D31]',
     composerFocus:
-      'focus-within:border-[#0F766E]/70 dark:focus-within:border-[#2DD4BF]/75 focus-within:shadow-[0_10px_32px_rgba(15,118,110,0.16)]',
-    dayDividerLine: 'from-transparent via-[#B7D7D4] to-transparent dark:via-[#224246]',
+      'focus-within:border-[#0F766E]/70 dark:focus-within:border-[#2DD4BF]/75 focus-within:ring-2 focus-within:ring-[#0F766E]/12 dark:focus-within:ring-[#2DD4BF]/14',
+    dayDividerLine: 'from-transparent via-[#B7D7D4] to-transparent dark:via-[#223F43]',
     ambientTop:
-      'bg-[radial-gradient(ellipse_at_top_left,_rgba(15,118,110,0.13)_0%,_transparent_56%)] dark:bg-[radial-gradient(ellipse_at_top_left,_rgba(45,212,191,0.12)_0%,_transparent_56%)]',
+      'bg-[radial-gradient(ellipse_at_top_left,_rgba(15,118,110,0.1)_0%,_transparent_56%)] dark:bg-[radial-gradient(ellipse_at_top_left,_rgba(45,212,191,0.09)_0%,_transparent_56%)]',
     ambientBottom:
-      'bg-[radial-gradient(ellipse_at_bottom_right,_rgba(29,106,138,0.12)_0%,_transparent_64%)] dark:bg-[radial-gradient(ellipse_at_bottom_right,_rgba(56,189,248,0.09)_0%,_transparent_64%)]',
+      'bg-[radial-gradient(ellipse_at_bottom_right,_rgba(29,106,138,0.09)_0%,_transparent_64%)] dark:bg-[radial-gradient(ellipse_at_bottom_right,_rgba(56,189,248,0.07)_0%,_transparent_64%)]',
     motifClass: 'sora-motif-lagune',
   },
   epure: {
     headerSurface:
-      'bg-white dark:bg-[#151A1E] border-[#E4E2DA] dark:border-[#262F35]',
+      'bg-white/95 dark:bg-[#13181C]/95 border-[#E4E2DA] dark:border-[#242D33]',
     welcomeSurface:
-      'bg-white dark:bg-[#151A1E] border-[#E4E2DA] dark:border-[#252D33]',
+      'bg-white dark:bg-[#14191D] border-[#E4E2DA] dark:border-[#242C32]',
     ribbonClass: 'bg-transparent',
     accentText: 'text-[#0F766E] dark:text-[#2DD4BF]',
     ornamentColor: 'text-[#A1A1AA] dark:text-[#525E66]',
     userBubble:
-      'bg-gradient-to-br from-[#232429] to-[#161619] dark:from-[#173935] dark:to-[#112A27] text-[#FAF9F6] dark:text-[#F2F7F6] dark:border dark:border-[#22534D] shadow-[0_4px_14px_rgba(24,24,27,0.13)] dark:shadow-[0_4px_16px_rgba(0,0,0,0.3)]',
+      'bg-gradient-to-br from-[#232429] to-[#161619] dark:from-[#173935] dark:to-[#112A27] text-[#FAF9F6] dark:text-[#F2F7F6] border border-[#2C2D33] dark:border-[#22534D]',
     soraBubble:
-      'bg-white dark:bg-[#151A1E] border border-[#E5E3DB] dark:border-[#252D33] shadow-[0_4px_18px_rgba(24,24,27,0.04)] dark:shadow-[0_6px_22px_rgba(0,0,0,0.3)]',
-    soraHeaderBorder: 'border-[#F2F0E9] dark:border-[#222A30]',
+      'bg-white dark:bg-[#151A1E] border border-[#E5E3DB] dark:border-[#242C32]',
+    soraHeaderBorder: 'border-[#F2F0E9] dark:border-[#21292F]',
     composerFocus:
-      'focus-within:border-[#0F766E] dark:focus-within:border-[#2DD4BF] focus-within:shadow-[0_10px_32px_rgba(15,118,110,0.12)]',
+      'focus-within:border-[#0F766E] dark:focus-within:border-[#2DD4BF] focus-within:ring-2 focus-within:ring-[#0F766E]/10 dark:focus-within:ring-[#2DD4BF]/12',
     dayDividerLine: 'from-transparent via-[#DCDAD1] to-transparent dark:via-[#2A3339]',
     ambientTop: 'bg-transparent',
     ambientBottom: 'bg-transparent',
