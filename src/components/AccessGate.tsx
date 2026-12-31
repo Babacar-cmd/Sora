@@ -168,7 +168,7 @@ export function AccessGate({
         unlocking ? 'sora-unlocking' : ''
       }`}
     >
-      {/* Crisp full portrait directly behind the transparent form */}
+      {/* Crisp luminous full portrait directly behind the transparent form */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden flex items-center justify-center">
         {DUO_PORTRAITS.map((slide, idx) => {
           const isActive = idx === activeIndex;
@@ -183,7 +183,7 @@ export function AccessGate({
               onError={() =>
                 setFailedIds((prev) => ({ ...prev, [slide.id]: true }))
               }
-              className={`absolute h-full w-full lg:w-auto lg:max-w-full object-cover lg:object-contain ${slide.objectPosition} lg:object-center transition-opacity duration-[1200ms] ease-out select-none ${
+              className={`absolute h-full w-full lg:w-auto lg:max-w-full object-cover lg:object-contain ${slide.objectPosition} lg:object-top brightness-[1.09] contrast-[1.05] saturate-[1.07] transition-opacity duration-[1200ms] ease-out select-none ${
                 isActive ? 'opacity-100' : 'opacity-0'
               }`}
             />
@@ -194,98 +194,92 @@ export function AccessGate({
       {/* Subtle golden motes drifting softly over the scene */}
       <DuoAmbientParticles effect="gold" enabled={effectsEnabled} />
 
-      {/* Gentle top and bottom scrims strictly for crisp text contrast (no boxes, no shadows) */}
+      {/* Minimal low bottom fade strictly for text legibility — keeps the entire portrait clear and vivid */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/55 via-black/22 to-transparent z-[6]"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-[44vh] min-h-[250px] max-h-[360px] bg-gradient-to-t from-black/82 via-black/48 to-transparent z-[6]"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-52 bg-gradient-to-t from-[#080E16]/72 via-[#080E16]/24 to-transparent z-[6]"
       />
 
-      {/* Top Bar: Transparent live clock & minimal slideshow controls */}
-      <header className="relative z-10 shrink-0 w-full px-5 sm:px-8 pt-[max(1rem,env(safe-area-inset-top))] flex items-start justify-between gap-4">
-        <div className="select-none">
-          <p className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-white tabular-nums leading-none">
-            {formatClockTime(now)}
-          </p>
-          <p className="mt-1 text-xs sm:text-[13px] font-medium capitalize text-white/85 leading-none">
-            {formatClockDate(now)}
-          </p>
-        </div>
+      {/* Top Bar: Minimal slideshow controls aligned cleanly top-right */}
+      <header className="relative z-10 shrink-0 w-full px-5 sm:px-8 pt-[max(1rem,env(safe-area-inset-top))] flex items-center justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => setIsPaused((p) => !p)}
+          aria-pressed={isPaused}
+          aria-label={
+            isPaused
+              ? 'Reprendre le défilement automatique'
+              : 'Mettre le défilement en pause'
+          }
+          title={
+            isPaused
+              ? 'Reprendre le défilement (15 s)'
+              : 'Pause du défilement (15 s)'
+          }
+          className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.2] border border-white/30 text-white inline-flex items-center justify-center transition-colors cursor-pointer"
+        >
+          {isPaused ? (
+            <Play className="w-3.5 h-3.5" />
+          ) : (
+            <Pause className="w-3.5 h-3.5" />
+          )}
+        </button>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setIsPaused((p) => !p)}
-            aria-pressed={isPaused}
-            aria-label={
-              isPaused
-                ? 'Reprendre le défilement automatique'
-                : 'Mettre le défilement en pause'
-            }
-            title={
-              isPaused
-                ? 'Reprendre le défilement (15 s)'
-                : 'Pause du défilement (15 s)'
-            }
-            className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.18] border border-white/30 text-white inline-flex items-center justify-center transition-colors cursor-pointer"
-          >
-            {isPaused ? (
-              <Play className="w-3.5 h-3.5" />
-            ) : (
-              <Pause className="w-3.5 h-3.5" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleToggleEffects}
-            aria-pressed={effectsEnabled}
-            aria-label={
-              effectsEnabled ? 'Masquer les lueurs' : 'Afficher les lueurs'
-            }
-            title={
-              effectsEnabled ? 'Masquer les lueurs' : 'Afficher les lueurs'
-            }
-            className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.18] border border-white/30 text-white inline-flex items-center justify-center transition-colors cursor-pointer"
-          >
-            <Sparkles
-              className={`w-3.5 h-3.5 ${
-                effectsEnabled ? 'text-[#F3D59B]' : 'text-white/55'
-              }`}
-            />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={handleToggleEffects}
+          aria-pressed={effectsEnabled}
+          aria-label={
+            effectsEnabled ? 'Masquer les lueurs' : 'Afficher les lueurs'
+          }
+          title={
+            effectsEnabled ? 'Masquer les lueurs' : 'Afficher les lueurs'
+          }
+          className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.2] border border-white/30 text-white inline-flex items-center justify-center transition-colors cursor-pointer"
+        >
+          <Sparkles
+            className={`w-3.5 h-3.5 ${
+              effectsEnabled ? 'text-[#F3D59B]' : 'text-white/55'
+            }`}
+          />
+        </button>
       </header>
 
-      {/* Open Center Space — 100% clear so Babacar & Sora's faces and landmark shine */}
+      {/* Open Center Space — 100% clear so Babacar & Sora's faces and smiles shine */}
       <div className="relative z-10 flex-1 min-h-0" aria-hidden="true" />
 
-      {/* Bottom Transparent Lock Form */}
-      <main className="relative z-10 shrink-0 w-full max-w-[480px] mx-auto px-5 sm:px-6 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-        <div className="text-center">
+      {/* Bottom Transparent Lock Form with live time & date right above Accès verrouillé */}
+      <main className="relative z-10 shrink-0 w-full max-w-[460px] mx-auto px-5 sm:px-6 pb-[max(1.1rem,env(safe-area-inset-bottom))]">
+        <div className="text-center [text-shadow:0_1px_12px_rgba(0,0,0,0.72)]">
+          {/* Live Time & Date positioned directly above Accès verrouillé */}
+          <div className="select-none mb-2.5">
+            <p className="font-display text-4xl sm:text-[46px] font-semibold tracking-tight text-white tabular-nums leading-none">
+              {formatClockTime(now)}
+            </p>
+            <p className="mt-1 text-xs sm:text-[13px] font-medium capitalize text-white/90 leading-none">
+              {formatClockDate(now)}
+            </p>
+          </div>
 
           {mode === 'loading' ? (
-            <h1 className="mt-1 font-display text-xl sm:text-[22px] font-semibold tracking-tight text-white">
+            <h1 className="font-display text-lg sm:text-xl font-semibold tracking-tight text-white">
               Vérification de l’accès...
             </h1>
           ) : mode === 'setup' ? (
             <>
-              <h1 className="mt-1 font-display text-xl sm:text-[22px] font-semibold tracking-tight text-white">
+              <h1 className="font-display text-lg sm:text-xl font-semibold tracking-tight text-white">
                 Créez votre mot de passe
               </h1>
-              <p className="mt-0.5 text-xs text-white/80">
+              <p className="mt-0.5 text-xs text-white/85">
                 Définition unique pour sécuriser votre espace avec Sora (6 caractères min.).
               </p>
             </>
           ) : (
             <>
-              <h1 className="mt-1 font-display text-xl sm:text-[22px] font-semibold tracking-tight text-white">
+              <h1 className="font-display text-lg sm:text-xl font-semibold tracking-tight text-white">
                 {unlocking ? 'Bienvenue Babacar…' : 'Accès verrouillé'}
               </h1>
-              <p className="mt-0.5 text-xs text-white/80">
+              <p className="mt-0.5 text-xs text-white/85">
                 {unlocking
                   ? 'Ouverture de votre espace privé avec Sora.'
                   : 'Saisissez le mot de passe de Babacar pour entrer.'}
