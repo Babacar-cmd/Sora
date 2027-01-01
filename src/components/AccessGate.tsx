@@ -208,10 +208,10 @@ export function AccessGate({
         </button>
       </header>
 
-      {/* Adaptive stage: stacked on portrait phones & tall desktops, side-by-side on short landscape phones/tablets */}
-      <div className="relative z-10 flex-1 min-h-0 w-full max-w-5xl mx-auto flex flex-col [@media(orientation:landscape)_and_(max-height:600px)]:flex-row [@media(orientation:landscape)_and_(max-height:600px)]:items-center [@media(orientation:landscape)_and_(max-height:600px)]:justify-center [@media(orientation:landscape)_and_(max-height:600px)]:gap-6 [@media(orientation:landscape)_and_(max-height:600px)]:px-6">
-        {/* Dedicated Crisp Portrait Stage — exact intrinsic 3:4 aspect ratio preserved */}
-        <div className="relative flex-1 min-h-[180px] [@media(orientation:landscape)_and_(max-height:600px)]:min-h-0 [@media(orientation:landscape)_and_(max-height:600px)]:h-full [@media(orientation:landscape)_and_(max-height:600px)]:max-w-[46%] w-full flex items-end [@media(orientation:landscape)_and_(max-height:600px)]:items-center justify-center overflow-hidden px-3 pt-1 pb-2 [@media(orientation:landscape)_and_(max-height:600px)]:pb-4">
+      {/* Harmonious centered pair: stacked on portrait phones, snug side-by-side on tablets, desktops & landscape */}
+      <div className="relative z-10 flex-1 min-h-0 w-full max-w-4xl mx-auto px-4 sm:px-6 pt-1 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col md:flex-row [@media(orientation:landscape)_and_(max-height:640px)]:flex-row items-center justify-center gap-4 md:gap-6 lg:gap-8">
+        {/* Crisp Trimmed Cutout Portrait Stage — aligned closely and level with the form */}
+        <div className="relative shrink-0 w-[min(280px,74vw)] h-[clamp(210px,40dvh,320px)] md:w-[clamp(250px,34vw,340px)] md:h-[min(390px,68dvh)] [@media(orientation:landscape)_and_(max-height:640px)]:w-[clamp(200px,34vw,310px)] [@media(orientation:landscape)_and_(max-height:640px)]:h-[min(360px,76dvh)] flex items-center justify-center md:justify-end">
           {DUO_PORTRAITS.map((slide, idx) => {
             const isActive = idx === activeIndex;
             if (failedIds[slide.id]) return null;
@@ -226,7 +226,7 @@ export function AccessGate({
                 onError={() =>
                   setFailedIds((prev) => ({ ...prev, [slide.id]: true }))
                 }
-                className={`absolute inset-x-0 bottom-0 [@media(orientation:landscape)_and_(max-height:600px)]:inset-y-0 [@media(orientation:landscape)_and_(max-height:600px)]:my-auto mx-auto h-auto w-auto max-h-full max-w-full object-contain object-bottom [@media(orientation:landscape)_and_(max-height:600px)]:object-center transition-opacity duration-[1200ms] ease-out select-none pointer-events-none ${
+                className={`absolute inset-0 m-auto md:left-auto md:right-0 [@media(orientation:landscape)_and_(max-height:640px)]:left-auto [@media(orientation:landscape)_and_(max-height:640px)]:right-0 max-h-full max-w-full w-auto h-auto object-contain transition-opacity duration-[1200ms] ease-out select-none pointer-events-none ${
                   isActive ? 'opacity-100' : 'opacity-0'
                 }`}
               />
@@ -234,12 +234,12 @@ export function AccessGate({
           })}
         </div>
 
-        {/* Bottom / Side Transparent Lock Form — fluid widths and zero overlap */}
-        <main className="relative z-10 shrink-0 w-full max-w-[460px] [@media(orientation:landscape)_and_(max-height:600px)]:w-[50%] [@media(orientation:landscape)_and_(max-height:600px)]:max-w-[400px] mx-auto px-4 sm:px-6 [@media(orientation:landscape)_and_(max-height:600px)]:px-2 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <div className="text-center [@media(orientation:landscape)_and_(max-height:600px)]:text-left">
+        {/* Transparent Lock Form positioned snugly beside / right below the portraits */}
+        <main className="relative z-10 shrink-0 w-full max-w-[380px] md:max-w-[390px] [@media(orientation:landscape)_and_(max-height:640px)]:max-w-[370px] px-1 sm:px-2">
+          <div className="text-center md:text-left [@media(orientation:landscape)_and_(max-height:640px)]:text-left">
             {/* Live Time & Date positioned directly above Accès verrouillé */}
             <div className="select-none mb-2">
-              <p className="font-display text-[clamp(1.75rem,5vw,2.5rem)] font-semibold tracking-tight text-[#141920] dark:text-[#F5F4EF] tabular-nums leading-none">
+              <p className="font-display text-[clamp(1.75rem,4.5vw,2.5rem)] font-semibold tracking-tight text-[#141920] dark:text-[#F5F4EF] tabular-nums leading-none">
                 {formatClockTime(now)}
               </p>
               <p className="mt-1 text-xs sm:text-[13px] font-medium capitalize text-[#3F454E] dark:text-[#C5CDD6] leading-none">
@@ -248,12 +248,12 @@ export function AccessGate({
             </div>
 
             {mode === 'loading' ? (
-              <h1 className="font-display text-[clamp(1.05rem,2.6vw,1.25rem)] font-semibold tracking-tight text-[#141920] dark:text-[#F5F4EF]">
+              <h1 className="font-display text-[clamp(1.05rem,2.4vw,1.25rem)] font-semibold tracking-tight text-[#141920] dark:text-[#F5F4EF]">
                 Vérification de l’accès...
               </h1>
             ) : mode === 'setup' ? (
               <>
-                <h1 className="font-display text-[clamp(1.05rem,2.6vw,1.25rem)] font-semibold tracking-tight text-[#141920] dark:text-[#F5F4EF]">
+                <h1 className="font-display text-[clamp(1.05rem,2.4vw,1.25rem)] font-semibold tracking-tight text-[#141920] dark:text-[#F5F4EF]">
                   Créez votre mot de passe
                 </h1>
                 <p className="mt-0.5 text-xs text-[#4B525C] dark:text-[#A4B0BD]">
@@ -262,7 +262,7 @@ export function AccessGate({
               </>
             ) : (
               <>
-                <h1 className="font-display text-[clamp(1.05rem,2.6vw,1.25rem)] font-semibold tracking-tight text-[#141920] dark:text-[#F5F4EF]">
+                <h1 className="font-display text-[clamp(1.05rem,2.4vw,1.25rem)] font-semibold tracking-tight text-[#141920] dark:text-[#F5F4EF]">
                   {unlocking ? 'Bienvenue Babacar…' : 'Accès verrouillé'}
                 </h1>
                 <p className="mt-0.5 text-xs text-[#4B525C] dark:text-[#A4B0BD]">
@@ -276,13 +276,7 @@ export function AccessGate({
 
           {mode !== 'loading' && (
             <form onSubmit={handleSubmit} className="mt-3 space-y-2.5">
-              <div
-                className={
-                  mode === 'setup'
-                    ? 'grid grid-cols-1 sm:grid-cols-2 gap-2.5'
-                    : 'block'
-                }
-              >
+              <div className="grid grid-cols-1 gap-2.5">
                 <div className="relative">
                   <label htmlFor="sora-access-password" className="sr-only">
                     {mode === 'setup'
