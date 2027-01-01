@@ -185,7 +185,7 @@ export function DuoAlbumModal({
                     <button
                       type="button"
                       onClick={() => setPreviewItem(item)}
-                      className="relative aspect-[3/4] w-full overflow-hidden bg-[#F8F7F4] text-left cursor-pointer"
+                      className="relative aspect-[3/4] w-full overflow-hidden bg-[#F3EFE6] dark:bg-[#0E1318] text-left cursor-pointer"
                     >
                       <img
                         src={item.src}
@@ -270,31 +270,31 @@ export function DuoAlbumModal({
           onClick={() => setPreviewItem(null)}
         >
           <div
-            className="relative max-w-xl w-full max-h-[92dvh] flex flex-col rounded-2xl sm:rounded-3xl overflow-hidden bg-[#F8F7F4] border border-[#E2D9C8] shadow-2xl"
+            className="relative max-w-xl w-full max-h-[92dvh] flex flex-col rounded-2xl sm:rounded-3xl overflow-hidden bg-[#F8F7F4] dark:bg-[#0E1113] border border-[#E2D9C8] dark:border-white/15 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="relative flex-1 min-h-0 flex items-center justify-center bg-[#F8F7F4]">
+            <div className="relative flex-1 min-h-0 flex items-center justify-center bg-[#F8F7F4] dark:bg-[#0E1113]">
               <img
                 src={previewItem.src}
                 alt={previewItem.caption}
                 referrerPolicy="no-referrer"
-                className="w-full h-full max-h-[72dvh] object-contain object-center bg-[#F8F7F4]"
+                className="w-full h-full max-h-[72dvh] object-contain object-center"
               />
               <button
                 type="button"
                 onClick={() => setPreviewItem(null)}
                 aria-label="Fermer l’aperçu"
-                className="absolute top-3 right-3 w-9 h-9 rounded-full bg-white/85 text-[#141920] hover:bg-white border border-[#141920]/15 inline-flex items-center justify-center cursor-pointer"
+                className="absolute top-3 right-3 w-9 h-9 rounded-full bg-white/85 dark:bg-black/55 text-[#141920] dark:text-white hover:bg-white dark:hover:bg-black/75 border border-[#141920]/15 dark:border-white/20 inline-flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="shrink-0 p-3.5 sm:p-5 flex flex-wrap items-center justify-between gap-3 bg-white border-t border-[#E6E0D3]">
+            <div className="shrink-0 p-3.5 sm:p-5 flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#14191D] border-t border-[#E6E0D3] dark:border-white/10">
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-[#141920] truncate">
+                <p className="text-sm font-semibold text-[#141920] dark:text-[#F5F4EF] truncate">
                   {previewItem.label}
                 </p>
-                <p className="text-xs text-[#525866] mt-0.5 line-clamp-2">
+                <p className="text-xs text-[#525866] dark:text-[#A4B0BD] mt-0.5 line-clamp-2">
                   {previewItem.caption}
                 </p>
               </div>

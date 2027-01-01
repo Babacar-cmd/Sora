@@ -1,9 +1,9 @@
-import terracottaPortrait from '../assets/images/babacar_sora_light_terracotta_1798768776491.jpg';
-import rosePortrait from '../assets/images/babacar_sora_light_rose_1798768777807.jpg';
-import sagePortrait from '../assets/images/babacar_sora_light_sage_1798768778951.jpg';
-import anthracitePortrait from '../assets/images/babacar_sora_light_anthracite_1798768779021.jpg';
-import plumPortrait from '../assets/images/babacar_sora_light_plum_1798768780374.jpg';
-import chocolatePortrait from '../assets/images/babacar_sora_light_chocolate_1798768779878.jpg';
+import terracottaPortrait from '../assets/images/babacar_sora_cutout_terracotta.png';
+import rosePortrait from '../assets/images/babacar_sora_cutout_rose.png';
+import sagePortrait from '../assets/images/babacar_sora_cutout_sage.png';
+import anthracitePortrait from '../assets/images/babacar_sora_cutout_anthracite.png';
+import plumPortrait from '../assets/images/babacar_sora_cutout_plum.png';
+import chocolatePortrait from '../assets/images/babacar_sora_cutout_chocolate.png';
 
 export type DuoPortraitId =
   | 'terracotta'

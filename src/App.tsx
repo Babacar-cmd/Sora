@@ -3308,12 +3308,12 @@ export default function App() {
                         <AtelierCorners decorTheme={chatDecor} />
 
                         <div className="relative z-10 flex flex-col md:flex-row md:items-center gap-5 sm:gap-7 lg:gap-9">
-                          {/* Seamless #F8F7F4 Studio Portrait Showcase (auto-rotates every 15s) */}
+                          {/* Seamless Transparent Cutout Portrait Showcase (auto-rotates every 15s) */}
                           <button
                             type="button"
                             onClick={() => setAlbumOpen(true)}
                             aria-label="Ouvrir l’album privé des portraits de Babacar et Sora"
-                            className="group relative w-[min(248px,70vw)] sm:w-[238px] md:w-[224px] lg:w-[248px] aspect-[3/4] rounded-2xl overflow-hidden bg-[#F8F7F4] border border-[#DCE2EA] dark:border-[#2B3746] shrink-0 mx-auto md:mx-0 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] dark:focus-visible:ring-[#2DD4BF]"
+                            className="group relative w-[min(248px,70vw)] sm:w-[238px] md:w-[224px] lg:w-[248px] aspect-[3/4] rounded-2xl overflow-hidden bg-[#EFECE4]/70 dark:bg-[#0E1318] border border-[#DCE2EA] dark:border-[#2B3746] shrink-0 mx-auto md:mx-0 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] dark:focus-visible:ring-[#2DD4BF]"
                           >
                             {DUO_PORTRAITS.map((portrait, idx) => {
                               const isCurrent = idx === welcomePortraitIdx;

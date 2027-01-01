@@ -227,8 +227,8 @@ export function AccessGate({
                   setFailedIds((prev) => ({ ...prev, [slide.id]: true }))
                 }
                 className={`absolute inset-x-0 bottom-0 [@media(orientation:landscape)_and_(max-height:600px)]:inset-y-0 [@media(orientation:landscape)_and_(max-height:600px)]:my-auto mx-auto h-auto w-auto max-h-full max-w-full object-contain object-bottom [@media(orientation:landscape)_and_(max-height:600px)]:object-center transition-opacity duration-[1200ms] ease-out select-none pointer-events-none ${
-                  isDark ? 'rounded-2xl border border-white/15' : ''
-                } ${isActive ? 'opacity-100' : 'opacity-0'}`}
+                  isActive ? 'opacity-100' : 'opacity-0'
+                }`}
               />
             );
           })}
