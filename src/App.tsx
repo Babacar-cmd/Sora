@@ -2720,6 +2720,8 @@ export default function App() {
     return (
       <AccessGate
         mode={authGateState}
+        theme={theme}
+        onToggleTheme={toggleTheme}
         onAuthenticated={(token) => {
           setAuthToken(token);
           setAuthGateState('unlocked');
@@ -2750,7 +2752,7 @@ export default function App() {
           {/* Desktop navigation links */}
           <nav
             aria-label="Navigation principale"
-            className="hidden lg:flex items-center gap-5 xl:gap-7 text-sm font-medium"
+            className="hidden xl:flex items-center gap-5 2xl:gap-7 text-sm font-medium"
           >
             <button
               type="button"
@@ -2837,7 +2839,7 @@ export default function App() {
             onClick={() => setMobileNavOpen(true)}
             aria-expanded={mobileNavOpen}
             aria-label="Changer de section"
-            className="lg:hidden min-h-[44px] min-w-0 shrink px-2 sm:px-3 inline-flex items-center gap-1.5 text-sm font-medium text-[#18181B] dark:text-[#F1F0EA] rounded-lg hover:bg-[#EAEAE3]/60 dark:hover:bg-[#1B2227] transition-colors whitespace-nowrap cursor-pointer"
+            className="xl:hidden min-h-[44px] min-w-0 shrink px-2 sm:px-3 inline-flex items-center gap-1.5 text-sm font-medium text-[#18181B] dark:text-[#F1F0EA] rounded-lg hover:bg-[#EAEAE3]/60 dark:hover:bg-[#1B2227] transition-colors whitespace-nowrap cursor-pointer"
           >
             <span className="truncate max-w-[110px] min-[375px]:max-w-[155px] sm:max-w-[220px]">
               {VIEW_LABELS[activeView]}
@@ -3120,7 +3122,7 @@ export default function App() {
                 ) : (
                   <MicOff className="w-4 h-4 md:w-3.5 md:h-3.5 shrink-0" />
                 )}
-                <span className="hidden md:inline">
+                <span className="hidden lg:inline">
                   {mode === 'text'
                     ? 'Activer le micro'
                     : micEnabled
@@ -3147,7 +3149,7 @@ export default function App() {
                 ) : (
                   <VolumeX className="w-4 h-4 md:w-3.5 md:h-3.5 shrink-0" />
                 )}
-                <span className="hidden md:inline">
+                <span className="hidden lg:inline">
                   {soraVoiceEnabled ? 'Voix de Sora active' : 'Voix de Sora coupée'}
                 </span>
               </button>
@@ -3192,7 +3194,7 @@ export default function App() {
               {mode === 'text' && messages.length > 0 && (
                 <section
                   aria-label="Discussion écrite face à face entre Babacar et Sora"
-                  className={`relative z-20 shrink-0 border-b px-3 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-2.5 backdrop-blur-md transition-colors duration-300 ${decorTokens.headerSurface}`}
+                  className={`relative z-20 shrink-0 border-b px-3 sm:px-6 lg:px-8 py-2.5 flex flex-wrap min-[380px]:flex-nowrap items-center justify-between gap-2 backdrop-blur-md transition-colors duration-300 ${decorTokens.headerSurface}`}
                 >
                   {chatDecor !== 'epure' && (
                     <div
@@ -3306,12 +3308,12 @@ export default function App() {
                         <AtelierCorners decorTheme={chatDecor} />
 
                         <div className="relative z-10 flex flex-col md:flex-row md:items-center gap-5 sm:gap-7 lg:gap-9">
-                          {/* Seamless #080E16 Studio Portrait Showcase (auto-rotates every 15s) */}
+                          {/* Seamless #F8F7F4 Studio Portrait Showcase (auto-rotates every 15s) */}
                           <button
                             type="button"
                             onClick={() => setAlbumOpen(true)}
                             aria-label="Ouvrir l’album privé des portraits de Babacar et Sora"
-                            className="group relative w-[205px] min-[380px]:w-[224px] sm:w-[238px] md:w-[226px] lg:w-[248px] aspect-[3/4] rounded-2xl overflow-hidden bg-[#080E16] border border-[#1E293B]/60 dark:border-[#2B3746] shrink-0 mx-auto md:mx-0 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] dark:focus-visible:ring-[#2DD4BF]"
+                            className="group relative w-[min(248px,70vw)] sm:w-[238px] md:w-[224px] lg:w-[248px] aspect-[3/4] rounded-2xl overflow-hidden bg-[#F8F7F4] border border-[#DCE2EA] dark:border-[#2B3746] shrink-0 mx-auto md:mx-0 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] dark:focus-visible:ring-[#2DD4BF]"
                           >
                             {DUO_PORTRAITS.map((portrait, idx) => {
                               const isCurrent = idx === welcomePortraitIdx;
@@ -3382,7 +3384,7 @@ export default function App() {
                               <button
                                 type="button"
                                 onClick={() => handleModeChange('voice')}
-                                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl bg-[#0F766E] text-white hover:bg-[#115E59] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E]/50"
+                                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl bg-[#0F766E] text-white hover:bg-[#115E59] transition-colors text-center whitespace-normal min-[380px]:whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E]/50"
                               >
                                 <Phone className="w-3.5 h-3.5 shrink-0" />
                                 <span>Démarrer en mode vocal</span>
@@ -3391,7 +3393,7 @@ export default function App() {
                               <button
                                 type="button"
                                 onClick={() => chatFileInputRef.current?.click()}
-                                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium rounded-xl bg-white dark:bg-[#192026] text-[#18181B] dark:text-[#F1F0EA] border border-[#DCDAD1] dark:border-[#2C353C] hover:border-[#0F766E]/50 dark:hover:border-[#2DD4BF]/50 hover:bg-[#FAF9F6] dark:hover:bg-[#202830] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E]/40"
+                                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium rounded-xl bg-white dark:bg-[#192026] text-[#18181B] dark:text-[#F1F0EA] border border-[#DCDAD1] dark:border-[#2C353C] hover:border-[#0F766E]/50 dark:hover:border-[#2DD4BF]/50 hover:bg-[#FAF9F6] dark:hover:bg-[#202830] transition-colors text-center whitespace-normal min-[380px]:whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E]/40"
                               >
                                 <Paperclip className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF] shrink-0" />
                                 <span>Joindre un fichier</span>
@@ -4307,7 +4309,9 @@ export default function App() {
                         }`}
                       >
                         <Globe className="w-4 h-4 shrink-0" />
-                        <span>{webSearchEnabled ? 'Web actif' : 'Web'}</span>
+                        <span className="hidden min-[380px]:inline">
+                          {webSearchEnabled ? 'Web actif' : 'Web'}
+                        </span>
                       </button>
 
                       <textarea
@@ -4369,7 +4373,7 @@ export default function App() {
 
             {/* Contextual Right Panel (Floating Editorial Sheet on Desktop) */}
             {showSidePanel && (
-              <aside className="hidden lg:flex w-72 xl:w-96 2xl:w-[400px] lg:my-4 lg:mr-4 lg:rounded-2xl border border-[#E4E2DA] dark:border-[#242C32] bg-[#FCFBF8]/90 dark:bg-[#14191D]/95 backdrop-blur-sm shadow-[0_6px_24px_rgba(24,24,27,0.035)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.35)] flex-col shrink-0 min-h-0 overflow-hidden">
+              <aside className="hidden lg:flex w-72 xl:w-[340px] 2xl:w-[400px] lg:my-4 lg:mr-4 lg:rounded-2xl border border-[#E4E2DA] dark:border-[#242C32] bg-[#FCFBF8]/90 dark:bg-[#14191D]/95 backdrop-blur-sm shadow-[0_6px_24px_rgba(24,24,27,0.035)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.35)] flex-col shrink-0 min-h-0 overflow-hidden">
                 <div className="px-5 py-4 border-b border-[#EFEFE9] dark:border-[#222A30] space-y-2.5 text-xs text-[#52525B] dark:text-[#9CA3AF]">
                   <div className="flex items-center justify-between gap-2">
                     <div>
@@ -4590,7 +4594,7 @@ export default function App() {
       {/* Mobile & Tablet Navigation Bottom Sheet */}
       {mobileNavOpen && (
         <div
-          className="fixed inset-0 z-50 lg:hidden flex items-end justify-center bg-black/40 dark:bg-black/65 backdrop-blur-xs sm:p-4"
+          className="fixed inset-0 z-50 xl:hidden flex items-end sm:items-center justify-center bg-black/40 dark:bg-black/65 backdrop-blur-xs sm:p-4"
           onClick={() => setMobileNavOpen(false)}
         >
           <div

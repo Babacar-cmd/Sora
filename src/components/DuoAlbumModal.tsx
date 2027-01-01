@@ -58,7 +58,7 @@ export function DuoAlbumModal({
       role="dialog"
       aria-modal="true"
       aria-label="Album privé de Babacar et Sora"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-[#070D16]/70 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6 bg-[#070D16]/70 backdrop-blur-md"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           setPreviewItem(null);
@@ -66,7 +66,7 @@ export function DuoAlbumModal({
         }
       }}
     >
-      <div className="relative w-full max-w-4xl max-h-[88dvh] rounded-3xl overflow-hidden bg-[#FCFAF5] dark:bg-[#111821] border border-[#E2D9C8] dark:border-[#263242] shadow-[0_28px_80px_rgba(0,0,0,0.5)] flex flex-col">
+      <div className="relative w-full max-w-4xl max-h-[92dvh] sm:max-h-[88dvh] rounded-2xl sm:rounded-3xl overflow-hidden bg-[#FCFAF5] dark:bg-[#111821] border border-[#E2D9C8] dark:border-[#263242] shadow-[0_28px_80px_rgba(0,0,0,0.5)] flex flex-col">
         {/* Accent top ribbon */}
         <div
           aria-hidden="true"
@@ -74,7 +74,7 @@ export function DuoAlbumModal({
         />
 
         {/* Header */}
-        <header className="shrink-0 px-5 sm:px-7 py-4 border-b border-[#EAE4D7] dark:border-[#212D3A] flex flex-wrap items-center justify-between gap-3">
+        <header className="shrink-0 px-4 sm:px-7 py-3 sm:py-4 border-b border-[#EAE4D7] dark:border-[#212D3A] flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h2 className="font-display text-lg font-semibold tracking-tight text-[#18181B] dark:text-[#F5F2EA]">
               Album privé · Babacar &amp; Sora
@@ -98,7 +98,7 @@ export function DuoAlbumModal({
         </header>
 
         {/* Controls Bar */}
-        <div className="shrink-0 px-5 sm:px-7 py-3 border-b border-[#F0EBE0] dark:border-[#1D2733] flex flex-wrap items-center justify-between gap-3 bg-[#F7F4EC]/70 dark:bg-[#0D141C]/60">
+        <div className="shrink-0 px-4 sm:px-7 py-2.5 sm:py-3 border-b border-[#F0EBE0] dark:border-[#1D2733] flex flex-wrap items-center justify-between gap-2.5 bg-[#F7F4EC]/70 dark:bg-[#0D141C]/60">
           <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#ECE7DB] dark:bg-[#18222E]">
             <button
               type="button"
@@ -157,7 +157,7 @@ export function DuoAlbumModal({
         </div>
 
         {/* Gallery Grid */}
-        <div className="flex-1 min-h-0 overflow-y-auto sora-scroll p-5 sm:p-7">
+        <div className="flex-1 min-h-0 overflow-y-auto sora-scroll p-3.5 sm:p-7">
           {visibleItems.length === 0 ? (
             <div className="py-16 text-center">
               <Heart className="w-8 h-8 mx-auto text-[#C28B4E]/60 mb-3" />
@@ -169,7 +169,7 @@ export function DuoAlbumModal({
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+            <div className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5">
               {visibleItems.map((item) => {
                 const isFav = favorites.includes(item.id);
                 const isActiveLock = selectedLockPortrait === item.id;
@@ -185,7 +185,7 @@ export function DuoAlbumModal({
                     <button
                       type="button"
                       onClick={() => setPreviewItem(item)}
-                      className="relative aspect-[3/4] w-full overflow-hidden bg-[#111B28] text-left cursor-pointer"
+                      className="relative aspect-[3/4] w-full overflow-hidden bg-[#F8F7F4] text-left cursor-pointer"
                     >
                       <img
                         src={item.src}
@@ -270,29 +270,31 @@ export function DuoAlbumModal({
           onClick={() => setPreviewItem(null)}
         >
           <div
-            className="relative max-w-xl w-full rounded-3xl overflow-hidden bg-[#0E1622] border border-[#D4A364]/30 shadow-2xl"
+            className="relative max-w-xl w-full max-h-[92dvh] flex flex-col rounded-2xl sm:rounded-3xl overflow-hidden bg-[#F8F7F4] border border-[#E2D9C8] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <img
-              src={previewItem.src}
-              alt={previewItem.caption}
-              referrerPolicy="no-referrer"
-              className="w-full max-h-[75dvh] object-cover object-top"
-            />
-            <button
-              type="button"
-              onClick={() => setPreviewItem(null)}
-              aria-label="Fermer l’aperçu"
-              className="absolute top-3 right-3 w-9 h-9 rounded-full bg-black/60 text-white hover:bg-black/80 inline-flex items-center justify-center cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-            <div className="p-4 sm:p-5 flex items-center justify-between gap-3 bg-[#0C141F] border-t border-white/10">
-              <div className="min-w-0">
-                <p className="text-sm font-semibold text-[#F5F2EA] truncate">
+            <div className="relative flex-1 min-h-0 flex items-center justify-center bg-[#F8F7F4]">
+              <img
+                src={previewItem.src}
+                alt={previewItem.caption}
+                referrerPolicy="no-referrer"
+                className="w-full h-full max-h-[72dvh] object-contain object-center bg-[#F8F7F4]"
+              />
+              <button
+                type="button"
+                onClick={() => setPreviewItem(null)}
+                aria-label="Fermer l’aperçu"
+                className="absolute top-3 right-3 w-9 h-9 rounded-full bg-white/85 text-[#141920] hover:bg-white border border-[#141920]/15 inline-flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="shrink-0 p-3.5 sm:p-5 flex flex-wrap items-center justify-between gap-3 bg-white border-t border-[#E6E0D3]">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-[#141920] truncate">
                   {previewItem.label}
                 </p>
-                <p className="text-xs text-[#9BA8B7] mt-0.5">
+                <p className="text-xs text-[#525866] mt-0.5 line-clamp-2">
                   {previewItem.caption}
                 </p>
               </div>
@@ -303,7 +305,7 @@ export function DuoAlbumModal({
                     onSelectLockPortrait(previewItem.id);
                     setPreviewItem(null);
                   }}
-                  className="px-3.5 py-2 rounded-xl bg-[#0F766E] hover:bg-[#12897F] text-white text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
+                  className="px-3.5 py-2 min-h-[38px] rounded-xl bg-[#0F766E] hover:bg-[#12897F] text-white text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Appliquer
                 </button>

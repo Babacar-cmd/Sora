@@ -123,7 +123,7 @@ export function VoiceStage({
         className="fixed inset-0 z-50 flex flex-col px-safe bg-[#F6F6F3] dark:bg-[#0E1113] bg-[radial-gradient(ellipse_at_top,_rgba(15,118,110,0.08)_0%,_rgba(246,246,243,0)_62%)] dark:bg-[radial-gradient(ellipse_at_top,_rgba(45,212,191,0.08)_0%,_rgba(14,17,19,0)_62%)] text-[#18181B] dark:text-[#F1F0EA] overflow-y-auto overscroll-contain"
       >
         {/* Top Floating Bar */}
-        <header className="relative z-20 shrink-0 px-3 sm:px-6 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2 flex items-center justify-between gap-2 sm:gap-3">
+        <header className="relative z-20 shrink-0 px-3 sm:px-6 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
             <span className="text-sm min-[380px]:text-base sm:text-lg font-bold tracking-tight text-[#18181B] dark:text-[#F5F4EF] whitespace-nowrap">
               Babacar · Sora
