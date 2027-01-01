@@ -425,40 +425,6 @@ html.dark .sora-motif-lagune {
   animation-play-state: paused;
 }
 
-@keyframes sora-heart-breathe {
-  0%, 100% {
-    opacity: 0.72;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.018);
-  }
-}
-
-@keyframes sora-heart-twinkle {
-  0%, 100% {
-    opacity: 0.35;
-    transform: scale(0.86);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.12);
-  }
-}
-
-.sora-heart-breathe {
-  transform-origin: center center;
-  animation: sora-heart-breathe 4.8s ease-in-out infinite;
-  will-change: transform, opacity;
-}
-
-.sora-heart-twinkle {
-  transform-box: fill-box;
-  transform-origin: center center;
-  animation: sora-heart-twinkle 3.4s ease-in-out infinite;
-}
-
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
