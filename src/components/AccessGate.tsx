@@ -12,6 +12,7 @@ import {
   DUO_PORTRAITS,
   loadSelectedDuoPortrait,
 } from './DuoPortraitCatalog';
+import { PortraitFrame } from './PortraitFrame';
 
 interface AccessGateProps {
   mode: 'loading' | 'setup' | 'login';
@@ -210,8 +211,11 @@ export function AccessGate({
 
       {/* Harmonious centered pair: stacked on portrait phones, snug side-by-side on tablets, desktops & landscape */}
       <div className="relative z-10 flex-1 min-h-0 w-full max-w-4xl mx-auto px-4 sm:px-6 pt-1 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col md:flex-row [@media(orientation:landscape)_and_(max-height:640px)]:flex-row items-center justify-center gap-4 md:gap-6 lg:gap-8">
-        {/* Crisp Trimmed Cutout Portrait Stage — aligned closely and level with the form */}
-        <div className="relative shrink-0 w-[min(280px,74vw)] h-[clamp(210px,40dvh,320px)] md:w-[clamp(250px,34vw,340px)] md:h-[min(390px,68dvh)] [@media(orientation:landscape)_and_(max-height:640px)]:w-[clamp(200px,34vw,310px)] [@media(orientation:landscape)_and_(max-height:640px)]:h-[min(360px,76dvh)] flex items-center justify-center md:justify-end">
+        {/* Sculpted luxury gallery frame holding crisp transparent HD portraits close to the form */}
+        <PortraitFrame
+          variant="lock"
+          className="shrink-0 w-[min(286px,76vw)] h-[clamp(225px,42dvh,335px)] md:w-[clamp(260px,34vw,350px)] md:h-[min(400px,70dvh)] [@media(orientation:landscape)_and_(max-height:640px)]:w-[clamp(210px,34vw,315px)] [@media(orientation:landscape)_and_(max-height:640px)]:h-[min(365px,78dvh)]"
+        >
           {DUO_PORTRAITS.map((slide, idx) => {
             const isActive = idx === activeIndex;
             if (failedIds[slide.id]) return null;
@@ -226,13 +230,13 @@ export function AccessGate({
                 onError={() =>
                   setFailedIds((prev) => ({ ...prev, [slide.id]: true }))
                 }
-                className={`absolute inset-0 m-auto md:left-auto md:right-0 [@media(orientation:landscape)_and_(max-height:640px)]:left-auto [@media(orientation:landscape)_and_(max-height:640px)]:right-0 max-h-full max-w-full w-auto h-auto object-contain transition-opacity duration-[1200ms] ease-out select-none pointer-events-none ${
+                className={`absolute inset-x-0 bottom-0 mx-auto max-h-full max-w-full w-auto h-full object-contain object-bottom transition-opacity duration-[1200ms] ease-out select-none pointer-events-none ${
                   isActive ? 'opacity-100' : 'opacity-0'
                 }`}
               />
             );
           })}
-        </div>
+        </PortraitFrame>
 
         {/* Transparent Lock Form positioned snugly beside / right below the portraits */}
         <main className="relative z-10 shrink-0 w-full max-w-[380px] md:max-w-[390px] [@media(orientation:landscape)_and_(max-height:640px)]:max-w-[370px] px-1 sm:px-2">

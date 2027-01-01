@@ -6,6 +6,7 @@ import {
   type DuoPortraitId,
   type DuoPortraitItem,
 } from './DuoPortraitCatalog';
+import { PortraitFrame } from './PortraitFrame';
 
 interface DuoAlbumModalProps {
   open: boolean;
@@ -185,18 +186,20 @@ export function DuoAlbumModal({
                     <button
                       type="button"
                       onClick={() => setPreviewItem(item)}
-                      className="relative aspect-[3/4] w-full overflow-hidden bg-[#F3EFE6] dark:bg-[#0E1318] text-left cursor-pointer"
+                      className="relative aspect-[3/4] w-full p-2.5 pb-1 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C28B4E]"
                     >
-                      <img
-                        src={item.src}
-                        alt={item.caption}
-                        referrerPolicy="no-referrer"
-                        className={`w-full h-full object-cover ${item.objectPosition} group-hover:scale-[1.03] transition-transform duration-300`}
-                      />
-                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/70 via-black/25 to-transparent" />
-                      <span className="absolute bottom-2.5 left-3 text-xs font-medium text-white/95">
-                        {item.season}
-                      </span>
+                      <PortraitFrame variant="card" className="w-full h-full">
+                        <img
+                          src={item.src}
+                          alt={item.caption}
+                          referrerPolicy="no-referrer"
+                          className="absolute inset-x-0 bottom-0 mx-auto w-auto h-full max-w-full max-h-full object-contain object-bottom group-hover:scale-[1.03] transition-transform duration-300"
+                        />
+                        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/70 via-black/25 to-transparent" />
+                        <span className="absolute bottom-2 left-2.5 text-[11px] font-medium text-white/95">
+                          {item.season}
+                        </span>
+                      </PortraitFrame>
                     </button>
 
                     <div className="p-3.5 flex flex-col gap-2.5 flex-1">
@@ -273,18 +276,23 @@ export function DuoAlbumModal({
             className="relative max-w-xl w-full max-h-[92dvh] flex flex-col rounded-2xl sm:rounded-3xl overflow-hidden bg-[#F8F7F4] dark:bg-[#0E1113] border border-[#E2D9C8] dark:border-white/15 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="relative flex-1 min-h-0 flex items-center justify-center bg-[#F8F7F4] dark:bg-[#0E1113]">
-              <img
-                src={previewItem.src}
-                alt={previewItem.caption}
-                referrerPolicy="no-referrer"
-                className="w-full h-full max-h-[72dvh] object-contain object-center"
-              />
+            <div className="relative flex-1 min-h-0 flex items-center justify-center p-3 sm:p-5 bg-[#F8F7F4] dark:bg-[#0E1113]">
+              <PortraitFrame
+                variant="lightbox"
+                className="w-full max-w-[430px] aspect-[3/4] max-h-[68dvh]"
+              >
+                <img
+                  src={previewItem.src}
+                  alt={previewItem.caption}
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-x-0 bottom-0 mx-auto w-auto h-full max-w-full max-h-full object-contain object-bottom"
+                />
+              </PortraitFrame>
               <button
                 type="button"
                 onClick={() => setPreviewItem(null)}
                 aria-label="Fermer l’aperçu"
-                className="absolute top-3 right-3 w-9 h-9 rounded-full bg-white/85 dark:bg-black/55 text-[#141920] dark:text-white hover:bg-white dark:hover:bg-black/75 border border-[#141920]/15 dark:border-white/20 inline-flex items-center justify-center cursor-pointer"
+                className="absolute top-3 right-3 w-9 h-9 rounded-full bg-white/85 dark:bg-black/55 text-[#141920] dark:text-white hover:bg-white dark:hover:bg-black/75 border border-[#141920]/15 dark:border-white/20 inline-flex items-center justify-center cursor-pointer z-30"
               >
                 <X className="w-4 h-4" />
               </button>

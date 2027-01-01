@@ -56,6 +56,7 @@ import {
   type ChatDecorTheme,
 } from './components/ChatAtmosphere';
 import { DuoAlbumModal } from './components/DuoAlbumModal';
+import { PortraitFrame } from './components/PortraitFrame';
 import {
   DUO_PORTRAITS,
   getTimeOfDayMood,
@@ -3308,37 +3309,39 @@ export default function App() {
                         <AtelierCorners decorTheme={chatDecor} />
 
                         <div className="relative z-10 flex flex-col md:flex-row md:items-center gap-5 sm:gap-7 lg:gap-9">
-                          {/* Seamless Transparent Cutout Portrait Showcase (auto-rotates every 15s) */}
+                          {/* Framed Transparent Cutout Portrait Showcase (auto-rotates every 15s) */}
                           <button
                             type="button"
                             onClick={() => setAlbumOpen(true)}
                             aria-label="Ouvrir l’album privé des portraits de Babacar et Sora"
-                            className="group relative w-[min(248px,70vw)] sm:w-[238px] md:w-[224px] lg:w-[248px] aspect-[3/4] rounded-2xl overflow-hidden bg-[#EFECE4]/70 dark:bg-[#0E1318] border border-[#DCE2EA] dark:border-[#2B3746] shrink-0 mx-auto md:mx-0 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] dark:focus-visible:ring-[#2DD4BF]"
+                            className="group relative w-[min(256px,72vw)] sm:w-[246px] md:w-[232px] lg:w-[258px] aspect-[3/4] rounded-[26px] shrink-0 mx-auto md:mx-0 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C28B4E] dark:focus-visible:ring-[#F3D59B]"
                           >
-                            {DUO_PORTRAITS.map((portrait, idx) => {
-                              const isCurrent = idx === welcomePortraitIdx;
-                              return (
-                                <img
-                                  key={portrait.id}
-                                  src={portrait.src}
-                                  alt={isCurrent ? portrait.caption : ''}
-                                  aria-hidden={!isCurrent}
-                                  referrerPolicy="no-referrer"
-                                  className={`absolute inset-0 w-full h-full object-cover object-center group-hover:scale-[1.025] transition-all duration-[900ms] ease-out select-none ${
-                                    isCurrent ? 'opacity-100' : 'opacity-0'
-                                  }`}
-                                />
-                              );
-                            })}
-                            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/80 via-black/35 to-transparent" />
-                            <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between gap-2 text-[11px] font-medium text-white/95">
-                              <span className="truncate">
-                                {DUO_PORTRAITS[welcomePortraitIdx].shortLabel}
-                              </span>
-                              <span className="text-[#F3D59B] group-hover:translate-x-0.5 transition-transform whitespace-nowrap shrink-0">
-                                Album →
-                              </span>
-                            </div>
+                            <PortraitFrame variant="welcome" className="w-full h-full">
+                              {DUO_PORTRAITS.map((portrait, idx) => {
+                                const isCurrent = idx === welcomePortraitIdx;
+                                return (
+                                  <img
+                                    key={portrait.id}
+                                    src={portrait.src}
+                                    alt={isCurrent ? portrait.caption : ''}
+                                    aria-hidden={!isCurrent}
+                                    referrerPolicy="no-referrer"
+                                    className={`absolute inset-x-0 bottom-0 mx-auto w-auto h-full max-w-full max-h-full object-contain object-bottom group-hover:scale-[1.025] transition-all duration-[900ms] ease-out select-none ${
+                                      isCurrent ? 'opacity-100' : 'opacity-0'
+                                    }`}
+                                  />
+                                );
+                              })}
+                              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/75 via-black/30 to-transparent" />
+                              <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between gap-2 text-[11px] font-medium text-white/95">
+                                <span className="truncate">
+                                  {DUO_PORTRAITS[welcomePortraitIdx].shortLabel}
+                                </span>
+                                <span className="text-[#F3D59B] group-hover:translate-x-0.5 transition-transform whitespace-nowrap shrink-0">
+                                  Album →
+                                </span>
+                              </div>
+                            </PortraitFrame>
                           </button>
 
                           <div className="min-w-0 flex-1 text-center md:text-left">
