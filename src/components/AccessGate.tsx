@@ -168,40 +168,17 @@ export function AccessGate({
         unlocking ? 'sora-unlocking' : ''
       }`}
     >
-      {/* Crisp luminous full portrait directly behind the transparent form */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden flex items-center justify-center">
-        {DUO_PORTRAITS.map((slide, idx) => {
-          const isActive = idx === activeIndex;
-          if (failedIds[slide.id]) return null;
-          return (
-            <img
-              key={`fg-${slide.id}`}
-              src={slide.src}
-              alt={isActive ? slide.caption : ''}
-              aria-hidden={!isActive}
-              referrerPolicy="no-referrer"
-              onError={() =>
-                setFailedIds((prev) => ({ ...prev, [slide.id]: true }))
-              }
-              className={`absolute h-full w-full lg:w-auto lg:max-w-full object-cover lg:object-contain ${slide.objectPosition} lg:object-top brightness-[1.09] contrast-[1.05] saturate-[1.07] transition-opacity duration-[1200ms] ease-out select-none ${
-                isActive ? 'opacity-100' : 'opacity-0'
-              }`}
-            />
-          );
-        })}
-      </div>
+      {/* Subtle ambient warmth centered strictly behind the heart frame */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_38%,rgba(212,163,100,0.16)_0%,rgba(232,154,156,0.08)_28%,transparent_62%)]"
+      />
 
       {/* Subtle golden motes drifting softly over the scene */}
       <DuoAmbientParticles effect="gold" enabled={effectsEnabled} />
 
-      {/* Minimal low bottom fade strictly for text legibility — keeps the entire portrait clear and vivid */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-52 bg-gradient-to-t from-[#080E16]/72 via-[#080E16]/24 to-transparent z-[6]"
-      />
-
       {/* Top Bar: Minimal slideshow controls aligned cleanly top-right */}
-      <header className="relative z-10 shrink-0 w-full px-5 sm:px-8 pt-[max(1rem,env(safe-area-inset-top))] flex items-center justify-end gap-2">
+      <header className="relative z-10 shrink-0 w-full px-5 sm:px-8 pt-[max(0.85rem,env(safe-area-inset-top))] flex items-center justify-end gap-2">
         <button
           type="button"
           onClick={() => setIsPaused((p) => !p)}
@@ -245,11 +222,211 @@ export function AccessGate({
         </button>
       </header>
 
-      {/* Open Center Space — 100% clear so Babacar & Sora's faces and smiles shine */}
-      <div className="relative z-10 flex-1 min-h-0" aria-hidden="true" />
+      {/* Center Stage: Splendid Jewelry-Grade Heart Framing the Crisp Portraits */}
+      <div className="relative z-10 flex-1 min-h-0 flex items-center justify-center px-3 sm:px-6 py-1 sm:py-2">
+        <div className="relative h-full max-h-[54dvh] sm:max-h-[58dvh] lg:max-h-[62dvh] max-w-[94vw] aspect-[1000/920] flex items-center justify-center">
+          {/* Soft breathing warm aura strictly around the SVG heart silhouette */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 1000 920"
+            className="pointer-events-none absolute inset-0 w-full h-full overflow-visible sora-heart-breathe"
+          >
+            <defs>
+              <linearGradient id="sora-heart-aura-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#F5D799" stopOpacity="0.55" />
+                <stop offset="50%" stopColor="#E69A9C" stopOpacity="0.45" />
+                <stop offset="100%" stopColor="#D4A364" stopOpacity="0.55" />
+              </linearGradient>
+              <filter id="sora-heart-aura-blur" x="-18%" y="-18%" width="136%" height="136%">
+                <feGaussianBlur stdDeviation="20" />
+              </filter>
+            </defs>
+            <path
+              d="M 500 885 C 465 855, 60 585, 60 305 C 60 135, 195 35, 345 35 C 425 35, 478 78, 500 138 C 522 78, 575 35, 655 35 C 805 35, 940 135, 940 305 C 940 585, 535 855, 500 885 Z"
+              fill="none"
+              stroke="url(#sora-heart-aura-grad)"
+              strokeWidth="22"
+              filter="url(#sora-heart-aura-blur)"
+            />
+          </svg>
+
+          {/* Clipped luminous portrait + ornate multi-layered gold & rose-gold heart frame */}
+          <svg
+            viewBox="0 0 1000 920"
+            role="img"
+            aria-label={DUO_PORTRAITS[activeIndex]?.caption || 'Portrait de Babacar et Sora'}
+            className="relative w-full h-full overflow-visible"
+          >
+            <defs>
+              <clipPath id="sora-lock-heart-clip">
+                <path d="M 500 878 C 467 848, 72 582, 72 308 C 72 145, 202 48, 348 48 C 426 48, 478 90, 500 148 C 522 90, 574 48, 652 48 C 798 48, 928 145, 928 308 C 928 582, 533 848, 500 878 Z" />
+              </clipPath>
+
+              <linearGradient id="sora-heart-gold-main" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#FFF0C8" />
+                <stop offset="28%" stopColor="#D8A763" />
+                <stop offset="52%" stopColor="#EFA8A8" />
+                <stop offset="76%" stopColor="#F5D799" />
+                <stop offset="100%" stopColor="#B87A40" />
+              </linearGradient>
+
+              <linearGradient id="sora-heart-bevel" x1="0%" y1="100%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#F8E2B0" stopOpacity="0.4" />
+                <stop offset="45%" stopColor="#FFFFFF" stopOpacity="0.92" />
+                <stop offset="100%" stopColor="#F4CA86" stopOpacity="0.55" />
+              </linearGradient>
+
+              <linearGradient id="sora-heart-filigree" x1="100%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#FCE7B8" stopOpacity="0.85" />
+                <stop offset="50%" stopColor="#E79E9F" stopOpacity="0.6" />
+                <stop offset="100%" stopColor="#F3D59B" stopOpacity="0.85" />
+              </linearGradient>
+
+              <filter id="sora-heart-bright">
+                <feComponentTransfer>
+                  <feFuncR type="linear" slope="1.11" />
+                  <feFuncG type="linear" slope="1.1" />
+                  <feFuncB type="linear" slope="1.09" />
+                </feComponentTransfer>
+              </filter>
+            </defs>
+
+            {/* Clipped portrait stack with smooth 15s cross-fade */}
+            <g clipPath="url(#sora-lock-heart-clip)">
+              <rect x="0" y="0" width="1000" height="920" fill="#080E16" />
+              {DUO_PORTRAITS.map((slide, idx) => {
+                const isActive = idx === activeIndex;
+                if (failedIds[slide.id]) return null;
+                const yOffsetMap: Record<string, number> = {
+                  terracotta: -225,
+                  'bois-de-rose': -45,
+                  'vert-sauge': -95,
+                  anthracite: -140,
+                  prune: -140,
+                  chocolat: -130,
+                };
+                const imgY = yOffsetMap[slide.id] ?? -130;
+                return (
+                  <image
+                    key={`heart-img-${slide.id}`}
+                    href={slide.src}
+                    x="20"
+                    y={imgY}
+                    width="960"
+                    height="1280"
+                    preserveAspectRatio="xMidYMin slice"
+                    filter="url(#sora-heart-bright)"
+                    onError={() =>
+                      setFailedIds((prev) => ({ ...prev, [slide.id]: true }))
+                    }
+                    className={`transition-opacity duration-[1200ms] ease-out ${
+                      isActive ? 'opacity-100' : 'opacity-0'
+                    }`}
+                  />
+                );
+              })}
+            </g>
+
+            {/* Outer delicate filigree dotted lace halo */}
+            <path
+              d="M 500 906 C 458 872, 34 592, 34 300 C 34 118, 182 14, 342 14 C 426 14, 480 60, 500 120 C 520 60, 574 14, 658 14 C 818 14, 966 118, 966 300 C 966 592, 542 872, 500 906 Z"
+              fill="none"
+              stroke="url(#sora-heart-filigree)"
+              strokeWidth="2.8"
+              strokeDasharray="3 16"
+              strokeLinecap="round"
+            />
+
+            {/* Outer slender solid gold contour */}
+            <path
+              d="M 500 894 C 462 862, 48 588, 48 303 C 48 128, 190 26, 344 26 C 426 26, 479 70, 500 130 C 521 70, 574 26, 656 26 C 810 26, 952 128, 952 303 C 952 588, 538 862, 500 894 Z"
+              fill="none"
+              stroke="url(#sora-heart-gold-main)"
+              strokeWidth="2.6"
+              strokeOpacity="0.65"
+            />
+
+            {/* Primary sculpted metallic gold & rose-gold rim */}
+            <path
+              d="M 500 878 C 467 848, 72 582, 72 308 C 72 145, 202 48, 348 48 C 426 48, 478 90, 500 148 C 522 90, 574 48, 652 48 C 798 48, 928 145, 928 308 C 928 582, 533 848, 500 878 Z"
+              fill="none"
+              stroke="url(#sora-heart-gold-main)"
+              strokeWidth="12"
+              strokeLinejoin="round"
+            />
+
+            {/* Luminous specular ivory-gold bevel highlight */}
+            <path
+              d="M 500 878 C 467 848, 72 582, 72 308 C 72 145, 202 48, 348 48 C 426 48, 478 90, 500 148 C 522 90, 574 48, 652 48 C 798 48, 928 145, 928 308 C 928 582, 533 848, 500 878 Z"
+              fill="none"
+              stroke="url(#sora-heart-bevel)"
+              strokeWidth="3.2"
+              strokeLinejoin="round"
+            />
+
+            {/* Inner delicate hairline rim framing Babacar & Sora */}
+            <path
+              d="M 500 858 C 470 830, 88 574, 88 310 C 88 158, 210 64, 349 64 C 424 64, 476 106, 500 162 C 524 106, 576 64, 651 64 C 790 64, 912 158, 912 310 C 912 574, 530 830, 500 858 Z"
+              fill="none"
+              stroke="#F7DFAC"
+              strokeWidth="1.6"
+              strokeOpacity="0.52"
+            />
+
+            {/* Delicate jewel stars perched around the heart */}
+            <g aria-hidden="true">
+              {/* Top cleft star */}
+              <path
+                d="M500 100 L506 124 L530 130 L506 136 L500 160 L494 136 L470 130 L494 124 Z"
+                fill="#FFF4D8"
+                className="sora-heart-twinkle"
+              />
+              {/* Bottom tip star */}
+              <path
+                d="M500 858 L504.5 876 L522 880.5 L504.5 885 L500 903 L495.5 885 L478 880.5 L495.5 876 Z"
+                fill="#FFE9BC"
+                className="sora-heart-twinkle"
+                style={{ animationDelay: '1.1s' }}
+              />
+              {/* Left upper curve jewel */}
+              <path
+                d="M150 112 L153.5 125 L166.5 128.5 L153.5 132 L150 145 L146.5 132 L133.5 128.5 L146.5 125 Z"
+                fill="#F7D59C"
+                className="sora-heart-twinkle"
+                style={{ animationDelay: '0.5s' }}
+              />
+              {/* Right upper curve jewel */}
+              <path
+                d="M850 112 L853.5 125 L866.5 128.5 L853.5 132 L850 145 L846.5 132 L833.5 128.5 L846.5 125 Z"
+                fill="#F4A8AA"
+                className="sora-heart-twinkle"
+                style={{ animationDelay: '1.8s' }}
+              />
+              {/* Lower left glint dot */}
+              <circle
+                cx="188"
+                cy="622"
+                r="4.5"
+                fill="#FFF0C8"
+                className="sora-heart-twinkle"
+                style={{ animationDelay: '0.9s' }}
+              />
+              {/* Lower right glint dot */}
+              <circle
+                cx="812"
+                cy="622"
+                r="4.5"
+                fill="#F7B7B8"
+                className="sora-heart-twinkle"
+                style={{ animationDelay: '2.2s' }}
+              />
+            </g>
+          </svg>
+        </div>
+      </div>
 
       {/* Bottom Transparent Lock Form with live time & date right above Accès verrouillé */}
-      <main className="relative z-10 shrink-0 w-full max-w-[460px] mx-auto px-5 sm:px-6 pb-[max(1.1rem,env(safe-area-inset-bottom))]">
+      <main className="relative z-10 shrink-0 w-full max-w-[460px] mx-auto px-5 sm:px-6 pb-[max(1rem,env(safe-area-inset-bottom))]">
         <div className="text-center [text-shadow:0_1px_12px_rgba(0,0,0,0.72)]">
           {/* Live Time & Date positioned directly above Accès verrouillé */}
           <div className="select-none mb-2.5">
